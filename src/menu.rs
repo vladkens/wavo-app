@@ -233,15 +233,15 @@ pub fn recent_title(text: &str, created_at: i64, now: i64) -> String {
 
 /// Item ids: `recent:<i>`, `mic:<i>`, `model:<name>`, `warn:…` and fixed ones, as
 /// `app::chosen` handles them. `mics`: the devices, the one saved and whether the lid is closed;
-/// `models`: those downloaded and the pick; `update`: the updater's state, `None` in a build that
-/// doesn't update.
+/// `models`: those downloaded, the pick and whether the keyboard layout picks one instead;
+/// `update`: the updater's state, `None` in a build that doesn't update.
 pub fn menu(
   hotkey: Option<&str>,
   status: &Status,
   warnings: &[Warning],
   recent: &[String],
   mics: (&[Device], &Microphone, bool),
-  (found, pick): (&[Found], &Pick),
+  (found, pick, keyboard): (&[Found], &Pick, bool),
   update: Option<&State>,
 ) -> Menu<Action> {
   let title = format!("{} {}", crate::INFO.name(), crate::VERSION);
@@ -277,7 +277,11 @@ pub fn menu(
   }
 
   items.extend([
-    Item::submenu(&model, models),
+    // The keyboard layout's language picks the model: Settings changes them, not a switch here.
+    match keyboard {
+      true => Item::submenu(&t!("Model by Keyboard Layout"), models).enabled(false),
+      false => Item::submenu(&model, models),
+    },
     Item::button(Action::Unload, &t!("Unload Model")).enabled(loaded),
     Item::Divider,
     Item::button(Action::History, &t!("History…")),
@@ -481,7 +485,8 @@ mod tests {
     let wave = Microphone::Device(wave);
     let mics = (&devices[..], &wave, false);
     let pick = Pick::default();
-    let items = menu(Some("⌥Space"), &s, &list, &[], mics, (&[], &pick), None).items().to_vec();
+    let items =
+      menu(Some("⌥Space"), &s, &list, &[], mics, (&[], &pick, false), None).items().to_vec();
     // The header as long as the build's version lets it be (a dirty build's runs longer).
     let header = format!("Wavo {} · ⌥Space · Recording…", crate::VERSION);
     let label = items[0].label();
@@ -506,7 +511,8 @@ mod tests {
     assert_eq!(devices_got, [("MacBook Pro Microphone", false), (devices[1].name.as_str(), true)]);
 
     let mic_label = |devices: &[Device], saved: &Microphone, lid_closed| {
-      let items = menu(None, &s, &list, &[], (devices, saved, lid_closed), (&[], &pick), None);
+      let items =
+        menu(None, &s, &list, &[], (devices, saved, lid_closed), (&[], &pick, false), None);
       (mic_menu(items.items()).0.to_owned(), label_of(items.items(), Action::MicNote))
     };
     let system = mic_label(&devices, &Microphone::System, false);
@@ -558,7 +564,7 @@ mod tests {
     // The menu's title and note, the submenu's checked item.
     let mics = |devices: &[Device], lid_closed| {
       let mics = (devices, &headphones, lid_closed);
-      let items = menu(None, &s, &[], &[], mics, (&[], &pick), None).items().to_vec();
+      let items = menu(None, &s, &[], &[], mics, (&[], &pick, false), None).items().to_vec();
       let (title, sub) = mic_menu(&items);
       let checked = sub.iter().find(|i| i.is_on()).map(|i| i.label().to_owned());
       (title.to_owned(), label_of(&items, Action::MicNote), checked)
@@ -594,6 +600,20 @@ mod tests {
     assert_eq!(mics(&back, false), want);
   }
 
+  /// With the keyboard layout's language, its model is no switch in the menu.
+  #[test]
+  fn the_keyboard_layout_picks_the_model() {
+    let (s, pick) = (Status::default(), Pick::default());
+    let mics = (&[][..], &Microphone::System, false);
+    for keyboard in [false, true] {
+      let items = menu(None, &s, &[], &[], mics, (&[], &pick, keyboard), None).items().to_vec();
+      let model =
+        items.iter().find(|i| i.label().contains("Model") && !i.label().contains("Unload"));
+      let model = model.unwrap();
+      assert_eq!(model.is_enabled(), !keyboard, "{}", model.label());
+    }
+  }
+
   /// An update shows under the header and the warnings; Check for Updates… sits above Quit.
   #[test]
   fn an_update_shows_under_the_header() {
@@ -601,7 +621,8 @@ mod tests {
     let pick = Pick::default();
     let items = |state: State| {
       let mics = (&[][..], &Microphone::System, false);
-      let items = menu(None, &s, &[], &[], mics, (&[], &pick), Some(&state)).items().to_vec();
+      let items =
+        menu(None, &s, &[], &[], mics, (&[], &pick, false), Some(&state)).items().to_vec();
       items.into_iter().map(|i| (i.action().cloned(), i.label().to_owned())).collect::<Vec<_>>()
     };
     let idle = items(State::Idle);

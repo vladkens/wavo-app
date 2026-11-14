@@ -884,7 +884,7 @@ impl App {
     let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
     let (status, found, pick) = (&update.status, &self.found, &self.pick);
     let updating = self.updater.lock().unwrap().showing().cloned();
-    let models = (&found[..], pick);
+    let models = (&found[..], pick, update.settings.follows_keyboard());
     let menu =
       menu::menu(hotkey.as_deref(), status, &warnings, &recent, mics, models, updating.as_ref());
     if menu != self.menu {

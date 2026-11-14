@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 10:00+0200\n"
+"POT-Creation-Date: 2026-12-04 12:39+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: German\n"
@@ -361,6 +361,10 @@ msgstr "Letztes Diktat kopieren"
 #: src/menu.rs
 msgid "Recent"
 msgstr "Letzte Diktate"
+
+#: src/menu.rs
+msgid "Model by Keyboard Layout"
+msgstr "Modell nach Tastaturlayout"
 
 #: src/menu.rs
 msgid "Unload Model"
