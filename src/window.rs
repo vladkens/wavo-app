@@ -1411,7 +1411,14 @@ impl Prefs {
       Request::Retranscribe(_) => t!("Could not transcribe it again"),
       Request::Restore(_) => t!("Could not put the previous text back"),
       Request::DeleteSaved => t!("Could not delete the history"),
-      Request::Unload | Request::Transferred | Request::Close => return,
+      Request::Unload
+      | Request::Transferred
+      | Request::Close
+      | Request::StartMeeting
+      | Request::StopMeeting
+      | Request::PauseMic(_)
+      | Request::FinishMeeting(_)
+      | Request::DeleteMeeting(_) => return,
     };
     self.history.said = Some(format!("{what}: {error}"));
   }

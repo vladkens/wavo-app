@@ -17,6 +17,8 @@ const GAP: Duration = Duration::from_millis(400);
 const DRIFT_WARN: f64 = 140.0;
 /// Drift is measured over unbroken stretches this long: the blocks' times are off by ~10 ms.
 const MEASURED: Duration = Duration::from_secs(60);
+/// A block with a sample this loud has sound: -40 dBFS, over a quiet room's floor.
+const SOUND: f32 = 0.01;
 
 /// The meeting's clock: the time since the start, less the time asleep.
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +41,11 @@ impl Clock {
 
   pub fn ms(&self, t: Instant) -> u64 {
     self.at(t).as_millis() as u64
+  }
+
+  /// Where the clock's 0 is now: its time is the time since then while awake.
+  pub fn began(&self) -> Instant {
+    self.start + self.slept
   }
 
   fn samples(&self, t: Instant) -> u64 {
@@ -77,6 +84,8 @@ pub struct Stats {
   /// minute or more; `None` without one.
   pub drift_ppm: Option<f64>,
   pub written_ms: u64,
+  /// When the last block with sound ended.
+  pub sound: Option<Instant>,
 }
 
 pub struct Track {
@@ -148,6 +157,10 @@ impl Track {
     match self.paused {
       true => self.write_zeros(len),
       false => self.write(block.pcm),
+    }
+
+    if !self.paused && block.pcm.iter().any(|s| s.abs() >= SOUND) {
+      self.stats.sound = Some(block.end);
     }
 
     if self.stats.device != block.device {

@@ -5,7 +5,7 @@
 //! WAV files and playback.
 
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{fmt, mem};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -1812,6 +1812,9 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
   Ok(pcm)
 }
 
+/// The header hound writes for 16-bit mono: the data's size at 40, the file's less 8 at 4.
+const HEADER: usize = 44;
+
 /// The streaming writer of a recording: 16 kHz mono 16-bit. The header is rewritten with every
 /// write, so a killed process leaves a readable file.
 pub struct WavSink {
@@ -1853,6 +1856,28 @@ impl WavSink {
 
   pub fn finalize(self) -> Result<()> {
     Ok(self.wav.finalize()?)
+  }
+
+  /// A file a crash left: the sizes in its header from the file's, the samples that reached the
+  /// disk; how many.
+  pub fn repair(path: &Path) -> Result<u64> {
+    let open = File::options().read(true).write(true).open(path);
+    let mut file = open.with_context(|| format!("open {}", path.display()))?;
+    let mut header = [0; HEADER];
+    file.read_exact(&mut header).with_context(|| format!("read {}", path.display()))?;
+    let ours = &header[..4] == b"RIFF" && &header[8..12] == b"WAVE" && &header[36..40] == b"data";
+    ensure!(ours, "{} is not a recording's file", path.display());
+    // Whole samples, and no more than the header can say.
+    let data = (file.metadata()?.len() - HEADER as u64) & !1;
+    let data = data.min(u64::from(u32::MAX) - HEADER as u64);
+    file.set_len(HEADER as u64 + data)?;
+    for (at, size) in [(4, data + HEADER as u64 - 8), (40, data)] {
+      file.seek(SeekFrom::Start(at))?;
+      file.write_all(&(size as u32).to_le_bytes())?;
+    }
+
+    file.sync_all()?;
+    Ok(data / 2)
   }
 }
 

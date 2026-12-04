@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use nimbo::activity::{self, ActivityOptions};
+use nimbo::activity::{self, Activity, ActivityOptions};
 use nimbo::clipboard::{Clipboard, SystemClipboard};
 use nimbo::focus::{self, Focused};
 use nimbo::hotkey::{Hotkeys, Listener};
@@ -27,7 +27,9 @@ use nimbo::paste::{self, PORTAL_WAIT, Paste};
 use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
 use nimbo::tray::Tray;
-use nimbo::{Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t};
+use nimbo::{
+  Alert, ButtonRole, Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t,
+};
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -123,6 +125,8 @@ struct App {
   staged: Option<Staged>,
   /// The installer runs: the app quits once no dictation runs, [QUIT_WAIT] at the latest.
   quitting: bool,
+  /// Held while a meeting records.
+  awake: Option<Activity>,
   session: Session,
 }
 
@@ -227,12 +231,17 @@ fn start(
 
   // `open` shows the settings (the reopen hook below) and `quit` quits: nimbo's.
   let toggle = handle.clone();
-  main.serve(instance, move |_, cmd| match cmd.name.as_str() {
+  // `wavo-app meeting …` does what the menu's items do.
+  main.serve(instance, move |main, cmd| match cmd.name.as_str() {
     instance::OPEN | instance::QUIT => {}
     "toggle" => {
       _ = with_app(App::tell_keyboard);
       toggle.input(session::Input::Toggle);
     }
+    "meeting-start" => chosen(main, Action::RecordMeeting),
+    "meeting-stop" => chosen(main, Action::StopMeeting),
+    "meeting-pause-mic" => chosen(main, Action::PauseMic(true)),
+    "meeting-resume-mic" => chosen(main, Action::PauseMic(false)),
     other => warn!("unknown command {other:?}"),
   })?;
 
@@ -282,6 +291,7 @@ fn start(
     update_window: None,
     staged: None,
     quitting: false,
+    awake: None,
     session,
   };
   if let Some(e) = updated {
@@ -303,17 +313,29 @@ fn start(
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
   main.on_reopen(|main| open_window(main, None));
+  main.on_quit_request(|main| {
+    let recording = with_app(|app| app.meeting()).unwrap_or(false);
+    if recording {
+      ask_quit(main);
+    }
+
+    !recording
+  });
   // Only the open windows read them again ([Prefs]'s event). The menu reads them as it opens, and
   // its `mic:i` items index the list it shows: read again while it is open, a click would pick
-  // from another list. The session hears of a microphone that came or went (an unplug) and of the
-  // keyboard layout's language.
+  // from another list. The session hears of a microphone that came or went (an unplug) or of
+  // another default, of the keyboard layout's language, and of sleep: a meeting's clock stands
+  // still meanwhile.
   let mut watched = WATCHED.to_vec();
   if input_source::available() {
     watched.push(Change::InputSource);
   }
 
+  watched.extend([Change::Sleep, Change::Wake]);
   let watch = main.watch(&watched, move |_: &mut Main, change| match change {
-    Change::AudioInputs => session.inputs_changed(),
+    Change::AudioInputs | Change::DefaultInput | Change::Lid => session.inputs_changed(),
+    Change::Sleep => session.asleep(true),
+    Change::Wake => session.asleep(false),
     Change::InputSource => {
       _ = with_app(App::tell_keyboard);
     }
@@ -368,11 +390,16 @@ fn chosen(main: &mut Main, action: Action) {
     }
     Action::CopyLast => _ = with_app(App::copy_last),
     Action::Unload => _ = with_app(App::unload),
+    Action::RecordMeeting => _ = with_app(|app| app.request(Request::StartMeeting)),
+    Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
+    Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
+    Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
     Action::History => open_window(main, Some(Page::History)),
     Action::Settings => open_window(main, None),
+    Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
     Action::Warning(Warn::Accessibility | Warn::Microphone | Warn::SecureInput | Warn::Hotkey) => {
       open_window(main, Some(Page::General))
@@ -386,6 +413,40 @@ fn chosen(main: &mut Main, action: Action) {
     | Action::NoModels
     | Action::Warning(Warn::Status) => {}
   }
+}
+
+/// Quit while a meeting records: it stops with the app, or the app stays. Also the answer to a quit
+/// the system asked ([Main::on_quit_request]).
+fn ask_quit(main: &mut Main) {
+  let alert = Alert::new(&t!("Stop recording the meeting and quit?"))
+    .message(&t!("What was recorded is kept."))
+    .button(&t!("Stop and Quit"), ButtonRole::Confirm, true)
+    .button(&t!("Cancel"), ButtonRole::Cancel, false);
+  main.alert(alert, |main, answer| match answer.action {
+    Some(true) => main.quit(),
+    _ => main.cancel_quit(),
+  });
+}
+
+/// An unfinished meeting, the `i`th: Finish, Delete or Later.
+fn unfinished(main: &mut Main, i: usize) {
+  let found = with_app(|app| app.update.as_ref()?.status.meetings.unfinished.get(i).cloned());
+  let Some(u) = found.flatten() else { return };
+  let when = menu::started(u.started_at, history::now_ms());
+  let name = INFO.name();
+  let alert = Alert::new(&t!("Unfinished meeting from {when}", when))
+    .message(&t!(
+      "{name} quit while recording it. Finish transcribes what was recorded; Delete removes it.",
+      name
+    ))
+    .button(&t!("Finish"), ButtonRole::Confirm, Some(Request::FinishMeeting(u.dir.clone())))
+    .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(u.dir)))
+    .button(&t!("Later"), ButtonRole::Cancel, None);
+  main.alert(alert, |_, answer| {
+    if let Some(Some(request)) = answer.action {
+      with_app(|app| app.request(request));
+    }
+  });
 }
 
 /// The menu's Allow Paste… on Wayland: the desktop's RemoteDesktop portal asks the person now, not
@@ -509,9 +570,9 @@ fn installed() -> bool {
   std::env::var_os("WAVO_HOME").is_none()
 }
 
-/// No dictation runs.
+/// No dictation runs, nor a meeting records.
 fn idle(update: &Update) -> bool {
-  update.status.state == Phase::Idle
+  update.status.state == Phase::Idle && update.status.meeting.is_none()
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -581,6 +642,17 @@ impl App {
     }
 
     let status = &update.status;
+    // No idle sleep nor App Nap while a meeting records; its start asks for the microphone as a
+    // dictation's does.
+    match (&status.meeting, &self.awake) {
+      (Some(_), None) => {
+        self.awake = Some(activity::begin(ActivityOptions::USER_INITIATED, "Recording a meeting"));
+        self.ask_microphone();
+      }
+      (None, Some(_)) => self.awake = None,
+      _ => {}
+    }
+
     let _ = self.hotkeys.set(&[Hotkey::parse(&update.settings.hotkey).ok()]); // its error shows in the menu
     self.hotkeys.escape(status.state != Phase::Idle);
     let shown = self.hud.window.with(|h| h.mode()).unwrap_or(Mode::Hidden);
@@ -687,6 +759,21 @@ impl App {
     if let Some(last) = last.filter(|l| !l.text.is_empty()) {
       SystemClipboard.write(last.text.as_str().into());
     }
+  }
+
+  /// A meeting records.
+  fn meeting(&self) -> bool {
+    self.update.as_ref().is_some_and(|u| u.status.meeting.is_some())
+  }
+
+  /// `request` to the session on a thread: a meeting opens its sources meanwhile.
+  fn request(&self, request: Request) {
+    let handle = self.handle.clone();
+    spawn("request", move || {
+      if let Err(e) = handle.request(request.clone()) {
+        warn!("{request:?}: {e}");
+      }
+    });
   }
 
   fn unload(&mut self) {
@@ -1427,6 +1514,10 @@ impl TextOutput for GuiOutput {
       late.store(true, Ordering::Release);
       anyhow::anyhow!("the app was too busy")
     })
+  }
+
+  fn app(target: &Option<Focused>) -> Option<String> {
+    target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
   }
 
   fn can_paste(&self) -> bool {

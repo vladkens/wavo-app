@@ -19,6 +19,9 @@
 //! - The saved history goes only when the person asks ([Request::DeleteSaved]), the one in use or
 //!   the one left on disk, once no dictation nor a transcription again runs: none of them writes
 //!   into it meanwhile.
+//! - A [Meeting] records the microphone and the system's audio until it stops. A dictation during
+//!   it records through the meeting's microphone, and its span, app and text go into the meeting's
+//!   manifest. A meeting Wavo died recording waits for the person's Finish or Delete.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
@@ -28,7 +31,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{fs, mem};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use crossbeam_channel::{Receiver, Sender, at, bounded, never, select, unbounded};
 use nimbo::hotkey::Edge;
 use nimbo::{Localized, t};
@@ -36,12 +39,13 @@ use tracing::{debug, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
 use crate::audio::{self, Clip, Meter, Recorder, Source};
-use crate::cleanup;
 use crate::engine::{self, Engine, EngineError, Loader, Wavo};
 use crate::history::{self, Entry, History, Retention, now_ms};
 use crate::live::{self, Preview};
+use crate::meeting::{self, Manifest, Meeting, Unfinished};
 use crate::mic_start::{SlowStart, Start};
 use crate::settings::{self, Activation, Settings, language_name};
+use crate::{cleanup, system_audio};
 
 /// The microphone stays open at least this long after the stop, for the end of a word the key-up
 /// cut.
@@ -54,6 +58,8 @@ const TAIL_PAUSE: Duration = Duration::from_millis(120);
 /// breath or a fan's hiss for voice for seconds.
 const TAIL_MAX: Duration = Duration::from_millis(450);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// A meeting's warnings and its files' health are looked at this often.
+const TICK: Duration = Duration::from_secs(1);
 /// While the history in memory could not open: dictations are kept nowhere, the saved one being
 /// what the person turned off.
 const NOT_IN_MEMORY: Localized =
@@ -287,6 +293,9 @@ pub trait TextOutput: Send + 'static {
 
   fn copy(&mut self, text: &str) -> Result<()>;
 
+  /// The app of `target`, by the name the person reads; `None` when unknown.
+  fn app(target: &Self::Target) -> Option<String>;
+
   /// False on a Mac account that isn't an administrator and has no Accessibility.
   fn can_paste(&self) -> bool;
 }
@@ -312,6 +321,8 @@ pub struct Config {
   pub loader: Arc<dyn Loader>,
   /// A WAV file played instead of the microphone (`WAVO_FAKE_MIC`).
   pub fake_mic: Option<PathBuf>,
+  /// A WAV file played instead of the system's audio (`WAVO_FAKE_SYSTEM`).
+  pub fake_system: Option<PathBuf>,
   /// What the time between pastes is measured by.
   pub clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
@@ -323,6 +334,7 @@ impl Config {
       hub: Hub::new(),
       loader: Arc::new(Wavo),
       fake_mic: audio::fake_mic(),
+      fake_system: system_audio::fake(),
       clock: Arc::new(Instant::now),
     }
   }
@@ -353,6 +365,28 @@ pub struct Status {
   pub no_model: Option<NoModel>,
   /// The history in use is the one in memory, kept until Wavo quits.
   pub in_memory: bool,
+  /// The meeting being recorded.
+  pub meeting: Option<MeetingStatus>,
+  pub meetings: Meetings,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeetingStatus {
+  /// Its time is the time since then.
+  pub began: Instant,
+  pub dir: PathBuf,
+  /// The devices "Me" and "Them" record; empty while none is open.
+  pub mic: String,
+  pub system: String,
+  pub mic_paused: bool,
+  pub warnings: Vec<String>,
+}
+
+/// The meetings recorded before.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Meetings {
+  /// Wavo died while they recorded: each waits for the person's Finish or Delete.
+  pub unfinished: Vec<Unfinished>,
 }
 
 /// Why no model transcribes; said in the app's language.
@@ -476,8 +510,18 @@ pub enum Request {
   /// quits: once no dictation nor a transcription again runs, nor an export or an import of it.
   DeleteSaved,
   /// The app quits for an update: no dictation runs, as the session stands after what was sent
-  /// before it, and none starts from then on; an error while one runs, which ends as usual.
+  /// before it, and none starts from then on; an error while one runs, which ends as usual, or
+  /// while a meeting records.
   Close,
+  /// Record a meeting: one at a time, none once closed.
+  StartMeeting,
+  StopMeeting,
+  /// "Me" is zeros while paused, its microphone open.
+  PauseMic(bool),
+  /// An unfinished meeting goes on as one stopped: it is transcribed.
+  FinishMeeting(PathBuf),
+  /// An unfinished meeting's folder goes.
+  DeleteMeeting(PathBuf),
 }
 
 enum Msg {
@@ -491,6 +535,8 @@ enum Msg {
   Keyboard(Option<String>),
   /// The model at this path is prepared for the Neural Engine now.
   Prepared(PathBuf),
+  /// The computer goes to sleep, or woke ([Handle::asleep]).
+  Asleep(bool),
   Quit,
 }
 
@@ -542,6 +588,9 @@ impl Session {
       error: None,
       settings_warning: warning,
       slow_start: SlowStart::default(),
+      meeting: None,
+      unfinished: Vec::new(),
+      tick: Instant::now(),
       observer,
       published: None,
     };
@@ -580,9 +629,15 @@ impl Handle {
     let _ = self.0.send(Msg::CheckModel);
   }
 
-  /// A microphone came or went: one unplugged starts fast once plugged in again.
+  /// A microphone came or went, or the system's default or the lid changed: one unplugged starts
+  /// fast once plugged in again, and a meeting's microphone opens what the setting picks now.
   pub fn inputs_changed(&self) {
     let _ = self.0.send(Msg::InputsChanged);
+  }
+
+  /// The computer goes to sleep (`true`), or woke: a meeting's clock stands still meanwhile.
+  pub fn asleep(&self, asleep: bool) {
+    let _ = self.0.send(Msg::Asleep(asleep));
   }
 
   /// The keyboard layout's language (`ru`), at the start and on every change; `None` for a layout
@@ -666,10 +721,31 @@ struct Pasted<T> {
   open: bool,
 }
 
+/// A dictation's span in the meeting recording meanwhile, on the meeting's clock.
+struct InMeeting {
+  dir: PathBuf,
+  from_ms: u64,
+  /// Once its recorder closed, or the meeting stopped.
+  to_ms: Option<u64>,
+}
+
+impl InMeeting {
+  /// Its end, now: its recorder closed.
+  fn close(&mut self, meeting: Option<&Meeting>) {
+    if let Some(m) = meeting.filter(|m| m.dir() == self.dir) {
+      self.to_ms.get_or_insert(m.elapsed().as_millis() as u64);
+    }
+  }
+}
+
 struct Dictation<T> {
   /// How it ends, as it goes.
   last: Last,
   target: Option<T>,
+  /// The target's app.
+  app: Option<String>,
+  /// Through the microphone of a meeting, not paused.
+  meeting: Option<InMeeting>,
   /// Unix ms.
   created_at: i64,
   /// Its recording's name; `None` in memory.
@@ -730,6 +806,10 @@ struct Controller<O: TextOutput> {
   error: Option<String>,
   settings_warning: Option<String>,
   slow_start: SlowStart,
+  meeting: Option<Meeting>,
+  unfinished: Vec<Unfinished>,
+  /// A meeting's next look at its warnings and files ([TICK]).
+  tick: Instant,
   observer: Observer,
   /// The last update's status (without the recording's time), settings and history changes.
   published: Option<(Status, Settings, u64)>,
@@ -746,6 +826,7 @@ impl<O: TextOutput> Controller<O> {
     }
 
     self.cleanup();
+    self.unfinished = meeting::recover(&self.config.home);
     self.publish();
     let events = self.events.clone();
     loop {
@@ -759,6 +840,7 @@ impl<O: TextOutput> Controller<O> {
         (Some((_, None)), Some((p, next))) if p.job().is_none() => at(*next),
         _ => never(),
       };
+      let tick = if self.meeting.is_some() { at(self.tick) } else { never() };
 
       select! {
         recv(rx) -> msg => match msg {
@@ -769,12 +851,19 @@ impl<O: TextOutput> Controller<O> {
         recv(tail) -> _ => self.on_tail(),
         recv(preview) -> _ => self.preview(),
         recv(events) -> event => self.on_engine(event.unwrap()),
+        recv(tick) -> _ => self.meeting_tick(),
       }
 
+      self.attach_meeting_mic();
       self.switch_history();
       self.delete_saved_history();
       self.transcribe_untried();
       self.publish();
+    }
+
+    // Quit while a meeting records stops it: what was recorded is transcribed on the next start.
+    if self.meeting.is_some() {
+      let _ = self.stop_meeting();
     }
 
     // A delete of the saved history that waited: once more, else the log says it did not happen.
@@ -836,7 +925,10 @@ impl<O: TextOutput> Controller<O> {
 
         self.prepare();
       }
-      Msg::InputsChanged => self.slow_start.inputs_changed(&audio::devices()),
+      Msg::InputsChanged => {
+        self.slow_start.inputs_changed(&audio::devices());
+        self.reopen_meeting_mic();
+      }
       Msg::Keyboard(language) => {
         let before = self.route();
         self.keyboard = language;
@@ -871,6 +963,11 @@ impl<O: TextOutput> Controller<O> {
           self.engine = None;
         }
       }
+      Msg::Asleep(asleep) => match (&mut self.meeting, asleep) {
+        (Some(m), true) => m.sleep(),
+        (Some(m), false) => m.wake(),
+        (None, _) => {}
+      },
       Msg::Quit => unreachable!("handled by the loop"),
     }
   }
@@ -914,8 +1011,34 @@ impl<O: TextOutput> Controller<O> {
           bail!("a dictation runs");
         }
 
+        if self.meeting.is_some() {
+          bail!("a meeting is being recorded");
+        }
+
         info!("closed for the update: no dictation starts");
         self.closed = true;
+        Ok(())
+      }
+      Request::StartMeeting => self.start_meeting(),
+      Request::StopMeeting => self.stop_meeting(),
+      Request::PauseMic(paused) => {
+        let Some(m) = &mut self.meeting else { bail!("no meeting is being recorded") };
+        info!("meeting: the microphone {}", if paused { "paused" } else { "on again" });
+        m.pause_mic(paused);
+        Ok(())
+      }
+      Request::FinishMeeting(dir) => {
+        self.find_unfinished(&dir)?;
+        meeting::finish(&dir)?;
+        info!("meeting: {} finished", dir.display());
+        self.unfinished.retain(|u| u.dir != dir);
+        Ok(())
+      }
+      Request::DeleteMeeting(dir) => {
+        self.find_unfinished(&dir)?;
+        meeting::delete(&dir)?;
+        info!("meeting: {} deleted", dir.display());
+        self.unfinished.retain(|u| u.dir != dir);
         Ok(())
       }
     }
@@ -951,6 +1074,7 @@ impl<O: TextOutput> Controller<O> {
     let old = mem::replace(&mut self.settings, new);
     if old.microphone != self.settings.microphone {
       self.slow_start.chosen();
+      self.reopen_meeting_mic();
     }
 
     self.machine.activation = self.settings.activation;
@@ -1151,7 +1275,9 @@ impl<O: TextOutput> Controller<O> {
     let created_at = now_ms();
     let recordings = self.history.recordings.as_ref().filter(|_| self.kept());
     let file = recordings.map(|r| r.new_file(created_at));
-    let source = Source::new(self.config.fake_mic.clone(), self.settings.microphone.clone());
+    // A meeting's microphone is open: never a second stream of the device.
+    let shared = self.meeting.as_ref().and_then(Meeting::mic);
+    let source = shared.map_or_else(|| self.mic_source(), Source::Shared);
     let recorder = match Recorder::start(&source, file.as_ref().map(|(_, wav)| wav.as_path())) {
       Ok(recorder) => recorder,
       Err(e) => {
@@ -1168,9 +1294,18 @@ impl<O: TextOutput> Controller<O> {
     };
 
     info!("dictation {take}: recording from {:?}", recorder.device());
+    // While paused it isn't in the meeting: its audio there is zeros.
+    let meeting = self.meeting.as_ref().filter(|m| recorder.shared() && !m.mic_paused());
+    let meeting = meeting.map(|m| InMeeting {
+      dir: m.dir().to_owned(),
+      from_ms: m.elapsed().as_millis() as u64,
+      to_ms: None,
+    });
     self.dictation = Some(Dictation {
       last: Last { take, ..Last::default() },
       target: None,
+      app: None,
+      meeting,
       created_at,
       audio: file.map(|(audio, _)| audio),
       started,
@@ -1188,7 +1323,8 @@ impl<O: TextOutput> Controller<O> {
 
     let target = self.output.target();
     debug!("dictation {take}: focus noted after {:.0?}", started.elapsed());
-    self.dictation.as_mut().unwrap().target = Some(target);
+    let d = self.dictation.as_mut().unwrap();
+    (d.app, d.target) = (O::app(&target), Some(target));
     match self.engine() {
       Ok(loaded) => loaded.engine.prewarm(),
       Err(e) => return info!("dictation {take}: recording without a model: {e}"),
@@ -1287,6 +1423,10 @@ impl<O: TextOutput> Controller<O> {
     let d = self.dictation.as_mut().unwrap();
     let take = d.last.take;
     let recorder = d.recorder.take().unwrap();
+    if let Some(m) = &mut d.meeting {
+      m.close(self.meeting.as_ref());
+    }
+
     let preview = d.preview.as_ref().and_then(|(p, _)| p.job());
     if let (Some(id), Some(loaded)) = (preview, &self.engine) {
       loaded.engine.cancel(id);
@@ -1475,6 +1615,7 @@ impl<O: TextOutput> Controller<O> {
   /// The person cancelled, while recording or transcribing: nothing of the dictation is kept.
   fn cancel(&mut self) {
     let d = self.dictation.as_mut().unwrap();
+    d.meeting = None;
     if let Some(recorder) = d.recorder.take() {
       self.slow_start.note(d.last.take, Start::of(&recorder, true));
       let _ = recorder.stop();
@@ -1507,6 +1648,10 @@ impl<O: TextOutput> Controller<O> {
   fn complete(&mut self) {
     let mut d = self.dictation.take().unwrap();
     d.last.took_ms = d.stopped.map(|s| s.elapsed().as_millis() as u64);
+    if d.last.outcome != Outcome::NoSpeech {
+      self.note_dictation(&d);
+    }
+
     if d.prewarmed
       && let Some(loaded) = &self.engine
     {
@@ -1519,6 +1664,104 @@ impl<O: TextOutput> Controller<O> {
     info!("dictation {take}: {outcome:?} ({seconds:.1} s{})", after_stop.unwrap_or_default());
     (self.last, self.last_warnings) = (Some(d.last), d.warnings);
     self.cleanup();
+  }
+
+  // MARK: Meetings
+
+  /// The microphone the settings pick, or the fake one.
+  fn mic_source(&self) -> Source {
+    Source::new(self.config.fake_mic.clone(), self.settings.microphone.clone())
+  }
+
+  /// The system's audio at once; the microphone now, or once a dictation's recorder lets it go.
+  fn start_meeting(&mut self) -> Result<()> {
+    ensure!(!self.closed, "the app is closing for an update");
+    ensure!(self.meeting.is_none(), "a meeting is being recorded");
+    let held = self.dictation.as_ref().is_some_and(|d| d.recorder.is_some());
+    let mic = (!held).then(|| self.mic_source());
+    let system = Source::System(self.config.fake_system.clone());
+    let meeting = Meeting::start(&self.config.home, mic, system).inspect_err(|e| {
+      warn!("meeting: {e:#}");
+      self.error = Some(t!("could not record the meeting: {e}", e = format!("{e:#}")));
+    })?;
+    self.meeting = Some(meeting);
+    self.tick = Instant::now() + TICK;
+    Ok(())
+  }
+
+  /// A dictation in the meeting keeps its microphone until its recorder closes, its span ending
+  /// here.
+  fn stop_meeting(&mut self) -> Result<()> {
+    let Some(meeting) = self.meeting.take() else { bail!("no meeting is being recorded") };
+    if let Some(m) = self.dictation.as_mut().and_then(|d| d.meeting.as_mut()) {
+      m.close(Some(&meeting));
+    }
+
+    meeting.stop().map(drop).inspect_err(|e| {
+      warn!("meeting: {e:#}");
+      self.error = Some(t!("the meeting's recording failed: {e}", e = format!("{e:#}")));
+    })
+  }
+
+  /// A file that can't be written stops the meeting: what was written is kept.
+  fn meeting_tick(&mut self) {
+    self.tick = Instant::now() + TICK;
+    if let Some(e) = self.meeting.as_ref().and_then(Meeting::error) {
+      let _ = self.stop_meeting();
+      self.error = Some(t!("the meeting's recording failed: {e}", e));
+    }
+  }
+
+  /// The meeting's microphone opens once no dictation's recorder holds the device.
+  fn attach_meeting_mic(&mut self) {
+    let held = self.dictation.as_ref().is_some_and(|d| d.recorder.is_some());
+    if held || self.meeting.as_ref().is_none_or(|m| m.mic().is_some()) {
+      return;
+    }
+
+    let source = self.mic_source();
+    if let Err(e) = self.meeting.as_mut().unwrap().attach_mic(source) {
+      warn!("meeting: {e:#}");
+      self.error = Some(t!("could not record the microphone: {e}", e = format!("{e:#}")));
+    }
+  }
+
+  /// The meeting's microphone is the one the setting picks now: opened again if it is another.
+  fn reopen_meeting_mic(&self) {
+    if let Some(tee) = self.meeting.as_ref().and_then(Meeting::mic) {
+      tee.reopen(self.mic_source());
+    }
+  }
+
+  /// A dictation through a meeting's microphone into its manifest: the meeting's own while it
+  /// records, else the one on disk.
+  fn note_dictation(&self, d: &Dictation<O::Target>) {
+    let Some(span) = &d.meeting else { return };
+    let dictation = meeting::Dictation {
+      from_ms: span.from_ms,
+      to_ms: span.to_ms.unwrap_or(span.from_ms),
+      at: d.created_at,
+      app: d.app.clone(),
+      text: d.last.text.clone(),
+    };
+    match self.meeting.as_ref().filter(|m| m.dir() == span.dir) {
+      Some(m) => m.add_dictation(dictation),
+      None => {
+        let saved = Manifest::load(&span.dir).and_then(|mut m| {
+          m.dictations.push(dictation);
+          m.save(&span.dir)
+        });
+        if let Err(e) = saved {
+          warn!("meeting: {e:#}");
+        }
+      }
+    }
+  }
+
+  fn find_unfinished(&self, dir: &Path) -> Result<()> {
+    let found = self.unfinished.iter().any(|u| u.dir == dir);
+    ensure!(found, "{} is no unfinished meeting", dir.display());
+    Ok(())
   }
 
   // MARK: History
@@ -1794,6 +2037,15 @@ impl<O: TextOutput> Controller<O> {
       warnings,
       no_model: self.no_model(),
       in_memory: self.history.in_memory(),
+      meeting: self.meeting.as_ref().map(|m| MeetingStatus {
+        began: m.began(),
+        dir: m.dir().to_owned(),
+        mic: m.mic().map(|t| t.opened().device).unwrap_or_default(),
+        system: m.system().opened().device,
+        mic_paused: m.mic_paused(),
+        warnings: m.warnings(),
+      }),
+      meetings: Meetings { unfinished: self.unfinished.clone() },
     }
   }
 }
@@ -1835,10 +2087,11 @@ fn understands_only(info: &ModelInfo) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+  use std::process::{Command, Stdio};
   use std::sync::Mutex;
 
   use super::*;
-  use crate::audio::SAMPLE_RATE;
+  use crate::audio::{SAMPLE_RATE, read_wav};
   use crate::history::{DB_FILE, RECORDINGS_DIR, Transferring};
   use crate::menu;
   use crate::testing::{
@@ -2039,6 +2292,10 @@ mod tests {
   impl TextOutput for FakeOutput {
     type Target = u32;
 
+    fn app(target: &u32) -> Option<String> {
+      Some(format!("app {target}"))
+    }
+
     fn target(&mut self) -> u32 {
       let mut log = self.log();
       if !log.keep_target || log.targets == 0 {
@@ -2099,7 +2356,17 @@ mod tests {
       text: &str,
       models: &[&str],
     ) -> Self {
-      let home = TempDir::new(name);
+      Self::start_in(TempDir::new(name), settings, mic, text, models)
+    }
+
+    /// A session in `home`, as another start of the app; the system's audio is its `system.wav`.
+    fn start_in(
+      home: TempDir,
+      settings: &Settings,
+      mic: Option<&[f32]>,
+      text: &str,
+      models: &[&str],
+    ) -> Self {
       let hub = Hub::at(home.path().join("hub"));
       for name in models {
         download(&hub, name);
@@ -2119,6 +2386,7 @@ mod tests {
         hub: hub.clone(),
         loader: Arc::new(models.clone()),
         fake_mic: Some(mic_path),
+        fake_system: Some(home.path().join("system.wav")),
         clock: Arc::new(move || Instant::now() + *by.lock().unwrap()),
       };
 
@@ -2311,6 +2579,7 @@ mod tests {
         hub: Hub::at(home.path().join("hub")),
         loader: Arc::new(FakeModels::new("")),
         fake_mic: None,
+        fake_system: None,
         clock: Arc::new(Instant::now),
       };
       let output = FakeOutput::default();
@@ -3226,5 +3495,199 @@ mod tests {
     s.press();
     let entry = s.kept(&s.finished(1).last.unwrap());
     assert_eq!((entry.model.unwrap(), entry.language), (stem("parakeet-v3"), Some("en".into())));
+  }
+
+  // MARK: Meetings
+
+  /// The variable that makes [meeting_child] record a meeting in the home it names.
+  const CHILD: &str = "WAVO_TEST_MEETING_CHILD";
+
+  /// A session whose microphone and system play `seconds` of the tone, "hello there" to the model.
+  fn meeting(name: &str, seconds: f64) -> InProcess {
+    let (settings, pcm) = (Settings::default(), loud(seconds));
+    let s = InProcess::start(name, &settings, Some(&pcm), "hello there", &["parakeet-v3"]);
+    write_wav(&s.home.path().join("system.wav"), &pcm);
+    s
+  }
+
+  fn start_meeting(s: &InProcess) -> MeetingStatus {
+    s.handle.request(Request::StartMeeting).unwrap();
+    s.update_where("the meeting", |u| u.status.meeting.is_some()).status.meeting.unwrap()
+  }
+
+  /// Dictations during a meeting go through its microphone: their spans, apps and texts go into
+  /// its manifest, but not one while the microphone is paused, when "Me" is zeros. Both files run
+  /// from Record to Stop; one meeting at a time, and no quit for an update while it records.
+  #[test]
+  fn a_meeting_keeps_its_dictations_and_the_pause() {
+    let s = meeting("session-meeting", 30.0);
+    let m = start_meeting(&s);
+    assert!(s.handle.request(Request::StartMeeting).is_err(), "one at a time");
+    assert!(s.handle.request(Request::Close).is_err(), "not while it records");
+    assert_eq!(s.dictate(1).text, "hello there");
+    s.handle.request(Request::PauseMic(true)).unwrap();
+    s.update_where("paused", |u| u.status.meeting.as_ref().is_some_and(|m| m.mic_paused));
+    assert_eq!(s.dictate(2).text, "hello there", "a dictation as usual");
+    s.handle.request(Request::PauseMic(false)).unwrap();
+    s.dictate(3);
+    s.handle.request(Request::StopMeeting).unwrap();
+    s.update_where("stopped", |u| u.status.meeting.is_none());
+    assert_eq!(s.handle.request(Request::Close), Ok(()));
+
+    let manifest = Manifest::load(&m.dir).unwrap();
+    assert_eq!(manifest.state, meeting::State::Stopped);
+    let [paused] = manifest.mic_paused[..] else { panic!("{:?}", manifest.mic_paused) };
+    let said = |d: &meeting::Dictation| (d.app.clone(), d.text.clone());
+    let said: Vec<_> = manifest.dictations.iter().map(said).collect();
+    let hello = |app: &str| (Some(app.to_owned()), "hello there".to_owned());
+    assert_eq!(said, [hello("app 1"), hello("app 3")]);
+    let [one, three] = &manifest.dictations[..] else { unreachable!() };
+    assert!(one.to_ms <= paused[0] && paused[1] <= three.from_ms, "{one:?}, {paused:?}, {three:?}");
+    // Recorded 300 ms after its sound came, then the tail.
+    for d in [one, three] {
+      assert!(d.to_ms >= d.from_ms + 300, "{d:?}");
+    }
+
+    let at = |ms: u64| (ms * u64::from(SAMPLE_RATE) / 1000) as usize;
+    let me = read_wav(&m.dir.join(meeting::ME)).unwrap();
+    for pcm in [&me, &read_wav(&m.dir.join(meeting::THEM)).unwrap()] {
+      let want = at(manifest.duration_ms);
+      assert!(pcm.len().abs_diff(want) <= 320, "{} samples, {want} wanted", pcm.len());
+    }
+
+    // Zeros inside the pause, past the blocks around its ends; the tone in a dictation's span.
+    assert!(me[at(paused[0] + 100)..at(paused[1] - 100)].iter().all(|&s| s == 0.0));
+    assert!(me[at(one.from_ms)..at(one.to_ms)].iter().any(|s| s.abs() > 0.3));
+  }
+
+  /// Record Meeting during a dictation: "Me" opens once the dictation's recorder closes, silence
+  /// until then, and that dictation isn't in the meeting.
+  #[test]
+  fn a_meeting_started_during_a_dictation_opens_the_mic_after_it() {
+    let s = meeting("session-meeting-later", 30.0);
+    s.record(0.3);
+    let m = start_meeting(&s);
+    assert_eq!(m.mic, "", "the dictation's recorder holds the device");
+    s.press();
+    let mic = s.finished(1).meeting.unwrap().mic;
+    assert_eq!(mic, "fake mic (mic.wav)", "opened as the recorder closed");
+    thread::sleep(Duration::from_millis(500));
+    s.handle.request(Request::StopMeeting).unwrap();
+
+    let manifest = Manifest::load(&m.dir).unwrap();
+    assert_eq!(manifest.dictations, []);
+    let me = &manifest.tracks.me;
+    assert!(me.first_ms.is_some_and(|ms| ms >= 150), "after the dictation's tail: {me:?}");
+    assert_eq!(manifest.tracks.them.first_ms.map(|ms| ms < 150), Some(true));
+  }
+
+  /// A meeting Wavo died recording is unfinished at the next start, until the person finishes it
+  /// (it is stopped) or deletes it (its folder goes); nothing else is finished or deleted.
+  #[test]
+  fn an_unfinished_meeting_is_finished_or_deleted() {
+    let home = TempDir::new("session-unfinished");
+    let left = |name: &str, started_at: i64, seconds: f64| {
+      let dir = home.path().join(meeting::FOLDER).join(name);
+      fs::create_dir_all(&dir).unwrap();
+      write_wav(&dir.join(meeting::ME), &loud(seconds));
+      write_wav(&dir.join(meeting::THEM), &loud(seconds / 2.0));
+      Manifest { version: 1, started_at, ..Manifest::default() }.save(&dir).unwrap();
+      dir
+    };
+    let (one, two) = (left("one", 2000, 1.5), left("two", 1000, 1.0));
+
+    let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
+    let unfinished = &s.first.status.meetings.unfinished;
+    let got: Vec<_> = unfinished.iter().map(|u| (u.dir.clone(), u.duration_ms)).collect();
+    assert_eq!(got, [(two.clone(), 1000), (one.clone(), 1500)], "the oldest first");
+    let elsewhere = Request::DeleteMeeting(s.home.path().to_owned());
+    assert!(s.handle.request(elsewhere).is_err(), "only an unfinished one");
+    s.handle.request(Request::FinishMeeting(one.clone())).unwrap();
+    assert_eq!(Manifest::load(&one).unwrap().state, meeting::State::Stopped);
+    assert!(s.handle.request(Request::DeleteMeeting(one.clone())).is_err(), "finished");
+    s.handle.request(Request::DeleteMeeting(two.clone())).unwrap();
+    assert!(!two.exists() && one.exists());
+    s.update_where("none left", |u| u.status.meetings.unfinished.is_empty());
+  }
+
+  /// Quit while a meeting records (the session dropped) stops it.
+  #[test]
+  fn quit_stops_the_meeting() {
+    let s = meeting("session-meeting-quit", 10.0);
+    let m = start_meeting(&s);
+    thread::sleep(Duration::from_millis(500));
+    let InProcess { home, _session: session, .. } = s;
+    drop(session);
+    let manifest = Manifest::load(&m.dir).unwrap();
+    assert_eq!(manifest.state, meeting::State::Stopped);
+    assert!(manifest.duration_ms >= 500, "{}", manifest.duration_ms);
+    drop(home);
+  }
+
+  /// [a_meeting_survives_a_kill]'s child: a session in the home it is given records a meeting
+  /// until it is killed.
+  #[test]
+  #[ignore = "a_meeting_survives_a_kill runs it"]
+  fn meeting_child() {
+    let Some(home) = std::env::var_os(CHILD).map(PathBuf::from) else { return };
+    let config = Config {
+      hub: Hub::at(home.join("hub")),
+      loader: Arc::new(FakeModels::new("")),
+      fake_mic: Some(home.join("mic.wav")),
+      fake_system: Some(home.join("system.wav")),
+      clock: Arc::new(Instant::now),
+      home,
+    };
+    let session = Session::start(config, FakeOutput::default(), Box::new(|_| {})).unwrap();
+    session.handle().request(Request::StartMeeting).unwrap();
+    loop {
+      thread::park();
+    }
+  }
+
+  /// Killed while it records (SIGKILL, TerminateProcess) past a write of its manifest, the meeting
+  /// is unfinished at the next start, both files readable and ending within a second of the kill;
+  /// Finish makes it stopped.
+  #[test]
+  fn a_meeting_survives_a_kill() {
+    let home = TempDir::new("session-meeting-kill");
+    for file in ["mic.wav", "system.wav"] {
+      write_wav(&home.path().join(file), &loud(30.0));
+    }
+
+    let mut child = Command::new(std::env::current_exe().unwrap())
+      .args(["session::tests::meeting_child", "--exact", "--ignored"])
+      .env(CHILD, home.path())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .spawn()
+      .unwrap();
+    let meetings = home.path().join(meeting::FOLDER);
+    let dir = poll("the meeting", Duration::from_secs(20), || {
+      fs::read_dir(&meetings).ok()?.next()?.ok().map(|e| e.path())
+    });
+    thread::sleep(Duration::from_secs(12));
+    child.kill().unwrap();
+    let killed = now_ms();
+    child.wait().unwrap();
+
+    let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
+    let dirs: Vec<_> = s.first.status.meetings.unfinished.iter().map(|u| &u.dir).collect();
+    assert_eq!(dirs, [&dir]);
+    let manifest = Manifest::load(&dir).unwrap();
+    assert_eq!(manifest.state, meeting::State::Interrupted);
+    for file in [meeting::ME, meeting::THEM] {
+      let pcm = read_wav(&dir.join(file)).unwrap();
+      let end = manifest.started_at + pcm.len() as i64 * 1000 / i64::from(SAMPLE_RATE);
+      eprintln!(
+        "{file}: {} ms, ends {} ms before the kill",
+        end - manifest.started_at,
+        killed - end
+      );
+      assert!((killed - end).abs() < 1000, "{file} ends {} ms before the kill", killed - end);
+    }
+
+    s.handle.request(Request::FinishMeeting(dir.clone())).unwrap();
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
   }
 }

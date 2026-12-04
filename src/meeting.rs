@@ -10,12 +10,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use crossbeam_channel::{RecvTimeoutError, Sender, bounded};
+use nimbo::t;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::audio::{Source, Subscription, Tee};
+use crate::audio::{SAMPLE_RATE, Source, Subscription, Tee, WavSink};
 use crate::history::{local_time, now_ms};
 use crate::track::{self, Clock, Track};
 
@@ -26,6 +27,8 @@ pub const ME: &str = "me.wav";
 pub const THEM: &str = "them.wav";
 /// The files are synced and the manifest written this often: a power loss costs at most this.
 const SYNC: Duration = Duration::from_secs(10);
+/// "Them" silent this long while "Me" had sound: the call may play on another output.
+const QUIET: Duration = Duration::from_secs(120);
 
 // MARK: Manifest
 
@@ -284,6 +287,39 @@ impl Meeting {
     self.clock.at(Instant::now())
   }
 
+  /// Where its time counts from now: its time is the time since then.
+  pub fn began(&self) -> Instant {
+    self.clock.began()
+  }
+
+  /// A dictation during it, into the manifest.
+  pub fn add_dictation(&self, dictation: Dictation) {
+    self.shared.manifest.lock().unwrap().dictations.push(dictation);
+  }
+
+  /// What the menu says about it: no microphone, no system audio, or none from it for a while.
+  pub fn warnings(&self) -> Vec<String> {
+    let mut list = Vec::new();
+    if self.mic().is_some_and(|t| t.opened().error.is_some()) {
+      list.push(t!("no microphone: “Me” records silence").to_string());
+    }
+
+    if let Some(e) = self.shared.system.opened().error {
+      list.push(t!("system audio isn't available: {e}", e));
+      return list;
+    }
+
+    let now = Instant::now();
+    let sound = |t: &Mutex<Track>| t.lock().unwrap().stats().sound;
+    let since = sound(&self.shared.them).unwrap_or(self.began());
+    let quiet = now.saturating_duration_since(since) >= QUIET;
+    if quiet && sound(&self.shared.me).is_some_and(|me| me > since) {
+      list.push(t!("no sound from the system: is the call playing on another output?").to_string());
+    }
+
+    list
+  }
+
   /// Why a file or the manifest could not be written: the meeting should stop.
   pub fn error(&self) -> Option<String> {
     let track = |t: &Mutex<Track>| t.lock().unwrap().error().map(str::to_owned);
@@ -349,6 +385,69 @@ impl Shared {
   }
 }
 
+// MARK: Unfinished
+
+/// A meeting Wavo died while recording: the person finishes or deletes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unfinished {
+  pub dir: PathBuf,
+  /// Unix ms.
+  pub started_at: i64,
+  pub duration_ms: u64,
+}
+
+/// What a crash left in `home`'s meetings, before any recording starts: a meeting left `recording`
+/// gets its files' headers from their sizes and becomes `interrupted`. Those and the ones left so
+/// before, oldest first; a folder without a readable manifest is left alone.
+pub fn recover(home: &Path) -> Vec<Unfinished> {
+  let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
+  let mut list = Vec::new();
+  for dir in dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+    match recovered(&dir) {
+      Ok(unfinished) => list.extend(unfinished),
+      Err(e) => warn!("meeting: {e:#}"),
+    }
+  }
+
+  list.sort_by_key(|u| u.started_at);
+  list
+}
+
+fn recovered(dir: &Path) -> Result<Option<Unfinished>> {
+  let mut manifest = Manifest::load(dir)?;
+  if manifest.state == State::Recording {
+    // Its own files' names, not the manifest's.
+    let mut samples = 0;
+    for file in [ME, THEM] {
+      samples = samples.max(WavSink::repair(&dir.join(file))?);
+    }
+
+    manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
+    manifest.state = State::Interrupted;
+    manifest.save(dir)?;
+    info!("meeting: {} was interrupted at {} ms", dir.display(), manifest.duration_ms);
+  }
+
+  let Manifest { state, started_at, duration_ms, .. } = manifest;
+  let unfinished = Unfinished { dir: dir.to_owned(), started_at, duration_ms };
+  Ok((state == State::Interrupted).then_some(unfinished))
+}
+
+/// An interrupted meeting goes on as one stopped: it is transcribed.
+pub fn finish(dir: &Path) -> Result<()> {
+  let mut manifest = Manifest::load(dir)?;
+  ensure!(manifest.state == State::Interrupted, "{} is not unfinished", dir.display());
+  manifest.state = State::Stopped;
+  manifest.save(dir)
+}
+
+/// An interrupted meeting's folder goes, its audio with it.
+pub fn delete(dir: &Path) -> Result<()> {
+  let manifest = Manifest::load(dir)?;
+  ensure!(manifest.state == State::Interrupted, "{} is not unfinished", dir.display());
+  fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
+}
+
 /// `tee`'s blocks into `track`.
 fn feed(tee: &Tee, track: &Arc<Mutex<Track>>) -> Subscription {
   let track = track.clone();
@@ -378,7 +477,7 @@ fn create_dir(meetings: &Path, wall: i64) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::audio::{SAMPLE_RATE, read_wav};
+  use crate::audio::read_wav;
   use crate::testing::{TempDir, write_wav};
 
   /// `seconds` of a quiet floor, a click at `click` s.
@@ -498,5 +597,46 @@ mod tests {
     assert!(read_wav(&folder.join(THEM)).unwrap().iter().all(|s| s.abs() < 0.5));
     // A block of the old stream after the wake makes the new one a seam, a short one.
     assert!(manifest.seams.iter().all(|s| s.gap_ms < 100), "{:?}", manifest.seams);
+  }
+
+  /// A meeting left `recording`: each file's header gets what reached the disk (a power loss may
+  /// leave the header behind, or half a sample), and the manifest says `interrupted` with the
+  /// longer file's length. One interrupted before is listed again; a folder without a manifest
+  /// and one finished are not.
+  #[test]
+  fn recovery_takes_the_files_as_they_are() {
+    let home = TempDir::new("meeting-recover");
+    let meetings = home.path().join(FOLDER);
+    let manifest = |dir: &Path, state, started_at| {
+      fs::create_dir_all(dir).unwrap();
+      Manifest { state, started_at, ..Manifest::default() }.save(dir).unwrap();
+    };
+    let left = meetings.join("left");
+    manifest(&left, State::Recording, 2000);
+    let mut me = WavSink::create(&left.join(ME)).unwrap();
+    me.write(&vec![0.5; 16_000]).unwrap();
+    drop(me);
+    let mut file = File::options().append(true).open(left.join(ME)).unwrap();
+    file.write_all(&[0x40; 16_001]).unwrap();
+    write_wav(&left.join(THEM), &vec![0.5; 4000]);
+    let before = meetings.join("before");
+    manifest(&before, State::Interrupted, 1000);
+    manifest(&meetings.join("done"), State::Stopped, 3000);
+    fs::create_dir_all(meetings.join("no manifest")).unwrap();
+
+    let unfinished = recover(home.path());
+    let got: Vec<_> = unfinished.iter().map(|u| (u.dir.clone(), u.duration_ms)).collect();
+    assert_eq!(got, [(before, 0), (left.clone(), 1500)]);
+    assert_eq!(Manifest::load(&left).unwrap().state, State::Interrupted);
+    let me = read_wav(&left.join(ME)).unwrap();
+    assert_eq!(me.len(), 24_000, "the half sample cut");
+    assert_eq!(fs::metadata(left.join(ME)).unwrap().len(), 44 + 48_000);
+    assert_eq!(read_wav(&left.join(THEM)).unwrap().len(), 4000);
+    assert_eq!(recover(home.path()).len(), 2, "the same again");
+
+    finish(&left).unwrap();
+    assert_eq!(Manifest::load(&left).unwrap().state, State::Stopped);
+    assert!(delete(&left).is_err(), "not unfinished any more");
+    assert!(left.exists());
   }
 }
