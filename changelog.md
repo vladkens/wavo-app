@@ -3,14 +3,14 @@
 ### Features
 
 - Added Wavo's interface in 12 more languages: Deutsch, Español, Français, Italiano, 日本語, 한국어, Polski, Português (Brasil), Русский, Türkçe, Українська and 简体中文, chosen in Advanced → App → Language (#75)
-- Added GigaAM v4, a model for Russian and English, and GigaAM Multilingual v2, for 21 languages, both on the Neural Engine on a Mac, with wavo 0.7 (#97)
+- Added GigaAM v4, a model for Russian and English, and GigaAM Multilingual v2, for 21 languages, both on the Neural Engine on a Mac, with [wavo 0.7](https://github.com/vladkens/wavo/releases/tag/v0.7.0) (#97)
 - Added a build for Intel Macs, `Wavo-<version>-macos-x86_64.dmg`, not yet tested on one (#78, by @tyetladd)
 - Added paste on Hyprland and Sway (#96)
 
 ### Improvements
 
-- Improved the recommended models with wavo's new scores: GigaAM v4 for Russian, Multilingual v2 for Kazakh, Kyrgyz and Uzbek, and a first usable one for Georgian; a model you chose stays chosen (#97)
-- Improved GigaAM v3's accuracy on the Neural Engine, with wavo 0.7 (#97)
+- Improved the recommended models with [wavo](https://github.com/vladkens/wavo)'s new scores: GigaAM v4 for Russian, Multilingual v2 for Kazakh, Kyrgyz and Uzbek, and a first usable one for Georgian; a model you chose stays chosen (#97)
+- Improved GigaAM v3's accuracy on the Neural Engine, with [wavo 0.7](https://github.com/vladkens/wavo/releases/tag/v0.7.0) (#97)
 - Improved "Keyboard layout" on Linux: it follows the layout on Cinnamon, Xfce and MATE under X11 too (#80)
 - Improved a paste that fails, as when the focus moves to another window during a dictation: the text stays on the clipboard even with "Keep the text on the clipboard" off (#94, by @kalpakprod)
 
@@ -20,7 +20,7 @@
 - Fixed tiny windows on Linux with a larger text scale, such as 1.5× text on Linux Mint (#80)
 - Fixed the HUD's place on X11 after a keyboard layout switch (#80)
 - Fixed Check for Updates saying "You're up to date!" when the update feed was broken: it shows the error now (#88)
-- Fixed words glued together on long dictations with GigaAM's character models, with wavo 0.6 (#97)
+- Fixed words glued together on long dictations with GigaAM's character models, with [wavo 0.6](https://github.com/vladkens/wavo/releases/tag/v0.6.0) (#97)
 - Fixed History showing a model's file name instead of its name (#98)
 - Fixed the tray's Model menu offering a switch while the keyboard layout picks the model (#98)
 
