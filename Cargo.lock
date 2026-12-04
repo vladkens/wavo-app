@@ -1979,7 +1979,8 @@ dependencies = [
 [[package]]
 name = "wavo"
 version = "0.7.1"
-source = "git+https://github.com/vladkens/wavo?branch=main#1164b8c33a540388af7f1e7261065cab768d85e4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8ad1d76d2e069f70cf3b914a55a1dfcb7bfa9b1f9fbeccb209ef6fccbe3c37b"
 dependencies = [
  "bytemuck",
  "half",
