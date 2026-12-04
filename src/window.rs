@@ -1703,7 +1703,8 @@ fn none_usable(lang: &str) -> bool {
 }
 
 /// The model to recommend for `lang` by wavo's measures: the fast one with the fewest errors, or
-/// the fastest within 10% of it; a slow one only with 1.5 times fewer errors. `None` when none
+/// the fastest within 10% of it, or one within 20% that runs 1.5 times as fast, as GigaAM v4 in
+/// Russian; a slow one only with 1.5 times fewer errors. `None` when none
 /// was measured on it, or none of those is usable in it ([USABLE]).
 fn recommended(lang: &str) -> Option<&'static ModelInfo> {
   let measured: Vec<(&'static ModelInfo, f32, f32)> = (hub::MODELS.iter())
@@ -1722,8 +1723,12 @@ fn recommended(lang: &str) -> Option<&'static ModelInfo> {
     return Some(slow.0);
   }
 
-  let near = measured.iter().filter(|x| x.2 >= FAST && x.1 <= wer * 1.1);
-  near.max_by(|a, b| a.2.total_cmp(&b.2)).map(|x| x.0)
+  let fastest = |near: f32, speed: f32| {
+    let them = measured.iter().filter(move |x| x.2 >= FAST.max(speed) && x.1 <= wer * near);
+    them.max_by(|a, b| a.2.total_cmp(&b.2))
+  };
+  let pick = fastest(1.1, 0.0)?;
+  Some(fastest(1.2, pick.2 * 1.5).unwrap_or(pick).0)
 }
 
 /// `WER 4.5%` of `m` in `lang`, a decimal under 10 (`WER 32%`); `None` when not measured.
@@ -4744,7 +4749,7 @@ mod tests {
     h.app_mut().model_search.clear();
 
     // Russian and English: the same pick, no note.
-    for (code, name) in [("ru", "gigaam-multilingual-v2"), ("en", "parakeet-v2")] {
+    for (code, name) in [("ru", "gigaam-v4"), ("en", "parakeet-v2")] {
       lang(&mut h, code);
       assert_eq!(best_for(code).map(|p| p.0), Some(name), "{code}");
       assert!(note(&h).is_none() && badge(&h), "{code}");
@@ -4772,7 +4777,7 @@ mod tests {
     let en = ["parakeet-v2", RECOMMENDED, "whisper-large-v3", "breeze-asr-25", "parakeet-uk"];
     assert_eq!(order("en")[..6], [&en[..], &["whisper-turbo"]].concat());
     let ru =
-      ["gigaam-multilingual-v2", "gigaam-v4", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
+      ["gigaam-v4", "gigaam-multilingual-v2", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
     assert_eq!(order("ru")[..5], ru);
 
     // On a tie, the one made for the language alone first, wherever it is in wavo's table.
@@ -4784,12 +4789,13 @@ mod tests {
     assert_eq!(tie.map(|m| m.langs.len() == 1), [true, false]);
   }
 
-  /// The fast model with the fewest errors, the fastest of those near it; a slow one only when
-  /// far better, as whisper-turbo in Greek; never one with too many errors, none in Bengali.
+  /// The fast model with the fewest errors, the fastest of those near it, or a far faster one a
+  /// little further, as gigaam-v4 in Russian; a slow one only when far better, as whisper-turbo in
+  /// Greek; never one with too many errors, none in Bengali.
   #[test]
   fn the_recommended_model_is_fast_and_accurate() {
     let cases = [
-      ("ru", "gigaam-multilingual-v2"),
+      ("ru", "gigaam-v4"),
       ("en", "parakeet-v2"),
       ("sv", "parakeet-ultra"),
       ("el", "whisper-turbo"),
@@ -4805,7 +4811,7 @@ mod tests {
     let pick = |lang: &str| best_for(lang).map(|p| p.0);
     assert_eq!(
       (pick(""), pick("ru"), pick("sq"), pick("xx")),
-      (Some(RECOMMENDED), Some("gigaam-multilingual-v2"), Some("whisper-turbo"), None)
+      (Some(RECOMMENDED), Some("gigaam-v4"), Some("whisper-turbo"), None)
     );
     let sq = best_for("sq").unwrap().1;
     assert_eq!(sq, "No accuracy data for Albanian yet: the best general model");
