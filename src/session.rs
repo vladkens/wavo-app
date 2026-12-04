@@ -1810,14 +1810,17 @@ fn file_stem(path: &Path) -> String {
 }
 
 /// What a model choice (wavo's name, or a file's path) is called, also once its file is gone:
-/// wavo's short name (`parakeet-v3`), as Models shows it, else the file's name without `.gguf`.
+/// wavo's short name (`parakeet-v3`), as Models shows it, also for its file's name as History
+/// keeps it (`gigaam-v3-e2e-rnnt-Q8_0`), else the file's name without `.gguf`.
 pub fn label(choice: &str) -> String {
   if let Ok(info) = hub::lookup(choice) {
     return info.name.into();
   }
 
   let file = Path::new(choice).file_name().and_then(|f| f.to_str()).unwrap_or(choice);
-  file.strip_suffix(".gguf").unwrap_or(file).to_owned()
+  let file = file.strip_suffix(".gguf").unwrap_or(file);
+  let wavo = hub::MODELS.iter().find(|m| m.file().strip_suffix(".gguf") == Some(file));
+  wavo.map_or_else(|| file.to_owned(), |m| m.name.to_owned())
 }
 
 fn loaded_label(info: Option<&ModelInfo>, name: &str) -> String {
@@ -2875,8 +2878,9 @@ mod tests {
     let text = menu::SOFTWARE_GPU.to_string();
     assert_eq!(shown, [menu::Warning { id: menu::Warn::Status, text, action: false }]);
     let mics = (&[][..], &audio::Microphone::Automatic, false);
-    let items =
-      menu::menu(None, &status, &shown, &[], mics, (&[], &Pick::default()), None).items().to_vec();
+    let items = menu::menu(None, &status, &shown, &[], mics, (&[], &Pick::default(), false), None)
+      .items()
+      .to_vec();
     assert_eq!(items[1].label(), format!("⚠︎ {}", menu::SOFTWARE_GPU), "not cut");
   }
 
@@ -3124,6 +3128,8 @@ mod tests {
   fn models_are_labelled_and_a_model_for_one_language_says_which() {
     assert_eq!(label("parakeet-v3"), "parakeet-v3");
     assert_eq!(label("/models/broken.gguf"), "broken");
+    assert_eq!(label("gigaam-v3-e2e-rnnt-Q8_0"), "gigaam-v3");
+    assert_eq!(label("/hub/parakeet-tdt-0.6b-v3-uk-Q8_0.gguf"), "parakeet-uk");
     let note = |name| understands_only(hub::lookup(name).unwrap());
     let v2 = "parakeet-v2 understands English only";
     assert_eq!(note("parakeet-v2").as_deref(), Some(v2));
