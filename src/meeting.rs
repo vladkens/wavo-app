@@ -16,7 +16,8 @@ use nimbo::t;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::audio::{SAMPLE_RATE, Source, Subscription, Tee, WavSink};
+use crate::audio::{self, Clip, SAMPLE_RATE, Source, Subscription, Tee, WavSink};
+use crate::engine::Word;
 use crate::history::{local_time, now_ms};
 use crate::track::{self, Clock, Track};
 
@@ -398,24 +399,12 @@ pub struct Unfinished {
 
 /// What a crash left in `home`'s meetings, before any recording starts: a meeting left `recording`
 /// gets its files' headers from their sizes and becomes `interrupted`, also when a file or the
-/// manifest can't be written. Those and the ones left so before, oldest first; a folder without a
-/// readable manifest is left alone.
+/// manifest can't be written. Those and the ones left so before, oldest first.
 pub fn recover(home: &Path) -> Vec<Unfinished> {
-  let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
-  let mut list = Vec::new();
-  for dir in dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-    match recovered(&dir) {
-      Ok(unfinished) => list.extend(unfinished),
-      Err(e) => warn!("meeting: {e:#}"),
-    }
-  }
-
-  list.sort_by_key(|u| u.started_at);
-  list
+  folders(home).into_iter().filter_map(|(dir, manifest)| recovered(&dir, manifest)).collect()
 }
 
-fn recovered(dir: &Path) -> Result<Option<Unfinished>> {
-  let mut manifest = Manifest::load(dir)?;
+fn recovered(dir: &Path, mut manifest: Manifest) -> Option<Unfinished> {
   if manifest.state == State::Recording {
     // Its own files' names, not the manifest's.
     let mut samples = 0;
@@ -437,7 +426,25 @@ fn recovered(dir: &Path) -> Result<Option<Unfinished>> {
 
   let Manifest { state, started_at, duration_ms, .. } = manifest;
   let unfinished = Unfinished { dir: dir.to_owned(), started_at, duration_ms };
-  Ok(unfinished_state(state).then_some(unfinished))
+  unfinished_state(state).then_some(unfinished)
+}
+
+/// The meetings in `home` with their manifests, oldest first; a folder without a readable manifest
+/// is left alone.
+fn folders(home: &Path) -> Vec<(PathBuf, Manifest)> {
+  let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
+  let dirs = dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir());
+  let mut list: Vec<_> = dirs
+    .filter_map(|dir| match Manifest::load(&dir) {
+      Ok(manifest) => Some((dir, manifest)),
+      Err(e) => {
+        warn!("meeting: {e:#}");
+        None
+      }
+    })
+    .collect();
+  list.sort_by_key(|(_, m)| m.started_at);
+  list
 }
 
 /// Interrupted, or still `recording` on the disk when that couldn't be written.
@@ -458,6 +465,226 @@ pub fn delete(dir: &Path) -> Result<()> {
   let manifest = Manifest::load(dir)?;
   ensure!(unfinished_state(manifest.state), "{} is not unfinished", dir.display());
   fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
+}
+
+// MARK: Transcription
+
+/// The longest piece of a track the engine gets at once, cut at a pause before it.
+const CHUNK_MS: u32 = 60_000;
+
+/// "Me" or "Them".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+  Me,
+  Them,
+}
+
+impl Side {
+  fn wav(self) -> &'static str {
+    match self {
+      Self::Me => ME,
+      Self::Them => THEM,
+    }
+  }
+
+  /// Its words, a line per chunk.
+  fn words(self) -> &'static str {
+    match self {
+      Self::Me => "me.words.jsonl",
+      Self::Them => "them.words.jsonl",
+    }
+  }
+}
+
+impl Tracks {
+  pub fn get(&self, side: Side) -> &TrackInfo {
+    match side {
+      Side::Me => &self.me,
+      Side::Them => &self.them,
+    }
+  }
+
+  fn get_mut(&mut self, side: Side) -> &mut TrackInfo {
+    match side {
+      Side::Me => &mut self.me,
+      Side::Them => &mut self.them,
+    }
+  }
+}
+
+/// A piece of a track for the engine: its audio, none when it has no speech.
+#[derive(Debug)]
+pub struct Chunk {
+  pub side: Side,
+  pub from_ms: u64,
+  pub to_ms: u64,
+  pub pcm: Vec<f32>,
+}
+
+/// A line of a words file: a chunk's words on the meeting's clock.
+#[derive(Debug, Serialize, Deserialize)]
+struct Line {
+  from_ms: u64,
+  to_ms: u64,
+  words: Vec<Word>,
+}
+
+/// A meeting whose transcription failed: Try Again goes on from where it stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed {
+  pub dir: PathBuf,
+  /// Unix ms.
+  pub started_at: i64,
+  pub error: String,
+}
+
+/// The stopped meetings in `home` whose text isn't written yet, oldest first, and the ones whose
+/// transcription failed.
+pub fn pending(home: &Path) -> (Vec<PathBuf>, Vec<Failed>) {
+  let (mut stopped, mut failed) = (Vec::new(), Vec::new());
+  for (dir, manifest) in folders(home) {
+    match manifest.state {
+      State::Stopped | State::Transcribing => stopped.push(dir),
+      State::Failed => {
+        let error = manifest.error.unwrap_or_default();
+        failed.push(Failed { dir, started_at: manifest.started_at, error });
+      }
+      _ => {}
+    }
+  }
+
+  (stopped, failed)
+}
+
+/// The meeting's transcription failed with `error`: it says so on the disk too, if it can.
+pub fn fail(dir: &Path, error: &str) -> Failed {
+  let mut manifest = Manifest::load(dir).unwrap_or_default();
+  (manifest.state, manifest.error) = (State::Failed, Some(error.to_owned()));
+  if let Err(e) = manifest.save(dir) {
+    warn!("meeting: {e:#}");
+  }
+
+  Failed { dir: dir.to_owned(), started_at: manifest.started_at, error: error.to_owned() }
+}
+
+/// A failed meeting goes on as one stopped: its transcription from where it stopped.
+pub fn retry(dir: &Path) -> Result<()> {
+  let mut manifest = Manifest::load(dir)?;
+  ensure!(manifest.state == State::Failed, "{} has not failed", dir.display());
+  (manifest.state, manifest.error) = (State::Stopped, None);
+  manifest.save(dir)
+}
+
+/// A stopped meeting being transcribed a chunk at a time: a chunk's words are appended to its
+/// track's words file and synced, then its end is the track's `done_ms` in the manifest, which a
+/// resume goes on from.
+pub struct Transcribing {
+  pub dir: PathBuf,
+  pub manifest: Manifest,
+}
+
+impl Transcribing {
+  /// A stopped meeting, or one stopped midway: the lines of a words file past its track's
+  /// `done_ms` (a crash before the manifest was saved) and a half line go.
+  pub fn open(dir: &Path) -> Result<Self> {
+    let mut manifest = Manifest::load(dir)?;
+    let stopped = matches!(manifest.state, State::Stopped | State::Transcribing);
+    ensure!(stopped, "{} is not to be transcribed", dir.display());
+    for side in [Side::Me, Side::Them] {
+      let done_ms = manifest.tracks.get(side).done_ms;
+      let lines = lines(&dir.join(side.words()))?;
+      let kept: Vec<_> = lines.into_iter().filter(|l| l.to_ms <= done_ms).collect();
+      let mut text = Vec::new();
+      for line in &kept {
+        text.extend(serde_json::to_vec(line)?);
+        text.push(b'\n');
+      }
+
+      let (path, tmp) = (dir.join(side.words()), dir.join(format!("{}.tmp", side.words())));
+      fs::write(&tmp, text).with_context(|| format!("write {}", tmp.display()))?;
+      fs::rename(&tmp, &path).with_context(|| format!("write {}", path.display()))?;
+    }
+
+    manifest.state = State::Transcribing;
+    manifest.save(dir)?;
+    Ok(Self { dir: dir.to_owned(), manifest })
+  }
+
+  /// The next chunk: the track behind's from its `done_ms`, up to [CHUNK_MS] cut at a pause;
+  /// `None` once both are done.
+  pub fn next(&self) -> Result<Option<Chunk>> {
+    let mut next = None;
+    for side in [Side::Me, Side::Them] {
+      let done_ms = self.manifest.tracks.get(side).done_ms;
+      let (_, len) = audio::read_part(&self.dir.join(side.wav()), 0, 0)?;
+      if done_ms * 16 < len && next.is_none_or(|(_, behind)| done_ms < behind) {
+        next = Some((side, done_ms));
+      }
+    }
+
+    let Some((side, from_ms)) = next else { return Ok(None) };
+    let from = from_ms * 16;
+    let read = 2 * CHUNK_MS as usize * 16;
+    let (mut pcm, _) = audio::read_part(&self.dir.join(side.wav()), from, read)?;
+    pcm.truncate(wavo::split(&pcm, CHUNK_MS)[0].end);
+    let to_ms = (from + pcm.len() as u64).div_ceil(16);
+    let clip = Clip::analyze(pcm);
+    let pcm = if clip.has_speech() { clip.pcm } else { Vec::new() };
+    Ok(Some(Chunk { side, from_ms, to_ms, pcm }))
+  }
+
+  /// A chunk's words, from the start of its audio, into its track's words file, synced; then its
+  /// end into the manifest.
+  pub fn done(&mut self, chunk: &Chunk, words: Vec<Word>) -> Result<()> {
+    if !words.is_empty() {
+      let shift = |w: Word| Word {
+        start_ms: w.start_ms + chunk.from_ms,
+        end_ms: w.end_ms + chunk.from_ms,
+        ..w
+      };
+      let words = words.into_iter().map(shift).collect();
+      let line = Line { from_ms: chunk.from_ms, to_ms: chunk.to_ms, words };
+      let mut text = serde_json::to_vec(&line)?;
+      text.push(b'\n');
+      let path = self.dir.join(chunk.side.words());
+      let mut file = File::options().create(true).append(true).open(&path)?;
+      file.write_all(&text).with_context(|| format!("write {}", path.display()))?;
+      file.sync_data()?;
+    }
+
+    self.manifest.tracks.get_mut(chunk.side).done_ms = chunk.to_ms;
+    self.manifest.save(&self.dir)
+  }
+
+  /// How much of both tracks is done, in percent.
+  pub fn percent(&self) -> u8 {
+    let tracks = &self.manifest.tracks;
+    let done = (tracks.me.done_ms + tracks.them.done_ms) as f64;
+    (done * 50.0 / self.manifest.duration_ms.max(1) as f64).min(100.0) as u8
+  }
+
+  /// The text is written: `done`.
+  pub fn finish(&mut self) -> Result<()> {
+    self.manifest.state = State::Done;
+    self.manifest.save(&self.dir)
+  }
+}
+
+/// A track's words so far, in order.
+#[cfg(test)]
+pub fn words(dir: &Path, side: Side) -> Result<Vec<Word>> {
+  Ok(lines(&dir.join(side.words()))?.into_iter().flat_map(|l| l.words).collect())
+}
+
+/// A words file's lines, without a half one a crash left; none without the file.
+fn lines(path: &Path) -> Result<Vec<Line>> {
+  let text = match fs::read_to_string(path) {
+    Ok(text) => text,
+    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+    Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+  };
+
+  Ok(text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
 }
 
 /// `tee`'s blocks into `track`.
@@ -490,7 +717,7 @@ fn create_dir(meetings: &Path, wall: i64) -> Result<PathBuf> {
 mod tests {
   use super::*;
   use crate::audio::read_wav;
-  use crate::testing::{TempDir, write_wav};
+  use crate::testing::{TempDir, bursts, sounds, write_wav};
 
   /// `seconds` of a quiet floor, a click at `click` s.
   fn clicked(seconds: f64, click: f64) -> Vec<f32> {
@@ -665,5 +892,72 @@ mod tests {
     assert_eq!(Manifest::load(&left).unwrap().state, State::Stopped);
     assert!(delete(&left).is_err(), "not unfinished any more");
     assert!(left.exists());
+  }
+
+  /// Runs `t` to its end as an engine that hears [sounds], the chunks' sides and spans in order;
+  /// each chunk is from the track behind and at most a minute long.
+  fn transcribe(t: &mut Transcribing) -> Vec<(Side, u64, u64, bool)> {
+    let mut chunks = Vec::new();
+    while let Some(chunk) = t.next().unwrap() {
+      let Chunk { side, from_ms, to_ms, .. } = chunk;
+      assert!(to_ms - from_ms <= u64::from(CHUNK_MS), "{chunk:?}");
+      let other = t.manifest.tracks.get(if side == Side::Me { Side::Them } else { Side::Me });
+      assert!(from_ms <= other.done_ms || other.done_ms >= t.manifest.duration_ms, "{chunk:?}");
+      chunks.push((side, from_ms, to_ms, !chunk.pcm.is_empty()));
+      let words = sounds(&chunk.pcm, "w");
+      t.done(&chunk, words).unwrap();
+    }
+
+    chunks
+  }
+
+  /// A stopped meeting is transcribed in chunks of up to a minute cut at a pause, from the track
+  /// behind; one without speech never reaches the engine; the words land on the meeting's clock,
+  /// each once. A resume drops a line a crash left past its track's `done_ms`, and a half line.
+  #[test]
+  fn a_meeting_is_transcribed_in_chunks() {
+    let home = TempDir::new("meeting-chunks");
+    let dir = home.path().join("m");
+    fs::create_dir_all(&dir).unwrap();
+    let me: Vec<f64> = (0..20).map(|i| 3.0 + f64::from(i) * 7.0).collect();
+    let them = [5.0, 15.0];
+    write_wav(&dir.join(ME), &bursts(140.0, &me));
+    write_wav(&dir.join(THEM), &bursts(140.0, &them));
+    let manifest = Manifest { state: State::Stopped, duration_ms: 140_000, ..Manifest::default() };
+    manifest.save(&dir).unwrap();
+
+    let mut t = Transcribing::open(&dir).unwrap();
+    assert_eq!(Manifest::load(&dir).unwrap().state, State::Transcribing);
+    let chunks = transcribe(&mut t);
+    assert_eq!(t.percent(), 100);
+    let sides: Vec<_> = chunks.iter().map(|c| c.0).collect();
+    assert_eq!(sides, [Side::Me, Side::Them].repeat(3), "{chunks:?}");
+    let speech: Vec<_> = chunks.iter().map(|c| c.3).collect();
+    assert_eq!(speech, [true, true, true, false, true, false], "{chunks:?}");
+
+    let starts =
+      |side| -> Vec<u64> { words(&dir, side).unwrap().iter().map(|w| w.start_ms).collect() };
+    let at = |s: &[f64]| -> Vec<u64> { s.iter().map(|s| (s * 1000.0) as u64).collect() };
+    let near = |got: Vec<u64>, want: Vec<u64>| {
+      assert_eq!(got.len(), want.len(), "{got:?}");
+      assert!(got.iter().zip(&want).all(|(g, w)| g.abs_diff(*w) <= 1), "{got:?}");
+    };
+    near(starts(Side::Me), at(&me));
+    near(starts(Side::Them), at(&them));
+    t.finish().unwrap();
+    assert_eq!(Manifest::load(&dir).unwrap().state, State::Done);
+
+    // A crash after the second chunk of "Me" went into its file, before its end into the manifest;
+    // and half a line.
+    let mut manifest = Manifest::load(&dir).unwrap();
+    (manifest.state, manifest.tracks.me.done_ms) = (State::Transcribing, chunks[0].2);
+    manifest.save(&dir).unwrap();
+    let mut file = File::options().append(true).open(dir.join(Side::Them.words())).unwrap();
+    file.write_all(b"{\"from_ms\":0,\"to").unwrap();
+    let mut t = Transcribing::open(&dir).unwrap();
+    assert!(starts(Side::Me).len() < me.len(), "cut back to its done_ms");
+    assert_eq!(transcribe(&mut t).len(), 2, "the rest of \"Me\"");
+    near(starts(Side::Me), at(&me));
+    near(starts(Side::Them), at(&them));
   }
 }

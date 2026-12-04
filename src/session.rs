@@ -22,6 +22,9 @@
 //! - A [Meeting] records the microphone and the system's audio until it stops. A dictation during
 //!   it records through the meeting's microphone, and its span, app and text go into the meeting's
 //!   manifest. A meeting Wavo died recording waits for the person's Finish or Delete.
+//! - A stopped meeting is transcribed a chunk at a time in the background, the oldest first, by its
+//!   own model or the dictation's engine when that is the same model; a quit goes on from the last
+//!   chunk at the next start.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
@@ -39,10 +42,10 @@ use tracing::{debug, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
 use crate::audio::{self, Clip, Meter, Recorder, Source};
-use crate::engine::{self, Engine, EngineError, Loader, Wavo};
+use crate::engine::{self, Engine, EngineError, Heard, Loader, Wavo};
 use crate::history::{self, Entry, History, Retention, now_ms};
 use crate::live::{self, Preview};
-use crate::meeting::{self, Manifest, Meeting, Unfinished};
+use crate::meeting::{self, Chunk, Failed, Manifest, Meeting, Transcribing, Unfinished};
 use crate::mic_start::{SlowStart, Start};
 use crate::settings::{self, Activation, Settings, language_name};
 use crate::{cleanup, system_audio};
@@ -387,6 +390,10 @@ pub struct MeetingStatus {
 pub struct Meetings {
   /// Wavo died while they recorded: each waits for the person's Finish or Delete.
   pub unfinished: Vec<Unfinished>,
+  /// How much of the meeting being transcribed is done, in percent.
+  pub transcribing: Option<u8>,
+  /// Their transcription failed: each waits for the person's Try Again.
+  pub failed: Vec<Failed>,
 }
 
 /// Why no model transcribes; said in the app's language.
@@ -522,6 +529,8 @@ pub enum Request {
   FinishMeeting(PathBuf),
   /// An unfinished meeting's folder goes.
   DeleteMeeting(PathBuf),
+  /// A meeting whose transcription failed goes on from where it stopped.
+  RetryMeeting(PathBuf),
 }
 
 enum Msg {
@@ -590,6 +599,10 @@ impl Session {
       slow_start: SlowStart::default(),
       meeting: None,
       unfinished: Vec::new(),
+      stopped: Vec::new(),
+      transcription: None,
+      meeting_engine: None,
+      failed: Vec::new(),
       tick: Instant::now(),
       observer,
       published: None,
@@ -721,6 +734,12 @@ struct Pasted<T> {
   open: bool,
 }
 
+/// A stopped meeting being transcribed, and its chunk with the engine.
+struct MeetingText {
+  files: Transcribing,
+  chunk: Option<(Chunk, Job)>,
+}
+
 /// A dictation's span in the meeting recording meanwhile, on the meeting's clock.
 struct InMeeting {
   dir: PathBuf,
@@ -808,6 +827,12 @@ struct Controller<O: TextOutput> {
   slow_start: SlowStart,
   meeting: Option<Meeting>,
   unfinished: Vec<Unfinished>,
+  /// Stopped meetings to transcribe, the oldest first; the first one is being transcribed.
+  stopped: Vec<PathBuf>,
+  transcription: Option<MeetingText>,
+  /// The engine of the meetings' model when it is another than the dictation's.
+  meeting_engine: Option<Loaded>,
+  failed: Vec<Failed>,
   /// A meeting's next look at its warnings and files ([TICK]).
   tick: Instant,
   observer: Observer,
@@ -827,6 +852,8 @@ impl<O: TextOutput> Controller<O> {
 
     self.cleanup();
     self.unfinished = meeting::recover(&self.config.home);
+    (self.stopped, self.failed) = meeting::pending(&self.config.home);
+    self.transcribe_meetings();
     self.publish();
     let events = self.events.clone();
     loop {
@@ -858,6 +885,7 @@ impl<O: TextOutput> Controller<O> {
       self.switch_history();
       self.delete_saved_history();
       self.transcribe_untried();
+      self.transcribe_meetings();
       self.publish();
     }
 
@@ -1032,6 +1060,7 @@ impl<O: TextOutput> Controller<O> {
         meeting::finish(&dir)?;
         info!("meeting: {} finished", dir.display());
         self.unfinished.retain(|u| u.dir != dir);
+        self.stopped.push(dir);
         Ok(())
       }
       Request::DeleteMeeting(dir) => {
@@ -1039,6 +1068,14 @@ impl<O: TextOutput> Controller<O> {
         meeting::delete(&dir)?;
         info!("meeting: {} deleted", dir.display());
         self.unfinished.retain(|u| u.dir != dir);
+        Ok(())
+      }
+      Request::RetryMeeting(dir) => {
+        ensure!(self.failed.iter().any(|f| f.dir == dir), "{} has not failed", dir.display());
+        meeting::retry(&dir)?;
+        info!("meeting: {} transcribed again", dir.display());
+        self.failed.retain(|f| f.dir != dir);
+        self.stopped.push(dir);
         Ok(())
       }
     }
@@ -1187,16 +1224,20 @@ impl<O: TextOutput> Controller<O> {
       self.engine = None;
     }
 
-    let loaded = self.engine.get_or_insert_with(|| {
-      let name = file_stem(&path);
-      info!("model {name} ({})", path.display());
-      let (loader, ane) = (self.config.loader.clone(), self.settings.neural_engine);
-      let (unload_after, events) = (self.settings.unload_after(), self.events_tx.clone());
-      let engine = Engine::start(loader, path.clone(), ane, unload_after, events);
-      Loaded { name, info, path, engine, healed: None }
-    });
+    if self.engine.is_none() {
+      self.engine = Some(self.start_engine(path, info));
+    }
 
-    Ok(loaded)
+    Ok(self.engine.as_ref().unwrap())
+  }
+
+  fn start_engine(&self, path: PathBuf, info: Option<&'static ModelInfo>) -> Loaded {
+    let name = file_stem(&path);
+    info!("model {name} ({})", path.display());
+    let (loader, ane) = (self.config.loader.clone(), self.settings.neural_engine);
+    let (unload_after, events) = (self.settings.unload_after(), self.events_tx.clone());
+    let engine = Engine::start(loader, path.clone(), ane, unload_after, events);
+    Loaded { name, info, path, engine, healed: None }
   }
 
   fn next_job(&mut self, model: String, language: Option<String>) -> Job {
@@ -1207,6 +1248,12 @@ impl<O: TextOutput> Controller<O> {
 
   fn on_engine(&mut self, event: engine::Event) {
     let engine::Event::Done(id, result, ran) = event else { return };
+    let chunk = self.transcription.as_ref().and_then(|t| t.chunk.as_ref());
+    if chunk.is_some_and(|(_, job)| job.id == id) {
+      return self.on_chunk(result);
+    }
+
+    let result = result.map(|heard| heard.text);
     if let Some((p, _)) = self.dictation.as_mut().and_then(|d| d.preview.as_mut())
       && p.job() == Some(id)
     {
@@ -1697,6 +1744,7 @@ impl<O: TextOutput> Controller<O> {
       m.close(Some(&meeting));
     }
 
+    self.stopped.push(meeting.dir().to_owned());
     meeting.stop().map(drop).inspect_err(|e| {
       warn!("meeting: {e:#}");
       self.error = Some(t!("the meeting's recording failed: {e}", e = format!("{e:#}")));
@@ -1735,7 +1783,7 @@ impl<O: TextOutput> Controller<O> {
 
   /// A dictation through a meeting's microphone into its manifest: the meeting's own while it
   /// records, else the one on disk.
-  fn note_dictation(&self, d: &Dictation<O::Target>) {
+  fn note_dictation(&mut self, d: &Dictation<O::Target>) {
     let Some(span) = &d.meeting else { return };
     let dictation = meeting::Dictation {
       from_ms: span.from_ms,
@@ -1744,17 +1792,23 @@ impl<O: TextOutput> Controller<O> {
       app: d.app.clone(),
       text: d.last.text.clone(),
     };
-    match self.meeting.as_ref().filter(|m| m.dir() == span.dir) {
-      Some(m) => m.add_dictation(dictation),
-      None => {
-        let saved = Manifest::load(&span.dir).and_then(|mut m| {
-          m.dictations.push(dictation);
-          m.save(&span.dir)
-        });
-        if let Err(e) = saved {
-          warn!("meeting: {e:#}");
-        }
+    if let Some(m) = self.meeting.as_ref().filter(|m| m.dir() == span.dir) {
+      return m.add_dictation(dictation);
+    }
+
+    // Its manifest is the transcription's while one runs.
+    let saved = match self.transcription.as_mut().filter(|t| t.files.dir == span.dir) {
+      Some(t) => {
+        t.files.manifest.dictations.push(dictation);
+        t.files.manifest.save(&span.dir)
       }
+      None => Manifest::load(&span.dir).and_then(|mut m| {
+        m.dictations.push(dictation);
+        m.save(&span.dir)
+      }),
+    };
+    if let Err(e) = saved {
+      warn!("meeting: {e:#}");
     }
   }
 
@@ -1762,6 +1816,119 @@ impl<O: TextOutput> Controller<O> {
     let found = self.unfinished.iter().any(|u| u.dir == dir);
     ensure!(found, "{} is no unfinished meeting", dir.display());
     Ok(())
+  }
+
+  /// The model meetings are transcribed with: theirs, else the dictation's `model`, else the first
+  /// one on disk.
+  fn meeting_model(&self) -> Option<PathBuf> {
+    let hub = &self.config.hub;
+    let chosen = self.settings.meetings_model.as_ref().or(self.settings.model.as_ref());
+    let found = chosen.and_then(|c| hub.resolve(c).ok());
+    found.or_else(|| engine::downloaded(hub).into_iter().next().map(|(_, path)| path))
+  }
+
+  /// The oldest stopped meeting's next chunk goes to the engine as a background job, one at a
+  /// time: the dictation's engine when it has the meetings' model, else their own, which gets none
+  /// while a dictation runs and ends with the meeting's text. A chunk without speech is done as it
+  /// is. Without a model it waits.
+  fn transcribe_meetings(&mut self) {
+    while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) {
+      let Some(dir) = self.stopped.first().cloned() else { return };
+      let Some(path) = self.meeting_model() else { return };
+      let shared = self.engine().is_ok_and(|l| l.path == path);
+      if !shared && self.dictation.is_some() {
+        return;
+      }
+
+      if self.transcription.is_none() {
+        match Transcribing::open(&dir) {
+          Ok(files) => self.transcription = Some(MeetingText { files, chunk: None }),
+          Err(e) => {
+            self.meeting_failed(format!("{e:#}"));
+            continue;
+          }
+        }
+      }
+
+      let files = &mut self.transcription.as_mut().unwrap().files;
+      let chunk = match files.next() {
+        Ok(Some(chunk)) if chunk.pcm.is_empty() => files.done(&chunk, Vec::new()).map(|()| None),
+        Ok(Some(chunk)) => Ok(Some(chunk)),
+        Ok(None) if self.meeting_transcribed() => continue,
+        Ok(None) => return,
+        Err(e) => Err(e),
+      };
+
+      let chunk = match chunk {
+        Ok(Some(chunk)) => chunk,
+        Ok(None) => continue,
+        Err(e) => {
+          self.meeting_failed(format!("{e:#}"));
+          continue;
+        }
+      };
+
+      if !shared && self.meeting_engine.as_ref().is_none_or(|l| l.path != path) {
+        let info = hub::lookup(&file_stem(&path)).ok();
+        self.meeting_engine = Some(self.start_engine(path, info));
+      }
+
+      let loaded = if shared { &self.engine } else { &self.meeting_engine };
+      let Loaded { name, info, engine, .. } = loaded.as_ref().unwrap();
+      self.next_job += 1;
+      let language = self.settings.meetings_engine_language();
+      let (model, engine) = (name.clone(), engine.clone());
+      let job = Job { id: self.next_job, model, info: *info, language, engine };
+      job.engine.transcribe(job.id, chunk.pcm.clone(), job.language.clone(), true);
+      self.transcription.as_mut().unwrap().chunk = Some((chunk, job));
+      return;
+    }
+  }
+
+  /// A chunk's words into its track's file; an engine's error fails the meeting.
+  fn on_chunk(&mut self, result: Result<Heard, EngineError>) {
+    let t = self.transcription.as_mut().unwrap();
+    let (chunk, job) = t.chunk.take().unwrap();
+    (t.files.manifest.model, t.files.manifest.language) = (Some(job.model), job.language);
+    let done = match result {
+      Ok(heard) => t.files.done(&chunk, heard.words).map_err(|e| format!("{e:#}")),
+      // The same chunk again.
+      Err(EngineError::Cancelled) => Ok(()),
+      Err(e) => Err(e.to_string()),
+    };
+
+    if let Err(e) = done {
+      self.meeting_failed(e);
+    }
+  }
+
+  /// Both tracks are transcribed: the meeting is done, unless a dictation in it has yet to go
+  /// into its manifest.
+  fn meeting_transcribed(&mut self) -> bool {
+    let dir = &self.transcription.as_ref().unwrap().files.dir;
+    if self.dictation.as_ref().and_then(|d| d.meeting.as_ref()).is_some_and(|m| m.dir == *dir) {
+      return false;
+    }
+
+    let mut t = self.transcription.take().unwrap();
+    if let Err(e) = t.files.finish() {
+      self.meeting_failed(format!("{e:#}"));
+      return true;
+    }
+
+    info!("meeting: {} transcribed", t.files.dir.display());
+    self.stopped.remove(0);
+    self.meeting_engine = None;
+    true
+  }
+
+  /// The meeting being transcribed failed: it waits for Try Again.
+  fn meeting_failed(&mut self, error: String) {
+    let dir = self.stopped.remove(0);
+    warn!("meeting: {} failed: {error}", dir.display());
+    self.transcription = None;
+    self.meeting_engine = None;
+    self.failed.push(meeting::fail(&dir, &error));
   }
 
   // MARK: History
@@ -2045,7 +2212,11 @@ impl<O: TextOutput> Controller<O> {
         mic_paused: m.mic_paused(),
         warnings: m.warnings(),
       }),
-      meetings: Meetings { unfinished: self.unfinished.clone() },
+      meetings: Meetings {
+        unfinished: self.unfinished.clone(),
+        transcribing: self.transcription.as_ref().map(|t| t.files.percent()),
+        failed: self.failed.clone(),
+      },
     }
   }
 }
@@ -2093,9 +2264,10 @@ mod tests {
   use super::*;
   use crate::audio::{SAMPLE_RATE, read_wav};
   use crate::history::{DB_FILE, RECORDINGS_DIR, Transferring};
+  use crate::meeting::Side;
   use crate::menu;
   use crate::testing::{
-    FakeModels, TempDir, download, entry_ids, poll, tone, wav_count, write_wav,
+    FakeModels, TempDir, bursts, download, entry_ids, poll, sounds, tone, wav_count, write_wav,
   };
   use crate::window::Pick;
 
@@ -2356,7 +2528,7 @@ mod tests {
       text: &str,
       models: &[&str],
     ) -> Self {
-      Self::start_in(TempDir::new(name), settings, mic, text, models)
+      Self::start_in(TempDir::new(name), settings, mic, FakeModels::new(text), models)
     }
 
     /// A session in `home`, as another start of the app; the system's audio is its `system.wav`.
@@ -2364,7 +2536,7 @@ mod tests {
       home: TempDir,
       settings: &Settings,
       mic: Option<&[f32]>,
-      text: &str,
+      fake: FakeModels,
       models: &[&str],
     ) -> Self {
       let hub = Hub::at(home.path().join("hub"));
@@ -2378,7 +2550,7 @@ mod tests {
         write_wav(&mic_path, pcm);
       }
 
-      let models = FakeModels::new(text);
+      let models = fake;
       let ahead = Arc::new(Mutex::new(Duration::ZERO));
       let by = ahead.clone();
       let config = Config {
@@ -3515,6 +3687,133 @@ mod tests {
     s.update_where("the meeting", |u| u.status.meeting.is_some()).status.meeting.unwrap()
   }
 
+  /// Without the live preview, whose jobs would go between the others.
+  fn no_preview() -> Settings {
+    Settings { live_preview: false, ..Settings::default() }
+  }
+
+  /// Records a meeting for `seconds`, then stops it; its folder.
+  fn record_meeting(s: &InProcess, seconds: f64) -> PathBuf {
+    let m = start_meeting(s);
+    thread::sleep(Duration::from_secs_f64(seconds));
+    s.handle.request(Request::StopMeeting).unwrap();
+    m.dir
+  }
+
+  /// The meeting in `dir` once it is transcribed.
+  fn transcribed(dir: &Path) -> Manifest {
+    poll("the transcription", Duration::from_secs(20), || {
+      Manifest::load(dir).ok().filter(|m| m.state == meeting::State::Done)
+    })
+  }
+
+  /// The starts of a track's words.
+  fn word_starts(dir: &Path, side: Side) -> Vec<u64> {
+    meeting::words(dir, side).unwrap().iter().map(|w| w.start_ms).collect()
+  }
+
+  /// The starts of the sounds in a track's file, as the fake model hears them.
+  fn sound_starts(dir: &Path, file: &str) -> Vec<u64> {
+    sounds(&read_wav(&dir.join(file)).unwrap(), "").iter().map(|w| w.start_ms).collect()
+  }
+
+  /// After Stop each track is transcribed into its words file, at the times its file has the
+  /// sounds; the manifest says by which model. A silent track sends the engine nothing.
+  #[test]
+  fn a_stopped_meeting_is_transcribed() {
+    let mic = bursts(10.0, &[0.5, 1.5]);
+    let s =
+      InProcess::start("session-meeting-text", &no_preview(), Some(&mic), "hi", &["parakeet-v3"]);
+    let dir = record_meeting(&s, 2.5);
+    let manifest = transcribed(&dir);
+    assert_eq!(word_starts(&dir, Side::Me).len(), 2);
+    assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
+    assert!(word_starts(&dir, Side::Them).is_empty());
+    assert_eq!(s.models.runs().len(), 1, "\"Me\" alone, in one piece");
+    let duration = manifest.duration_ms;
+    let done = [manifest.tracks.me.done_ms, manifest.tracks.them.done_ms];
+    assert!(done.iter().all(|d| d.abs_diff(duration) <= 20), "{done:?} of {duration}");
+    assert_eq!(manifest.model, Some(stem("parakeet-v3")));
+    s.update_where("no transcription", |u| u.status.meetings.transcribing.is_none());
+  }
+
+  /// A dictation during a meeting's transcription goes first: the chunk yields after its piece
+  /// and starts over after the dictation.
+  #[test]
+  fn a_dictation_goes_before_the_meetings_text() {
+    let fake = FakeModels::new("hello there").window_ms(5000);
+    let home = TempDir::new("session-meeting-first");
+    let s = InProcess::start_in(home, &no_preview(), Some(&loud(30.0)), fake, &["parakeet-v3"]);
+    let gate = s.models.hold();
+    let dir = record_meeting(&s, 7.0);
+    // The first chunk waits in its first piece meanwhile.
+    s.record(0.3);
+    thread::sleep(Duration::from_millis(300));
+    s.press();
+    let sent = |u: &Update| u.status.state == Phase::Transcribing && u.status.recording.is_none();
+    s.update_where("the dictation's job", sent);
+    drop(gate);
+    assert_eq!(s.finished(1).last.unwrap().text, "hello there");
+    transcribed(&dir);
+    let runs = s.models.runs();
+    assert!(runs.len() == 4 && runs[0] == runs[2] && runs[1] < runs[0] / 2, "{runs:?}");
+  }
+
+  /// Quit while a meeting is transcribed: the next start goes on from the last chunk done, and no
+  /// word is there twice.
+  #[test]
+  fn a_meetings_text_goes_on_after_a_quit() {
+    let mic = bursts(10.0, &[0.5, 1.5]);
+    let s =
+      InProcess::start("session-meeting-resume", &no_preview(), Some(&mic), "", &["parakeet-v3"]);
+    write_wav(&s.home.path().join("system.wav"), &bursts(10.0, &[1.0]));
+    let gate = s.models.hold();
+    let dir = record_meeting(&s, 2.5);
+    // "Me" through, "Them" held.
+    gate.send(()).unwrap();
+    poll("\"Me\" done", Duration::from_secs(10), || {
+      (Manifest::load(&dir).unwrap().tracks.me.done_ms > 0).then_some(())
+    });
+    let InProcess { home, _session: session, .. } = s;
+    drop(session);
+    drop(gate);
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Transcribing);
+
+    let s = InProcess::start_in(home, &no_preview(), None, FakeModels::new(""), &["parakeet-v3"]);
+    transcribed(&dir);
+    assert_eq!(s.models.runs().len(), 1, "\"Them\" alone");
+    assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
+    assert_eq!(word_starts(&dir, Side::Them), sound_starts(&dir, meeting::THEM));
+    assert_eq!(word_starts(&dir, Side::Them).len(), 1);
+  }
+
+  /// The meetings' own model, not the dictation's, gets an engine of its own, which ends with the
+  /// meeting's text.
+  #[test]
+  fn another_model_transcribes_meetings_with_its_own_engine() {
+    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
+    let (mic, models) = (bursts(10.0, &[0.5]), ["parakeet-v3", "gigaam-v3"]);
+    let s = InProcess::start("session-meeting-own", &settings, Some(&mic), "", &models);
+    let manifest = transcribed(&record_meeting(&s, 1.5));
+    assert_eq!(manifest.model, Some(stem("gigaam-v3")));
+    assert_eq!(s.models.loads(), 1);
+    poll("the model dropped", Duration::from_secs(10), || (s.models.live() == 0).then_some(()));
+  }
+
+  /// Without a model a stopped meeting waits, and is transcribed once one is there.
+  #[test]
+  fn a_meeting_waits_for_a_model() {
+    let mic = bursts(10.0, &[0.5]);
+    let s = InProcess::start("session-meeting-no-model", &no_preview(), Some(&mic), "", &[]);
+    let dir = record_meeting(&s, 1.5);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
+    download(&s.hub, "parakeet-v3");
+    s.handle.check_model();
+    transcribed(&dir);
+    assert_eq!(word_starts(&dir, Side::Me).len(), 1);
+  }
+
   /// Dictations during a meeting go through its microphone: their spans, apps and texts go into
   /// its manifest, but not one while the microphone is paused, when "Me" is zeros. Both files run
   /// from Record to Stop; one meeting at a time, and no quit for an update while it records.
@@ -3534,8 +3833,7 @@ mod tests {
     s.update_where("stopped", |u| u.status.meeting.is_none());
     assert_eq!(s.handle.request(Request::Close), Ok(()));
 
-    let manifest = Manifest::load(&m.dir).unwrap();
-    assert_eq!(manifest.state, meeting::State::Stopped);
+    let manifest = transcribed(&m.dir);
     let [paused] = manifest.mic_paused[..] else { panic!("{:?}", manifest.mic_paused) };
     let said = |d: &meeting::Dictation| (d.app.clone(), d.text.clone());
     let said: Vec<_> = manifest.dictations.iter().map(said).collect();
@@ -3596,7 +3894,7 @@ mod tests {
     };
     let (one, two) = (left("one", 2000, 1.5), left("two", 1000, 1.0));
 
-    let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
+    let s = InProcess::start_in(home, &Settings::default(), None, FakeModels::new(""), &[]);
     let unfinished = &s.first.status.meetings.unfinished;
     let got: Vec<_> = unfinished.iter().map(|u| (u.dir.clone(), u.duration_ms)).collect();
     assert_eq!(got, [(two.clone(), 1000), (one.clone(), 1500)], "the oldest first");
@@ -3676,7 +3974,7 @@ mod tests {
       let killed = now_ms();
       child.wait().unwrap();
 
-      let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
+      let s = InProcess::start_in(home, &Settings::default(), None, FakeModels::new(""), &[]);
       let dirs: Vec<_> = s.first.status.meetings.unfinished.iter().map(|u| &u.dir).collect();
       assert_eq!(dirs, [&dir]);
       let manifest = Manifest::load(&dir).unwrap();

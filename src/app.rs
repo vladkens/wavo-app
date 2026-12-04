@@ -394,6 +394,12 @@ fn chosen(main: &mut Main, action: Action) {
     Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
+    Action::Warning(Warn::FailedMeeting(i)) => {
+      let found = with_app(|app| app.update.as_ref()?.status.meetings.failed.get(i).cloned());
+      if let Some(f) = found.flatten() {
+        with_app(|app| app.request(Request::RetryMeeting(f.dir)));
+      }
+    }
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
@@ -409,6 +415,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Warning(Warn::PastePortal) => allow_paste(),
     Action::Header
     | Action::MicNote
+    | Action::MeetingNote
     | Action::ModelChosen
     | Action::NoModels
     | Action::Warning(Warn::Status) => {}
@@ -642,14 +649,20 @@ impl App {
     }
 
     let status = &update.status;
-    // No idle sleep nor App Nap while a meeting records; its start asks for the microphone as a
-    // dictation's does.
-    match (&status.meeting, &self.awake) {
-      (Some(_), None) => {
-        self.awake = Some(activity::begin(ActivityOptions::USER_INITIATED, "Recording a meeting"));
-        self.ask_microphone();
+    // A meeting's start asks for the microphone as a dictation's does.
+    let before = self.update.as_ref().and_then(|u| u.status.meeting.as_ref());
+    if status.meeting.is_some() && before.is_none() {
+      self.ask_microphone();
+    }
+
+    // No idle sleep nor App Nap while a meeting records or is transcribed.
+    let busy = status.meeting.is_some() || status.meetings.transcribing.is_some();
+    match (busy, &self.awake) {
+      (true, None) => {
+        let reason = "Recording or transcribing a meeting";
+        self.awake = Some(activity::begin(ActivityOptions::USER_INITIATED, reason));
       }
-      (None, Some(_)) => self.awake = None,
+      (false, Some(_)) => self.awake = None,
       _ => {}
     }
 

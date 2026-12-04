@@ -70,6 +70,10 @@ pub struct Settings {
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
+  /// The model meetings are transcribed with; `None` is [Settings::model]'s, not a layout's.
+  pub meetings_model: Option<String>,
+  /// The language of meetings: a code, or `auto` for the model to detect it.
+  pub meetings_language: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -137,6 +141,8 @@ impl Default for Settings {
       auto_update: true,
       skipped_update: None,
       app_language: None,
+      meetings_model: None,
+      meetings_language: "auto".into(),
     }
   }
 }
@@ -202,9 +208,12 @@ impl Settings {
   /// The language chosen for the engine; `None` (empty, `auto` or [KEYBOARD]) leaves it to the
   /// model, or to the layout.
   pub fn engine_language(&self) -> Option<String> {
-    let code = self.language.trim();
-    let chosen = !code.is_empty() && !code.eq_ignore_ascii_case("auto") && code != KEYBOARD;
-    chosen.then(|| code.to_owned())
+    chosen_language(&self.language)
+  }
+
+  /// The language chosen for meetings; `None` leaves it to the model.
+  pub fn meetings_engine_language(&self) -> Option<String> {
+    chosen_language(&self.meetings_language)
   }
 
   pub fn follows_keyboard(&self) -> bool {
@@ -242,6 +251,13 @@ impl Settings {
   pub fn unload_after(&self) -> Option<Duration> {
     self.unload_after_minutes.map(|m| Duration::from_secs(u64::from(m) * 60))
   }
+}
+
+/// `language` unless it is empty, `auto` or [KEYBOARD].
+fn chosen_language(language: &str) -> Option<String> {
+  let code = language.trim();
+  let chosen = !code.is_empty() && !code.eq_ignore_ascii_case("auto") && code != KEYBOARD;
+  chosen.then(|| code.to_owned())
 }
 
 // MARK: Languages

@@ -46,6 +46,8 @@ pub enum Action {
   StopMeeting,
   /// Pause My Microphone turned on, or off again.
   PauseMic(bool),
+  /// How far the meeting's transcription is.
+  MeetingNote,
   History,
   Settings,
   /// The update's row under the warnings while it has news: it opens the update's window.
@@ -70,6 +72,8 @@ pub enum Warn {
   /// A meeting Wavo died recording, by its place among the unfinished ones: a click asks what to
   /// do with it.
   Unfinished(usize),
+  /// A meeting whose transcription failed, by its place among those: a click tries again.
+  FailedMeeting(usize),
   /// The engine's, the last dictation's or the meeting's: nothing to click.
   Status,
 }
@@ -215,6 +219,11 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     add(Warn::Unfinished(i), t!("Unfinished meeting from {when}…", when), true);
   }
 
+  for (i, f) in status.meetings.failed.iter().enumerate() {
+    let e = &f.error;
+    add(Warn::FailedMeeting(i), t!("The meeting's transcript failed: {e}. Try Again", e), true);
+  }
+
   let failed = status.last.as_ref().filter(|l| l.outcome == Outcome::Failed);
   let failed = failed.map(|l| l.error.clone().unwrap_or_else(|| t!("unknown error").to_string()));
   let failed = failed.map(|e| t!("The last dictation failed: {e}", e));
@@ -320,6 +329,11 @@ pub fn menu(
       Item::button(Action::StopMeeting, &t!("Stop Recording")),
       Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
     ]),
+  }
+
+  if let Some(percent) = status.meetings.transcribing {
+    let note = t!("Transcribing the meeting: {percent}%", percent);
+    items.push(Item::button(Action::MeetingNote, &note).enabled(false));
   }
 
   items.extend([
@@ -460,7 +474,8 @@ mod tests {
 
   use super::*;
   use crate::audio::{Choice, Transport};
-  use crate::meeting::Unfinished;
+  use crate::meeting::{Failed, Unfinished};
+  use crate::session::Meetings;
 
   /// The microphone's submenu among `items`: its title and its items.
   fn mic_menu(items: &[Item<Action>]) -> (&str, &[Item<Action>]) {
@@ -738,6 +753,21 @@ mod tests {
     ];
     assert_eq!(got, want);
     assert_eq!(icon(&s, &list), Icon::Warning);
+
+    // Transcribed after Stop: a line under Record Meeting; a failed one asks to try again.
+    s.meetings = Meetings { transcribing: Some(42), ..Meetings::default() };
+    let note = |items: &[Item<Action>]| {
+      let note = items.iter().find(|i| i.action() == Some(&Action::MeetingNote));
+      note.map(|i| (i.label().to_owned(), i.is_enabled()))
+    };
+    assert_eq!(note(&items(&s, &[])), Some(("Transcribing the meeting: 42%".into(), false)));
+    let failed = Failed { dir: PathBuf::new(), started_at: now, error: "no disk".into() };
+    s.meetings = Meetings { failed: vec![failed], ..Meetings::default() };
+    let list = warnings(&fine, "f5", &s);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
+    let text = "The meeting's transcript failed: no disk. Try Again";
+    assert_eq!(got, [(Warn::FailedMeeting(0), text, true)]);
+    assert_eq!(note(&items(&s, &list)), None);
   }
 
   /// With the keyboard layout's language, its model is no switch in the menu.

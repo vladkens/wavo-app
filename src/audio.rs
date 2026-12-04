@@ -1812,6 +1812,16 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
   Ok(pcm)
 }
 
+/// Up to `len` samples of a recording's file ([SPEC]) from sample `from`, and how many it holds.
+pub fn read_part(path: &Path, from: u64, len: usize) -> Result<(Vec<f32>, u64)> {
+  let mut reader = WavReader::open(path).with_context(|| format!("open {}", path.display()))?;
+  ensure!(reader.spec() == SPEC, "{} is not a recording's file", path.display());
+  let total = u64::from(reader.len());
+  reader.seek(from.min(total) as u32)?;
+  let samples = reader.samples::<i16>().take(len).map(|s| s.map(|s| f32::from(s) / 32768.0));
+  Ok((samples.collect::<Result<_, _>>()?, total))
+}
+
 /// A recording's: 16 kHz mono 16-bit.
 const SPEC: WavSpec = WavSpec {
   channels: 1,

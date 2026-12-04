@@ -1418,7 +1418,8 @@ impl Prefs {
       | Request::StopMeeting
       | Request::PauseMic(_)
       | Request::FinishMeeting(_)
-      | Request::DeleteMeeting(_) => return,
+      | Request::DeleteMeeting(_)
+      | Request::RetryMeeting(_) => return,
     };
     self.history.said = Some(format!("{what}: {error}"));
   }
