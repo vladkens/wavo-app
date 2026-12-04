@@ -4374,7 +4374,7 @@ mod tests {
   /// Clicks the downloaded model `name`'s row by its name, with `mods`.
   fn click_model(h: &mut Harness<Prefs>, name: &str, mods: Modifiers) {
     let r = h.rect(row_of(name)).unwrap_or_else(|| panic!("no row for {name}"));
-    h.press_with(r.x + 60.0, r.y + r.h / 2.0, 1, mods);
+    h.modifiers(mods).press(r.x + 60.0, r.y + r.h / 2.0);
     h.release(r.x + 60.0, r.y + r.h / 2.0);
     h.frame();
     h.frame();

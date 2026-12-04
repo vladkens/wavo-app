@@ -828,7 +828,7 @@ dependencies = [
 [[package]]
 name = "nimbo"
 version = "0.0.1"
-source = "git+https://github.com/vladkens/nimbo?branch=main#d9e362806f47d37c71a41e86eeaaef8102cea9d8"
+source = "git+https://github.com/vladkens/nimbo?branch=main#8e4cc3a85db0c8c664bc62ee9267494663d4a01a"
 dependencies = [
  "block2",
  "dispatch2",
