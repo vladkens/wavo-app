@@ -24,8 +24,20 @@ use crossbeam_channel::{
 use nimbo::t;
 use tracing::{debug, info, warn};
 use wavo::Backend;
+use wavo::hub::{self, Hub, ModelInfo};
 
 // MARK: Models
+
+/// wavo's speech-to-text models: [hub::MODELS] without its speaker diarization model, which
+/// writes no text.
+pub fn models() -> impl Iterator<Item = &'static ModelInfo> {
+  hub::MODELS.iter().filter(|m| !m.diarization())
+}
+
+/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order, with their files.
+pub fn downloaded(hub: &Hub) -> Vec<(&'static ModelInfo, PathBuf)> {
+  hub.downloaded().into_iter().filter(|(m, _)| !m.diarization()).collect()
+}
 
 pub trait Loader: Send + Sync {
   /// `backend`: [Backend::Auto] takes the Neural Engine when the file is prepared for it, else the

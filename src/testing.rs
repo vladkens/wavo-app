@@ -142,9 +142,10 @@ fn test_model(var: &str, name: &str) -> PathBuf {
 pub fn download(hub: &wavo::hub::Hub, name: &str) -> PathBuf {
   let m = wavo::hub::lookup(name).unwrap();
   let repo = hub.root().join(format!("models--{}", m.repo().replace('/', "--")));
-  fs::create_dir_all(repo.join("refs")).unwrap();
-  fs::write(repo.join("refs/main"), "c1").unwrap();
-  let file = repo.join("snapshots/c1").join(m.file());
+  // The commit wavo pins the model to, which it finds the file at; private, so from its Debug.
+  let debug = format!("{m:?}");
+  let commit = debug.split("commit: \"").nth(1).and_then(|s| s.split('"').next()).unwrap();
+  let file = repo.join("snapshots").join(commit).join(m.file());
   fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(&file, b"GGUF").unwrap();
   file

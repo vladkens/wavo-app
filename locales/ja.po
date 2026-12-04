@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-18 06:40+0200\n"
+"POT-Creation-Date: 2026-12-04 09:05+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -71,17 +71,17 @@ msgstr "{device}から音声が届きません：マイクを確認してくだ�
 msgid "the recording could not be saved: {e}"
 msgstr "録音を保存できませんでした：{e}"
 
-#: src/engine.rs:184
+#: src/engine.rs:196
 #, rust-format
 msgid "could not load the model: {e}"
 msgstr "モデルを読み込めませんでした：{e}"
 
-#: src/engine.rs:185
+#: src/engine.rs:197
 #, rust-format
 msgid "transcription failed: {e}"
 msgstr "文字起こしに失敗しました：{e}"
 
-#: src/engine.rs:186
+#: src/engine.rs:198
 msgid "the transcription was cancelled"
 msgstr "文字起こしはキャンセルされました"
 
@@ -401,7 +401,7 @@ msgstr "アップデートに失敗しました…"
 msgid "Checking for Updates…"
 msgstr "アップデートを確認中…"
 
-#: src/menu.rs:312 src/window.rs:3230
+#: src/menu.rs:312 src/window.rs:3233
 msgid "Check for Updates…"
 msgstr "アップデートを確認…"
 
@@ -444,7 +444,7 @@ msgstr "録音中…"
 msgid "Loading the model…"
 msgstr "モデルを読み込み中…"
 
-#: src/menu.rs:380 src/window.rs:2680
+#: src/menu.rs:380 src/window.rs:2683
 msgid "Transcribing…"
 msgstr "文字起こし中…"
 
@@ -607,7 +607,7 @@ msgstr "ドイツ語"
 msgid "Modern Greek"
 msgstr "ギリシャ語"
 
-#: src/settings.rs:295 src/window.rs:2260
+#: src/settings.rs:295 src/window.rs:2262
 msgid "English"
 msgstr "英語"
 
@@ -655,7 +655,7 @@ msgstr "ハウサ語"
 msgid "Hawaiian"
 msgstr "ハワイ語"
 
-#: src/settings.rs:307 src/window.rs:2261
+#: src/settings.rs:307 src/window.rs:2263
 msgid "Hebrew"
 msgstr "ヘブライ語"
 
@@ -823,7 +823,7 @@ msgstr "ポルトガル語"
 msgid "Romanian"
 msgstr "ルーマニア語"
 
-#: src/settings.rs:349 src/window.rs:2262
+#: src/settings.rs:349 src/window.rs:2264
 msgid "Russian"
 msgstr "ロシア語"
 
@@ -961,98 +961,98 @@ msgstr ""
 msgid "{why}: no history in it"
 msgstr "{why}：履歴が含まれていません"
 
-#: src/updater.rs:285
+#: src/updater.rs:286
 msgid "Software Update"
 msgstr "ソフトウェアアップデート"
 
-#: src/updater.rs:315
+#: src/updater.rs:316
 msgid "Checking for updates…"
 msgstr "アップデートを確認中…"
 
-#: src/updater.rs:317
+#: src/updater.rs:318
 #, rust-format
 msgid "Wavo {current} is the newest version."
 msgstr "Wavo {current}は最新バージョンです。"
 
-#: src/updater.rs:317
+#: src/updater.rs:318
 msgid "You’re up to date!"
 msgstr "最新の状態です"
 
-#: src/updater.rs:320
+#: src/updater.rs:321
 msgid "A new version of Wavo is available!"
 msgstr "Wavoの新しいバージョンがあります"
 
-#: src/updater.rs:322
+#: src/updater.rs:323
 #, rust-format
 msgid "Wavo {new} is out, you have {current}. Install it now?"
 msgstr ""
 "新しいバージョン{new}が公開されました。現在は {current} です。今すぐインス"
 "トールしますか？"
 
-#: src/updater.rs:327
+#: src/updater.rs:328
 msgid "Downloading the update…"
 msgstr "アップデートをダウンロード中…"
 
-#: src/updater.rs:329
+#: src/updater.rs:330
 msgid "Installing the update…"
 msgstr "アップデートをインストール中…"
 
-#: src/updater.rs:330
+#: src/updater.rs:331
 #, rust-format
 msgid "Wavo restarts as {new} once it can."
 msgstr "準備ができしだい、Wavoは{new}として再起動します。"
 
-#: src/updater.rs:333
+#: src/updater.rs:334
 msgid "The update failed"
 msgstr "アップデートに失敗しました"
 
-#: src/updater.rs:335
+#: src/updater.rs:336
 msgid "Couldn’t check for updates"
 msgstr "アップデートを確認できませんでした"
 
-#: src/updater.rs:354 src/window.rs:1544
+#: src/updater.rs:355 src/window.rs:1544
 #, rust-format
 msgid "{size} MB"
 msgstr "{size} MB"
 
-#: src/updater.rs:356
+#: src/updater.rs:357
 #, rust-format
 msgid "{done} of {total}"
 msgstr "{done}/{total}"
 
-#: src/updater.rs:365
+#: src/updater.rs:366
 msgid "Release notes"
 msgstr "リリースノート"
 
-#: src/updater.rs:392
+#: src/updater.rs:393
 msgid "Skip This Version"
 msgstr "このバージョンをスキップ"
 
-#: src/updater.rs:394
+#: src/updater.rs:395
 msgid "Remind Me Later"
 msgstr "後で通知"
 
-#: src/updater.rs:395
+#: src/updater.rs:396
 msgid "Install Update"
 msgstr "インストール"
 
-#: src/updater.rs:399
+#: src/updater.rs:400
 msgid "Close"
 msgstr "閉じる"
 
-#: src/updater.rs:400 src/window.rs:2099 src/window.rs:2147
+#: src/updater.rs:401 src/window.rs:2100 src/window.rs:2148
 msgid "Retry"
 msgstr "再試行"
 
-#: src/updater.rs:404
+#: src/updater.rs:405
 msgid "OK"
 msgstr "OK"
 
-#: src/updater.rs:408 src/window.rs:2110
+#: src/updater.rs:409 src/window.rs:2111
 msgid "Cancel"
 msgstr "キャンセル"
 
-#: src/updater.rs:412
+#: src/updater.rs:413
 msgid "Hide"
 msgstr "隠す"
 
@@ -1611,7 +1611,7 @@ msgstr[0] ""
 msgid "Keep the history"
 msgstr "履歴の保持"
 
-#: src/window.rs:1263 src/window.rs:3122
+#: src/window.rs:1263 src/window.rs:3125
 #, rust-format
 msgid "Show in {app}"
 msgstr "{app}で表示"
@@ -1786,162 +1786,162 @@ msgid "{size} KB"
 msgstr "{size} KB"
 
 #. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
-#: src/window.rs:1567
+#: src/window.rs:1568
 msgid ","
 msgstr ","
 
-#: src/window.rs:1587
+#: src/window.rs:1588
 #, rust-format
 msgid "{done} of {total} GB"
 msgstr "{done}/{total} GB"
 
-#: src/window.rs:1591
+#: src/window.rs:1592
 #, rust-format
 msgid "{done} of {total} MB"
 msgstr "{done}/{total} MB"
 
-#: src/window.rs:1645
+#: src/window.rs:1646
 msgid "All languages"
 msgstr "すべての言語"
 
-#: src/window.rs:1733
+#: src/window.rs:1734
 #, rust-format
 msgid "WER {wer}%"
 msgstr "WER {wer}%"
 
-#: src/window.rs:1743
+#: src/window.rs:1744
 msgid "Errors per 100 characters"
 msgstr "100文字あたりの誤り"
 
-#: src/window.rs:1744
+#: src/window.rs:1745
 msgid "Errors per 100 words"
 msgstr "100単語あたりの誤り"
 
-#: src/window.rs:1761
+#: src/window.rs:1762
 msgid "The default model"
 msgstr "デフォルトのモデル"
 
-#: src/window.rs:1763
+#: src/window.rs:1764
 #, rust-format
 msgid "The fewest errors in {lang}, but lowercase without punctuation"
 msgstr "{lang}で最も誤りが少ないが、小文字のみで句読点なし"
 
-#: src/window.rs:1766
+#: src/window.rs:1767
 #, rust-format
 msgid "Best balance of accuracy and speed in {lang}"
 msgstr "{lang}で精度と速度のバランスが最良"
 
-#: src/window.rs:1770
+#: src/window.rs:1771
 #, rust-format
 msgid "No accuracy data for {lang} yet: the best general model"
 msgstr "{lang}の精度データはまだありません：最良の汎用モデル"
 
-#: src/window.rs:1777
+#: src/window.rs:1778
 #, rust-format
 msgid "{n} model"
 msgid_plural "{n} models"
 msgstr[0] "{n}個のモデル"
 
-#: src/window.rs:1791
+#: src/window.rs:1792
 #, rust-format
 msgid "The speed baseline ({times})"
 msgstr "速度の基準（{times}）"
 
-#: src/window.rs:1792
+#: src/window.rs:1793
 msgid "As fast as whisper-turbo"
 msgstr "whisper-turboと同等の速さ"
 
-#: src/window.rs:1793
+#: src/window.rs:1794
 #, rust-format
 msgid "{times} the speed of whisper-turbo"
 msgstr "whisper-turboの{times}の速度"
 
-#: src/window.rs:1794
+#: src/window.rs:1795
 #, rust-format
 msgid "{times} faster than whisper-turbo"
 msgstr "whisper-turboより{times}高速"
 
-#: src/window.rs:1803
+#: src/window.rs:1804
 msgid "Search models"
 msgstr "モデルを検索"
 
-#: src/window.rs:1819
+#: src/window.rs:1820
 #, rust-format
 msgid "No model recognizes {lang} well yet."
 msgstr "{lang}を十分に認識できるモデルはまだありません。"
 
-#: src/window.rs:1862 src/window.rs:1940
+#: src/window.rs:1863 src/window.rs:1941
 msgid "Downloaded"
 msgstr "ダウンロード済み"
 
-#: src/window.rs:1863
+#: src/window.rs:1864
 msgid "No model yet"
 msgstr "モデルがまだありません"
 
-#: src/window.rs:1864
+#: src/window.rs:1865
 msgid "Download the recommended one below to start dictating."
 msgstr "音声入力を始めるには、下のおすすめのモデルをダウンロードしてください。"
 
-#: src/window.rs:1875
+#: src/window.rs:1876
 msgid "Available"
 msgstr "利用可能"
 
-#: src/window.rs:1896
+#: src/window.rs:1897
 #, rust-format
 msgid "{n} more, not measured yet"
 msgid_plural "{n} more, not measured yet"
 msgstr[0] "ほか{n}個（未測定）"
 
-#: src/window.rs:1898
+#: src/window.rs:1899
 #, rust-format
 msgid "{n} more, not measured in {lang}"
 msgid_plural "{n} more, not measured in {lang}"
 msgstr[0] "ほか{n}個（{lang}は未測定）"
 
-#: src/window.rs:1904
+#: src/window.rs:1905
 msgid "Other models"
 msgstr "ほかのモデル"
 
-#: src/window.rs:1908
+#: src/window.rs:1909
 #, rust-format
 msgid "Too many errors in {lang}"
 msgstr "{lang}では誤りが多すぎる"
 
-#: src/window.rs:1909
+#: src/window.rs:1910
 #, rust-format
 msgid "{n} more"
 msgid_plural "{n} more"
 msgstr[0] "ほか{n}個"
 
-#: src/window.rs:1916
+#: src/window.rs:1917
 msgid "No model matches."
 msgstr "一致するモデルはありません。"
 
-#: src/window.rs:1962
+#: src/window.rs:1963
 #, rust-format
 msgid "Delete {n} Model…"
 msgid_plural "Delete {n} Models…"
 msgstr[0] "{n}個のモデルを削除…"
 
-#: src/window.rs:1985
+#: src/window.rs:1986
 #, rust-format
 msgid "Delete {model}?"
 msgstr "{model}を削除しますか？"
 
-#: src/window.rs:1986
+#: src/window.rs:1987
 #, rust-format
 msgid "It frees {size} in the Hugging Face cache. You can download it again."
 msgstr ""
 "Hugging Face のキャッシュで {size} が解放されます。あとで再ダウンロードできま"
 "す。"
 
-#: src/window.rs:1989
+#: src/window.rs:1990
 #, rust-format
 msgid "Delete {n} model?"
 msgid_plural "Delete {n} models?"
 msgstr[0] "{n}個のモデルを削除しますか？"
 
-#: src/window.rs:1990
+#: src/window.rs:1991
 #, rust-format
 msgid ""
 "They free {size} in the Hugging Face cache. You can download them again."
@@ -1949,344 +1949,352 @@ msgstr ""
 "Hugging Face のキャッシュで {size} が解放されます。あとで再ダウンロードできま"
 "す。"
 
-#: src/window.rs:1995
+#: src/window.rs:1996
 #, rust-format
 msgid "{model} is in use and stays."
 msgstr "使用中の{model}は残ります。"
 
-#: src/window.rs:1999
+#: src/window.rs:2000
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "使用中の{models}と{last}は残ります。"
 
-#: src/window.rs:2042 src/window.rs:2158
+#: src/window.rs:2043 src/window.rs:2159
 msgid "In use"
 msgstr "使用中"
 
-#: src/window.rs:2046 src/window.rs:2157
+#: src/window.rs:2047 src/window.rs:2158
 msgid "Use"
 msgstr "使用"
 
-#: src/window.rs:2053
+#: src/window.rs:2054
 msgid "In use: choose another to delete it"
 msgstr "使用中：削除するには別のモデルを選んでください"
 
-#: src/window.rs:2054
+#: src/window.rs:2055
 msgid "In use until the dictation ends"
 msgstr "音声入力が終わるまで使用中"
 
-#: src/window.rs:2055 src/window.rs:2837 src/window.rs:2875 src/window.rs:3137
-#: src/window.rs:3146
+#: src/window.rs:2056 src/window.rs:2840 src/window.rs:2878 src/window.rs:3140
+#: src/window.rs:3149
 msgid "Delete…"
 msgstr "削除…"
 
-#: src/window.rs:2080
+#: src/window.rs:2081
 #, rust-format
 msgid " · {rate} MB/s"
 msgstr " · {rate} MB/s"
 
-#: src/window.rs:2086
+#: src/window.rs:2087
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine用に準備中…"
 
-#: src/window.rs:2088
+#: src/window.rs:2089
 #, rust-format
 msgid "Could not download: {e}"
 msgstr "ダウンロードできませんでした：{e}"
 
-#: src/window.rs:2099 src/window.rs:2147
+#: src/window.rs:2100 src/window.rs:2148
 msgid "Download"
 msgstr "ダウンロード"
 
-#: src/window.rs:2110
+#: src/window.rs:2111
 msgid "Cancel the download"
 msgstr "ダウンロードをキャンセル"
 
-#: src/window.rs:2131
+#: src/window.rs:2132
 msgid "Open the model’s page on Hugging Face"
 msgstr "Hugging Faceでモデルのページを開く"
 
-#: src/window.rs:2220
+#: src/window.rs:2221
 msgid "Recommended"
 msgstr "おすすめ"
 
-#: src/window.rs:2242
+#: src/window.rs:2243
 msgid " · no punctuation"
 msgstr " · 句読点なし"
 
-#: src/window.rs:2248
+#: src/window.rs:2249
 msgid "Runs on the Apple Neural Engine"
 msgstr "Apple Neural Engineで動作"
 
 #. Translators: the languages a speech model knows.
-#: src/window.rs:2257
+#: src/window.rs:2258
 msgid "100 languages"
 msgstr "100言語"
 
-#: src/window.rs:2258
+#: src/window.rs:2259
+msgid "21 languages"
+msgstr "21言語"
+
+#: src/window.rs:2260
 msgid "25 European languages"
 msgstr "ヨーロッパの25言語"
 
-#: src/window.rs:2259
+#: src/window.rs:2261
 msgid "99 languages"
 msgstr "99言語"
 
-#: src/window.rs:2263
+#: src/window.rs:2265
+msgid "Russian and English"
+msgstr "ロシア語と英語"
+
+#: src/window.rs:2266
 msgid "Russian, English, Kazakh, Kyrgyz and Uzbek"
 msgstr "ロシア語、英語、カザフ語、キルギス語、ウズベク語"
 
-#: src/window.rs:2264
+#: src/window.rs:2267
 msgid "Taiwanese Mandarin and English"
 msgstr "台湾華語と英語"
 
-#: src/window.rs:2265
+#: src/window.rs:2268
 msgid "Ukrainian and English"
 msgstr "ウクライナ語と英語"
 
-#: src/window.rs:2442
+#: src/window.rs:2445
 #, rust-format
 msgid "Could not export: {e}"
 msgstr "書き出せませんでした：{e}"
 
-#: src/window.rs:2443
+#: src/window.rs:2446
 #, rust-format
 msgid "Could not import: {e}"
 msgstr "読み込めませんでした：{e}"
 
-#: src/window.rs:2483
+#: src/window.rs:2486
 msgid "Nothing new: all of its dictations are here"
 msgstr "新しい項目はありません：すべての音声入力が既にあります"
 
-#: src/window.rs:2484
+#: src/window.rs:2487
 #, rust-format
 msgid "Added {n} dictation"
 msgid_plural "Added {n} dictations"
 msgstr[0] "{n}件の音声入力を追加しました"
 
-#: src/window.rs:2487
+#: src/window.rs:2490
 #, rust-format
 msgid " · {n} recording not copied"
 msgid_plural " · {n} recordings not copied"
 msgstr[0] " · {n}件の録音はコピーされませんでした"
 
-#: src/window.rs:2569
+#: src/window.rs:2572
 msgid "Could not open the history: see the log"
 msgstr "履歴を開けませんでした：ログを参照してください"
 
-#: src/window.rs:2589
+#: src/window.rs:2592
 #, rust-format
 msgid "Could not read the history: {e}"
 msgstr "履歴を読み込めませんでした：{e}"
 
-#: src/window.rs:2646
+#: src/window.rs:2649
 msgid "Today"
 msgstr "今日"
 
-#: src/window.rs:2650
+#: src/window.rs:2653
 #, rust-format
 msgid "Yesterday, {date}"
 msgstr "昨日、{date}"
 
 #. Translators: seconds, short: "4.2 s".
-#: src/window.rs:2662 src/window.rs:2909
+#: src/window.rs:2665 src/window.rs:2912
 #, rust-format
 msgid "{seconds} s"
 msgstr "{seconds}秒"
 
-#: src/window.rs:2673
+#: src/window.rs:2676
 #, rust-format
 msgid "no text · {model}"
 msgstr "テキストなし · {model}"
 
-#: src/window.rs:2674
+#: src/window.rs:2677
 msgid "no text"
 msgstr "テキストなし"
 
-#: src/window.rs:2705
+#: src/window.rs:2708
 #, rust-format
 msgid "{n} dictation · {time}"
 msgid_plural "{n} dictations · {time}"
 msgstr[0] "{n}件の音声入力 · {time}"
 
-#: src/window.rs:2725
+#: src/window.rs:2728
 msgid "Its recording isn’t kept"
 msgstr "録音は保存されていません"
 
-#: src/window.rs:2733
+#: src/window.rs:2736
 msgid "Search dictations"
 msgstr "音声入力を検索"
 
-#: src/window.rs:2754
+#: src/window.rs:2757
 msgid "No dictations yet: hold the shortcut and speak."
 msgstr "音声入力はまだありません：ショートカットを押したまま話してください。"
 
-#: src/window.rs:2755
+#: src/window.rs:2758
 msgid "No dictations since Wavo started: they’re kept only until it quits."
 msgstr ""
 "Wavoの起動以降、音声入力はありません：音声入力はWavoの終了までのみ保持されま"
 "す。"
 
-#: src/window.rs:2756
+#: src/window.rs:2759
 msgid "Nothing found"
 msgstr "見つかりません"
 
-#: src/window.rs:2825
+#: src/window.rs:2828
 msgid "Select a dictation to see all of its text."
 msgstr "音声入力を選択すると、テキスト全体が表示されます。"
 
-#: src/window.rs:2831
+#: src/window.rs:2834
 #, rust-format
 msgid "{n} dictation selected"
 msgid_plural "{n} dictations selected"
 msgstr[0] "{n}件の音声入力を選択中"
 
-#: src/window.rs:2860 src/window.rs:3129 src/window.rs:3148
+#: src/window.rs:2863 src/window.rs:3132 src/window.rs:3151
 msgid "Transcribe Again"
 msgstr "再度文字起こし"
 
-#: src/window.rs:2868 src/window.rs:3133
+#: src/window.rs:2871 src/window.rs:3136
 msgid "Restore the Previous Text"
 msgstr "以前のテキストに戻す"
 
 #. Translators: minutes, short: "12 min".
-#: src/window.rs:2911
+#: src/window.rs:2914
 #, rust-format
 msgid "{minutes} min"
 msgstr "{minutes}分"
 
 #. Translators: hours, short: "312 h".
-#: src/window.rs:2913
+#: src/window.rs:2916
 #, rust-format
 msgid "{hours} h"
 msgstr "{hours}時間"
 
-#: src/window.rs:2917
+#: src/window.rs:2920
 #, rust-format
 msgid "{count} dictation · {spoken}"
 msgid_plural "{count} dictations · {spoken}"
 msgstr[0] "{count}件の音声入力 · {spoken}"
 
-#: src/window.rs:2919
+#: src/window.rs:2922
 msgid " · kept until Wavo quits"
 msgstr " · Wavoの終了まで保持"
 
-#: src/window.rs:2923
+#: src/window.rs:2926
 #, rust-format
 msgid " · since {since}"
 msgstr " · {since}以降"
 
-#: src/window.rs:2934 src/window.rs:2947
+#: src/window.rs:2937 src/window.rs:2950
 msgid "Copied to the clipboard"
 msgstr "クリップボードにコピーしました"
 
-#: src/window.rs:2939
+#: src/window.rs:2942
 msgid "The recording is gone"
 msgstr "録音がありません"
 
-#: src/window.rs:2953 src/window.rs:3030
+#: src/window.rs:2956 src/window.rs:3033
 #, rust-format
 msgid "Could not play the recording: {e}"
 msgstr "録音を再生できませんでした：{e}"
 
-#: src/window.rs:2992
+#: src/window.rs:2995
 #, rust-format
 msgid "“{start}” and its recording are removed from the history."
 msgstr "「{start}」とその録音が履歴から削除されます。"
 
-#: src/window.rs:2993
+#: src/window.rs:2996
 #, rust-format
 msgid "“{start}” is removed from the history."
 msgstr "「{start}」が履歴から削除されます。"
 
-#: src/window.rs:2995
+#: src/window.rs:2998
 msgid "Delete this dictation?"
 msgstr "この音声入力を削除しますか？"
 
-#: src/window.rs:3001
+#: src/window.rs:3004
 #, rust-format
 msgid "{n} dictation and its recording are removed from the history."
 msgid_plural ""
 "{n} dictations and their recordings are removed from the history."
 msgstr[0] "{n}件の音声入力とその録音が履歴から削除されます。"
 
-#: src/window.rs:3006
+#: src/window.rs:3009
 #, rust-format
 msgid "{n} dictation is removed from the history."
 msgid_plural "{n} dictations are removed from the history."
 msgstr[0] "{n}件の音声入力が履歴から削除されます。"
 
-#: src/window.rs:3011
+#: src/window.rs:3014
 #, rust-format
 msgid "Delete {n} dictation?"
 msgid_plural "Delete {n} dictations?"
 msgstr[0] "{n}件の音声入力を削除しますか？"
 
-#: src/window.rs:3077 src/window.rs:3114
+#: src/window.rs:3080 src/window.rs:3117
 msgid "Stop"
 msgstr "停止"
 
-#: src/window.rs:3079
+#: src/window.rs:3082
 msgid "Play the recording"
 msgstr "録音を再生"
 
-#: src/window.rs:3087
+#: src/window.rs:3090
 msgid "Copy"
 msgstr "コピー"
 
-#: src/window.rs:3115
+#: src/window.rs:3118
 msgid "Play the Recording"
 msgstr "録音を再生"
 
-#: src/window.rs:3118
+#: src/window.rs:3121
 msgid "Copy Text"
 msgstr "テキストをコピー"
 
-#: src/window.rs:3123
+#: src/window.rs:3126
 msgid "Copy Recording Path"
 msgstr "録音のパスをコピー"
 
-#: src/window.rs:3176
+#: src/window.rs:3179
 msgid "The models"
 msgstr "モデル"
 
-#: src/window.rs:3180
+#: src/window.rs:3183
 msgid "Speech recognition on this machine"
 msgstr "このコンピュータ上での音声認識"
 
-#: src/window.rs:3181
+#: src/window.rs:3184
 msgid "The UI toolkit Wavo is drawn with"
 msgstr "Wavoの描画に使われているUIツールキット"
 
-#: src/window.rs:3182
+#: src/window.rs:3185
 msgid "The app that inspired Wavo"
 msgstr "Wavoの着想の元になったApp"
 
-#: src/window.rs:3185
+#: src/window.rs:3188
 msgid "The models’ GGUF conversions"
 msgstr "モデルのGGUF変換"
 
-#: src/window.rs:3190
+#: src/window.rs:3193
 msgid "The tensor library and model format, by Georgi Gerganov and others"
 msgstr "テンソルライブラリとモデル形式（Georgi Gerganov氏ほか）"
 
-#: src/window.rs:3195
+#: src/window.rs:3198
 msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
 msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
 
-#: src/window.rs:3216
+#: src/window.rs:3219
 msgid "Local dictation: hold a key, speak, and the text lands where you type."
 msgstr ""
 "ローカルの音声入力：キーを押したまま話すと、入力中の場所にテキストが入りま"
 "す。"
 
-#: src/window.rs:3220
+#: src/window.rs:3223
 msgid "View on GitHub"
 msgstr "GitHubで見る"
 
-#: src/window.rs:3224
+#: src/window.rs:3227
 msgid "Buy Me a Coffee"
 msgstr "Buy Me a Coffee"
 
-#: src/window.rs:3241
+#: src/window.rs:3244
 msgid "Acknowledgements"
 msgstr "謝辞"

@@ -41,7 +41,7 @@ use crate::updater::{Act, State, UpdateWindow, Updater};
 use crate::window::{
   self, Download, Downloads, Export, Found, Import, Page, Pick, Prefs, Transfer, no_text,
 };
-use crate::{INFO, audio, transfer, updater};
+use crate::{INFO, audio, engine, transfer, updater};
 
 // How often Accessibility is checked while it is missing or the event tap is not running.
 const ACCESS_POLL: Duration = Duration::from_secs(2);
@@ -791,7 +791,7 @@ impl App {
 
   /// The session looks again when they changed.
   fn read_models(&mut self) {
-    let found = window::ready(self.hub.downloaded(), |name| self.downloads.get(name));
+    let found = window::ready(engine::downloaded(&self.hub), |name| self.downloads.get(name));
     if found != self.found {
       self.found = found;
       self.handle.check_model();

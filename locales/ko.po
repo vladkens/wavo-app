@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-18 06:40+0200\n"
+"POT-Creation-Date: 2026-12-04 09:05+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -71,17 +71,17 @@ msgstr "{device}에서 소리가 없음: 마이크를 확인하세요"
 msgid "the recording could not be saved: {e}"
 msgstr "녹음을 저장할 수 없음: {e}"
 
-#: src/engine.rs:184
+#: src/engine.rs:196
 #, rust-format
 msgid "could not load the model: {e}"
 msgstr "모델을 불러올 수 없음: {e}"
 
-#: src/engine.rs:185
+#: src/engine.rs:197
 #, rust-format
 msgid "transcription failed: {e}"
 msgstr "인식 실패: {e}"
 
-#: src/engine.rs:186
+#: src/engine.rs:198
 msgid "the transcription was cancelled"
 msgstr "인식이 취소됨"
 
@@ -401,7 +401,7 @@ msgstr "업데이트 실패…"
 msgid "Checking for Updates…"
 msgstr "업데이트 확인 중…"
 
-#: src/menu.rs:312 src/window.rs:3230
+#: src/menu.rs:312 src/window.rs:3233
 msgid "Check for Updates…"
 msgstr "업데이트 확인…"
 
@@ -444,7 +444,7 @@ msgstr "녹음 중…"
 msgid "Loading the model…"
 msgstr "모델 불러오는 중…"
 
-#: src/menu.rs:380 src/window.rs:2680
+#: src/menu.rs:380 src/window.rs:2683
 msgid "Transcribing…"
 msgstr "인식 중…"
 
@@ -602,7 +602,7 @@ msgstr "독일어"
 msgid "Modern Greek"
 msgstr "그리스어"
 
-#: src/settings.rs:295 src/window.rs:2260
+#: src/settings.rs:295 src/window.rs:2262
 msgid "English"
 msgstr "영어"
 
@@ -650,7 +650,7 @@ msgstr "하우사어"
 msgid "Hawaiian"
 msgstr "하와이어"
 
-#: src/settings.rs:307 src/window.rs:2261
+#: src/settings.rs:307 src/window.rs:2263
 msgid "Hebrew"
 msgstr "히브리어"
 
@@ -818,7 +818,7 @@ msgstr "포르투갈어"
 msgid "Romanian"
 msgstr "루마니아어"
 
-#: src/settings.rs:349 src/window.rs:2262
+#: src/settings.rs:349 src/window.rs:2264
 msgid "Russian"
 msgstr "러시아어"
 
@@ -955,97 +955,97 @@ msgstr ""
 msgid "{why}: no history in it"
 msgstr "{why}: 기록이 없음"
 
-#: src/updater.rs:285
+#: src/updater.rs:286
 msgid "Software Update"
 msgstr "소프트웨어 업데이트"
 
-#: src/updater.rs:315
+#: src/updater.rs:316
 msgid "Checking for updates…"
 msgstr "업데이트 확인 중…"
 
-#: src/updater.rs:317
+#: src/updater.rs:318
 #, rust-format
 msgid "Wavo {current} is the newest version."
 msgstr "Wavo {current}은(는) 최신 버전입니다."
 
-#: src/updater.rs:317
+#: src/updater.rs:318
 msgid "You’re up to date!"
 msgstr "최신 상태입니다"
 
-#: src/updater.rs:320
+#: src/updater.rs:321
 msgid "A new version of Wavo is available!"
 msgstr "새로운 버전의 Wavo가 있습니다"
 
-#: src/updater.rs:322
+#: src/updater.rs:323
 #, rust-format
 msgid "Wavo {new} is out, you have {current}. Install it now?"
 msgstr ""
 "Wavo {new}이(가) 출시되었습니다(현재 {current}). 지금 설치하시겠습니까?"
 
-#: src/updater.rs:327
+#: src/updater.rs:328
 msgid "Downloading the update…"
 msgstr "업데이트 다운로드 중…"
 
-#: src/updater.rs:329
+#: src/updater.rs:330
 msgid "Installing the update…"
 msgstr "업데이트 설치 중…"
 
-#: src/updater.rs:330
+#: src/updater.rs:331
 #, rust-format
 msgid "Wavo restarts as {new} once it can."
 msgstr "가능해지면 Wavo가 {new}(으)로 재시작됩니다."
 
-#: src/updater.rs:333
+#: src/updater.rs:334
 msgid "The update failed"
 msgstr "업데이트 실패"
 
-#: src/updater.rs:335
+#: src/updater.rs:336
 msgid "Couldn’t check for updates"
 msgstr "업데이트를 확인할 수 없음"
 
-#: src/updater.rs:354 src/window.rs:1544
+#: src/updater.rs:355 src/window.rs:1544
 #, rust-format
 msgid "{size} MB"
 msgstr "{size}MB"
 
-#: src/updater.rs:356
+#: src/updater.rs:357
 #, rust-format
 msgid "{done} of {total}"
 msgstr "{done}/{total}"
 
-#: src/updater.rs:365
+#: src/updater.rs:366
 msgid "Release notes"
 msgstr "릴리스 노트"
 
-#: src/updater.rs:392
+#: src/updater.rs:393
 msgid "Skip This Version"
 msgstr "이 버전 건너뛰기"
 
-#: src/updater.rs:394
+#: src/updater.rs:395
 msgid "Remind Me Later"
 msgstr "나중에 알림"
 
-#: src/updater.rs:395
+#: src/updater.rs:396
 msgid "Install Update"
 msgstr "업데이트 설치"
 
-#: src/updater.rs:399
+#: src/updater.rs:400
 msgid "Close"
 msgstr "닫기"
 
-#: src/updater.rs:400 src/window.rs:2099 src/window.rs:2147
+#: src/updater.rs:401 src/window.rs:2100 src/window.rs:2148
 msgid "Retry"
 msgstr "재시도"
 
-#: src/updater.rs:404
+#: src/updater.rs:405
 msgid "OK"
 msgstr "확인"
 
-#: src/updater.rs:408 src/window.rs:2110
+#: src/updater.rs:409 src/window.rs:2111
 msgid "Cancel"
 msgstr "취소"
 
-#: src/updater.rs:412
+#: src/updater.rs:413
 msgid "Hide"
 msgstr "가리기"
 
@@ -1601,7 +1601,7 @@ msgstr[0] ""
 msgid "Keep the history"
 msgstr "기록 보관"
 
-#: src/window.rs:1263 src/window.rs:3122
+#: src/window.rs:1263 src/window.rs:3125
 #, rust-format
 msgid "Show in {app}"
 msgstr "{app}에서 보기"
@@ -1776,162 +1776,162 @@ msgid "{size} KB"
 msgstr "{size}KB"
 
 #. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
-#: src/window.rs:1567
+#: src/window.rs:1568
 msgid ","
 msgstr ","
 
-#: src/window.rs:1587
+#: src/window.rs:1588
 #, rust-format
 msgid "{done} of {total} GB"
 msgstr "{done}/{total}GB"
 
-#: src/window.rs:1591
+#: src/window.rs:1592
 #, rust-format
 msgid "{done} of {total} MB"
 msgstr "{done}/{total}MB"
 
-#: src/window.rs:1645
+#: src/window.rs:1646
 msgid "All languages"
 msgstr "모든 언어"
 
-#: src/window.rs:1733
+#: src/window.rs:1734
 #, rust-format
 msgid "WER {wer}%"
 msgstr "WER {wer}%"
 
-#: src/window.rs:1743
+#: src/window.rs:1744
 msgid "Errors per 100 characters"
 msgstr "100자당 오류"
 
-#: src/window.rs:1744
+#: src/window.rs:1745
 msgid "Errors per 100 words"
 msgstr "100단어당 오류"
 
-#: src/window.rs:1761
+#: src/window.rs:1762
 msgid "The default model"
 msgstr "기본 모델"
 
-#: src/window.rs:1763
+#: src/window.rs:1764
 #, rust-format
 msgid "The fewest errors in {lang}, but lowercase without punctuation"
 msgstr "{lang}에서 오류가 가장 적지만 소문자만, 문장 부호 없음"
 
-#: src/window.rs:1766
+#: src/window.rs:1767
 #, rust-format
 msgid "Best balance of accuracy and speed in {lang}"
 msgstr "{lang}에서 정확도와 속도의 균형이 가장 좋음"
 
-#: src/window.rs:1770
+#: src/window.rs:1771
 #, rust-format
 msgid "No accuracy data for {lang} yet: the best general model"
 msgstr "{lang} 정확도 데이터 아직 없음: 최고의 범용 모델"
 
-#: src/window.rs:1777
+#: src/window.rs:1778
 #, rust-format
 msgid "{n} model"
 msgid_plural "{n} models"
 msgstr[0] "모델 {n}개"
 
-#: src/window.rs:1791
+#: src/window.rs:1792
 #, rust-format
 msgid "The speed baseline ({times})"
 msgstr "속도 기준({times})"
 
-#: src/window.rs:1792
+#: src/window.rs:1793
 msgid "As fast as whisper-turbo"
 msgstr "whisper-turbo와 같은 속도"
 
-#: src/window.rs:1793
+#: src/window.rs:1794
 #, rust-format
 msgid "{times} the speed of whisper-turbo"
 msgstr "whisper-turbo 대비 {times} 속도"
 
-#: src/window.rs:1794
+#: src/window.rs:1795
 #, rust-format
 msgid "{times} faster than whisper-turbo"
 msgstr "whisper-turbo보다 {times} 빠름"
 
-#: src/window.rs:1803
+#: src/window.rs:1804
 msgid "Search models"
 msgstr "모델 검색"
 
-#: src/window.rs:1819
+#: src/window.rs:1820
 #, rust-format
 msgid "No model recognizes {lang} well yet."
 msgstr "아직 {lang}을(를) 잘 인식하는 모델이 없습니다."
 
-#: src/window.rs:1862 src/window.rs:1940
+#: src/window.rs:1863 src/window.rs:1941
 msgid "Downloaded"
 msgstr "다운로드됨"
 
-#: src/window.rs:1863
+#: src/window.rs:1864
 msgid "No model yet"
 msgstr "아직 모델 없음"
 
-#: src/window.rs:1864
+#: src/window.rs:1865
 msgid "Download the recommended one below to start dictating."
 msgstr "받아쓰기를 시작하려면 아래 추천 모델을 다운로드하세요."
 
-#: src/window.rs:1875
+#: src/window.rs:1876
 msgid "Available"
 msgstr "사용 가능"
 
-#: src/window.rs:1896
+#: src/window.rs:1897
 #, rust-format
 msgid "{n} more, not measured yet"
 msgid_plural "{n} more, not measured yet"
 msgstr[0] "그 외 {n}개, 아직 측정 안 됨"
 
-#: src/window.rs:1898
+#: src/window.rs:1899
 #, rust-format
 msgid "{n} more, not measured in {lang}"
 msgid_plural "{n} more, not measured in {lang}"
 msgstr[0] "그 외 {n}개, {lang} 측정 안 됨"
 
-#: src/window.rs:1904
+#: src/window.rs:1905
 msgid "Other models"
 msgstr "다른 모델"
 
-#: src/window.rs:1908
+#: src/window.rs:1909
 #, rust-format
 msgid "Too many errors in {lang}"
 msgstr "{lang}에서 오류가 너무 많음"
 
-#: src/window.rs:1909
+#: src/window.rs:1910
 #, rust-format
 msgid "{n} more"
 msgid_plural "{n} more"
 msgstr[0] "그 외 {n}개"
 
-#: src/window.rs:1916
+#: src/window.rs:1917
 msgid "No model matches."
 msgstr "일치하는 모델이 없습니다."
 
-#: src/window.rs:1962
+#: src/window.rs:1963
 #, rust-format
 msgid "Delete {n} Model…"
 msgid_plural "Delete {n} Models…"
 msgstr[0] "모델 {n}개 삭제…"
 
-#: src/window.rs:1985
+#: src/window.rs:1986
 #, rust-format
 msgid "Delete {model}?"
 msgstr "{model}을(를) 삭제하시겠습니까?"
 
-#: src/window.rs:1986
+#: src/window.rs:1987
 #, rust-format
 msgid "It frees {size} in the Hugging Face cache. You can download it again."
 msgstr ""
 "Hugging Face 캐시에서 {size}의 공간이 확보됩니다. 다시 다운로드할 수 있습니"
 "다."
 
-#: src/window.rs:1989
+#: src/window.rs:1990
 #, rust-format
 msgid "Delete {n} model?"
 msgid_plural "Delete {n} models?"
 msgstr[0] "모델 {n}개를 삭제하시겠습니까?"
 
-#: src/window.rs:1990
+#: src/window.rs:1991
 #, rust-format
 msgid ""
 "They free {size} in the Hugging Face cache. You can download them again."
@@ -1939,341 +1939,349 @@ msgstr ""
 "Hugging Face 캐시에서 {size}의 공간이 확보됩니다. 다시 다운로드할 수 있습니"
 "다."
 
-#: src/window.rs:1995
+#: src/window.rs:1996
 #, rust-format
 msgid "{model} is in use and stays."
 msgstr "{model}은(는) 사용 중이므로 유지됩니다."
 
-#: src/window.rs:1999
+#: src/window.rs:2000
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "{models} 및 {last}은(는) 사용 중이므로 유지됩니다."
 
-#: src/window.rs:2042 src/window.rs:2158
+#: src/window.rs:2043 src/window.rs:2159
 msgid "In use"
 msgstr "사용 중"
 
-#: src/window.rs:2046 src/window.rs:2157
+#: src/window.rs:2047 src/window.rs:2158
 msgid "Use"
 msgstr "사용"
 
-#: src/window.rs:2053
+#: src/window.rs:2054
 msgid "In use: choose another to delete it"
 msgstr "사용 중: 삭제하려면 다른 모델을 선택하세요"
 
-#: src/window.rs:2054
+#: src/window.rs:2055
 msgid "In use until the dictation ends"
 msgstr "받아쓰기가 끝날 때까지 사용 중"
 
-#: src/window.rs:2055 src/window.rs:2837 src/window.rs:2875 src/window.rs:3137
-#: src/window.rs:3146
+#: src/window.rs:2056 src/window.rs:2840 src/window.rs:2878 src/window.rs:3140
+#: src/window.rs:3149
 msgid "Delete…"
 msgstr "삭제…"
 
-#: src/window.rs:2080
+#: src/window.rs:2081
 #, rust-format
 msgid " · {rate} MB/s"
 msgstr " · {rate}MB/s"
 
-#: src/window.rs:2086
+#: src/window.rs:2087
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine용으로 준비 중…"
 
-#: src/window.rs:2088
+#: src/window.rs:2089
 #, rust-format
 msgid "Could not download: {e}"
 msgstr "다운로드할 수 없음: {e}"
 
-#: src/window.rs:2099 src/window.rs:2147
+#: src/window.rs:2100 src/window.rs:2148
 msgid "Download"
 msgstr "다운로드"
 
-#: src/window.rs:2110
+#: src/window.rs:2111
 msgid "Cancel the download"
 msgstr "다운로드 취소"
 
-#: src/window.rs:2131
+#: src/window.rs:2132
 msgid "Open the model’s page on Hugging Face"
 msgstr "Hugging Face에서 모델 페이지 열기"
 
-#: src/window.rs:2220
+#: src/window.rs:2221
 msgid "Recommended"
 msgstr "추천"
 
-#: src/window.rs:2242
+#: src/window.rs:2243
 msgid " · no punctuation"
 msgstr " · 문장 부호 없음"
 
-#: src/window.rs:2248
+#: src/window.rs:2249
 msgid "Runs on the Apple Neural Engine"
 msgstr "Apple Neural Engine에서 실행"
 
 #. Translators: the languages a speech model knows.
-#: src/window.rs:2257
+#: src/window.rs:2258
 msgid "100 languages"
 msgstr "100개 언어"
 
-#: src/window.rs:2258
+#: src/window.rs:2259
+msgid "21 languages"
+msgstr "21개 언어"
+
+#: src/window.rs:2260
 msgid "25 European languages"
 msgstr "유럽 언어 25개"
 
-#: src/window.rs:2259
+#: src/window.rs:2261
 msgid "99 languages"
 msgstr "99개 언어"
 
-#: src/window.rs:2263
+#: src/window.rs:2265
+msgid "Russian and English"
+msgstr "러시아어와 영어"
+
+#: src/window.rs:2266
 msgid "Russian, English, Kazakh, Kyrgyz and Uzbek"
 msgstr "러시아어, 영어, 카자흐어, 키르기스어, 우즈베크어"
 
-#: src/window.rs:2264
+#: src/window.rs:2267
 msgid "Taiwanese Mandarin and English"
 msgstr "대만 표준중국어와 영어"
 
-#: src/window.rs:2265
+#: src/window.rs:2268
 msgid "Ukrainian and English"
 msgstr "우크라이나어와 영어"
 
-#: src/window.rs:2442
+#: src/window.rs:2445
 #, rust-format
 msgid "Could not export: {e}"
 msgstr "내보낼 수 없음: {e}"
 
-#: src/window.rs:2443
+#: src/window.rs:2446
 #, rust-format
 msgid "Could not import: {e}"
 msgstr "가져올 수 없음: {e}"
 
-#: src/window.rs:2483
+#: src/window.rs:2486
 msgid "Nothing new: all of its dictations are here"
 msgstr "새 항목 없음: 모든 받아쓰기가 이미 있음"
 
-#: src/window.rs:2484
+#: src/window.rs:2487
 #, rust-format
 msgid "Added {n} dictation"
 msgid_plural "Added {n} dictations"
 msgstr[0] "받아쓰기 {n}개 추가됨"
 
-#: src/window.rs:2487
+#: src/window.rs:2490
 #, rust-format
 msgid " · {n} recording not copied"
 msgid_plural " · {n} recordings not copied"
 msgstr[0] " · 녹음 {n}개 복사 안 됨"
 
-#: src/window.rs:2569
+#: src/window.rs:2572
 msgid "Could not open the history: see the log"
 msgstr "기록을 열 수 없음: 로그를 확인하세요"
 
-#: src/window.rs:2589
+#: src/window.rs:2592
 #, rust-format
 msgid "Could not read the history: {e}"
 msgstr "기록을 읽을 수 없음: {e}"
 
-#: src/window.rs:2646
+#: src/window.rs:2649
 msgid "Today"
 msgstr "오늘"
 
-#: src/window.rs:2650
+#: src/window.rs:2653
 #, rust-format
 msgid "Yesterday, {date}"
 msgstr "어제, {date}"
 
 #. Translators: seconds, short: "4.2 s".
-#: src/window.rs:2662 src/window.rs:2909
+#: src/window.rs:2665 src/window.rs:2912
 #, rust-format
 msgid "{seconds} s"
 msgstr "{seconds}초"
 
-#: src/window.rs:2673
+#: src/window.rs:2676
 #, rust-format
 msgid "no text · {model}"
 msgstr "텍스트 없음 · {model}"
 
-#: src/window.rs:2674
+#: src/window.rs:2677
 msgid "no text"
 msgstr "텍스트 없음"
 
-#: src/window.rs:2705
+#: src/window.rs:2708
 #, rust-format
 msgid "{n} dictation · {time}"
 msgid_plural "{n} dictations · {time}"
 msgstr[0] "받아쓰기 {n}개 · {time}"
 
-#: src/window.rs:2725
+#: src/window.rs:2728
 msgid "Its recording isn’t kept"
 msgstr "녹음이 보관되지 않음"
 
-#: src/window.rs:2733
+#: src/window.rs:2736
 msgid "Search dictations"
 msgstr "받아쓰기 검색"
 
-#: src/window.rs:2754
+#: src/window.rs:2757
 msgid "No dictations yet: hold the shortcut and speak."
 msgstr "아직 받아쓰기가 없습니다. 단축키를 누른 채 말하세요."
 
-#: src/window.rs:2755
+#: src/window.rs:2758
 msgid "No dictations since Wavo started: they’re kept only until it quits."
 msgstr ""
 "Wavo 시작 이후 받아쓰기가 없습니다. 받아쓰기는 Wavo 종료 시까지만 보관됩니다."
 
-#: src/window.rs:2756
+#: src/window.rs:2759
 msgid "Nothing found"
 msgstr "결과 없음"
 
-#: src/window.rs:2825
+#: src/window.rs:2828
 msgid "Select a dictation to see all of its text."
 msgstr "받아쓰기를 선택하면 전체 텍스트를 볼 수 있습니다."
 
-#: src/window.rs:2831
+#: src/window.rs:2834
 #, rust-format
 msgid "{n} dictation selected"
 msgid_plural "{n} dictations selected"
 msgstr[0] "받아쓰기 {n}개 선택됨"
 
-#: src/window.rs:2860 src/window.rs:3129 src/window.rs:3148
+#: src/window.rs:2863 src/window.rs:3132 src/window.rs:3151
 msgid "Transcribe Again"
 msgstr "다시 인식"
 
-#: src/window.rs:2868 src/window.rs:3133
+#: src/window.rs:2871 src/window.rs:3136
 msgid "Restore the Previous Text"
 msgstr "이전 텍스트로 복원"
 
 #. Translators: minutes, short: "12 min".
-#: src/window.rs:2911
+#: src/window.rs:2914
 #, rust-format
 msgid "{minutes} min"
 msgstr "{minutes}분"
 
 #. Translators: hours, short: "312 h".
-#: src/window.rs:2913
+#: src/window.rs:2916
 #, rust-format
 msgid "{hours} h"
 msgstr "{hours}시간"
 
-#: src/window.rs:2917
+#: src/window.rs:2920
 #, rust-format
 msgid "{count} dictation · {spoken}"
 msgid_plural "{count} dictations · {spoken}"
 msgstr[0] "받아쓰기 {count}개 · {spoken}"
 
-#: src/window.rs:2919
+#: src/window.rs:2922
 msgid " · kept until Wavo quits"
 msgstr " · Wavo 종료 시까지 보관"
 
-#: src/window.rs:2923
+#: src/window.rs:2926
 #, rust-format
 msgid " · since {since}"
 msgstr " · {since}부터"
 
-#: src/window.rs:2934 src/window.rs:2947
+#: src/window.rs:2937 src/window.rs:2950
 msgid "Copied to the clipboard"
 msgstr "클립보드에 복사됨"
 
-#: src/window.rs:2939
+#: src/window.rs:2942
 msgid "The recording is gone"
 msgstr "녹음이 없음"
 
-#: src/window.rs:2953 src/window.rs:3030
+#: src/window.rs:2956 src/window.rs:3033
 #, rust-format
 msgid "Could not play the recording: {e}"
 msgstr "녹음을 재생할 수 없음: {e}"
 
-#: src/window.rs:2992
+#: src/window.rs:2995
 #, rust-format
 msgid "“{start}” and its recording are removed from the history."
 msgstr "“{start}” 및 해당 녹음이 기록에서 삭제됩니다."
 
-#: src/window.rs:2993
+#: src/window.rs:2996
 #, rust-format
 msgid "“{start}” is removed from the history."
 msgstr "“{start}”이(가) 기록에서 삭제됩니다."
 
-#: src/window.rs:2995
+#: src/window.rs:2998
 msgid "Delete this dictation?"
 msgstr "이 받아쓰기를 삭제하시겠습니까?"
 
-#: src/window.rs:3001
+#: src/window.rs:3004
 #, rust-format
 msgid "{n} dictation and its recording are removed from the history."
 msgid_plural ""
 "{n} dictations and their recordings are removed from the history."
 msgstr[0] "받아쓰기 {n}개와 녹음이 기록에서 삭제됩니다."
 
-#: src/window.rs:3006
+#: src/window.rs:3009
 #, rust-format
 msgid "{n} dictation is removed from the history."
 msgid_plural "{n} dictations are removed from the history."
 msgstr[0] "받아쓰기 {n}개가 기록에서 삭제됩니다."
 
-#: src/window.rs:3011
+#: src/window.rs:3014
 #, rust-format
 msgid "Delete {n} dictation?"
 msgid_plural "Delete {n} dictations?"
 msgstr[0] "받아쓰기 {n}개를 삭제하시겠습니까?"
 
-#: src/window.rs:3077 src/window.rs:3114
+#: src/window.rs:3080 src/window.rs:3117
 msgid "Stop"
 msgstr "중지"
 
-#: src/window.rs:3079
+#: src/window.rs:3082
 msgid "Play the recording"
 msgstr "녹음 재생"
 
-#: src/window.rs:3087
+#: src/window.rs:3090
 msgid "Copy"
 msgstr "복사"
 
-#: src/window.rs:3115
+#: src/window.rs:3118
 msgid "Play the Recording"
 msgstr "녹음 재생"
 
-#: src/window.rs:3118
+#: src/window.rs:3121
 msgid "Copy Text"
 msgstr "텍스트 복사"
 
-#: src/window.rs:3123
+#: src/window.rs:3126
 msgid "Copy Recording Path"
 msgstr "녹음 경로 복사"
 
-#: src/window.rs:3176
+#: src/window.rs:3179
 msgid "The models"
 msgstr "모델"
 
-#: src/window.rs:3180
+#: src/window.rs:3183
 msgid "Speech recognition on this machine"
 msgstr "이 컴퓨터에서 하는 음성 인식"
 
-#: src/window.rs:3181
+#: src/window.rs:3184
 msgid "The UI toolkit Wavo is drawn with"
 msgstr "Wavo를 그리는 UI 툴킷"
 
-#: src/window.rs:3182
+#: src/window.rs:3185
 msgid "The app that inspired Wavo"
 msgstr "Wavo에 영감을 준 앱"
 
-#: src/window.rs:3185
+#: src/window.rs:3188
 msgid "The models’ GGUF conversions"
 msgstr "모델의 GGUF 변환"
 
-#: src/window.rs:3190
+#: src/window.rs:3193
 msgid "The tensor library and model format, by Georgi Gerganov and others"
 msgstr "Georgi Gerganov 외 개발자의 텐서 라이브러리 및 모델 형식"
 
-#: src/window.rs:3195
+#: src/window.rs:3198
 msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
 msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
 
-#: src/window.rs:3216
+#: src/window.rs:3219
 msgid "Local dictation: hold a key, speak, and the text lands where you type."
 msgstr "로컬 받아쓰기: 키를 누른 채 말하면 입력 중인 곳에 텍스트가 들어갑니다."
 
-#: src/window.rs:3220
+#: src/window.rs:3223
 msgid "View on GitHub"
 msgstr "GitHub에서 보기"
 
-#: src/window.rs:3224
+#: src/window.rs:3227
 msgid "Buy Me a Coffee"
 msgstr "Buy Me a Coffee"
 
-#: src/window.rs:3241
+#: src/window.rs:3244
 msgid "Acknowledgements"
 msgstr "감사의 말"

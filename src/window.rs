@@ -284,7 +284,7 @@ impl Prefs {
   }
 
   pub fn models_changed(&mut self) {
-    self.found = ready(self.hub.downloaded(), |name| self.shell.download_state(name));
+    self.found = ready(engine::downloaded(&self.hub), |name| self.shell.download_state(name));
     self.repick();
   }
 
@@ -1829,7 +1829,7 @@ impl Prefs {
     let best = pick.as_ref().map(|p| p.0);
     let why = |m: &ModelInfo| pick.as_ref().filter(|p| p.0 == m.name).map(|p| p.1.as_str());
     let mut downloaded: Vec<&'static ModelInfo> =
-      hub::MODELS.iter().filter(|m| on_disk(m) && shown(m)).collect();
+      engine::models().filter(|m| on_disk(m) && shown(m)).collect();
     // The ones dictations go to first, then as the rest.
     downloaded.sort_by_key(|m| (!self.dictates(m), rank(lang, best, m)));
     // Lowercase without punctuation only to delete, but the one chosen, to download it again,
@@ -1840,7 +1840,7 @@ impl Prefs {
     };
     let offered = |m: &ModelInfo| m.punctuated || chosen == Some(m.name) || plain(m);
     let mut remote: Vec<&'static ModelInfo> =
-      hub::MODELS.iter().filter(|m| !on_disk(m) && offered(m) && shown(m)).collect();
+      engine::models().filter(|m| !on_disk(m) && offered(m) && shown(m)).collect();
     remote.sort_by_key(|m| rank(lang, best, m));
     // Folded under rows of their own, in rank: those with too many errors, and the ones not
     // measured unless none is; but one downloading and the one chosen, and none while searching.
@@ -2252,14 +2252,16 @@ fn model_caption(ui: &mut Ui, s: TextStyle, row: Id, m: &ModelInfo, fit: Fit, an
 }
 
 /// What wavo says of the languages of its models, to translate: [model_languages].
-const MODEL_LANGUAGES: [Localized; 9] = [
+const MODEL_LANGUAGES: [Localized; 11] = [
   // Translators: the languages a speech model knows.
   t!("100 languages"),
+  t!("21 languages"),
   t!("25 European languages"),
   t!("99 languages"),
   t!("English"),
   t!("Hebrew"),
   t!("Russian"),
+  t!("Russian and English"),
   t!("Russian, English, Kazakh, Kyrgyz and Uzbek"),
   t!("Taiwanese Mandarin and English"),
   t!("Ukrainian and English"),
@@ -4577,8 +4579,8 @@ mod tests {
   }
 
   /// The model chosen, gone from disk, shows to download it again, without punctuation too and
-  /// whatever the search; the other ones without punctuation don't, but for a language with
-  /// nothing better.
+  /// whatever the search; the other ones without punctuation don't: Multilingual v2 does better in
+  /// every language of gigaam-multilingual.
   #[test]
   fn a_chosen_model_gone_shows_to_download_again() {
     let home = Home::new("window-gone", &["parakeet-v3"]);
@@ -4594,9 +4596,25 @@ mod tests {
     search(&mut h, "gigaam");
     assert!(h.rect(Id::of(("download", "gigaam-v3-ctc"))).is_some(), "to download again");
     assert!(shown(&h, "gigaam-v3") && !shown(&h, "gigaam-v3-rnnt"), "without punctuation");
-    assert!(shown(&h, "gigaam-multilingual"), "nothing better in Kazakh");
+    assert!(!shown(&h, "gigaam-multilingual"), "gigaam-multilingual-v2 better in Kazakh");
     search(&mut h, "whisper");
     assert!(shown(&h, "gigaam-v3-ctc") && shown(&h, "parakeet-v3"), "whatever the search");
+  }
+
+  /// wavo's speaker diarization model, downloaded by another app, is no model to dictate with:
+  /// not listed, whatever the search.
+  #[test]
+  fn the_diarization_model_is_not_listed() {
+    let home = Home::new("window-diarization", &["parakeet-v3", "nemotron-diarization"]);
+    let mut h = home.harness(&Fake::default(), Settings::default());
+    tab(&mut h, Page::Models);
+    for search in ["", "nemotron"] {
+      h.app_mut().model_search = search.to_owned();
+      h.frame();
+      assert!(h.rect(Id::of(("card", "nemotron-diarization"))).is_none(), "{search:?}");
+    }
+    let found: Vec<&str> = h.app().found.iter().map(|f| f.0.name).collect();
+    assert_eq!(found, ["parakeet-v3"]);
   }
 
   /// A WER's hover says what it counts: characters in a language written without spaces.
@@ -4698,16 +4716,16 @@ mod tests {
     let note = |h: &Harness<Prefs>| h.text(Id::of("no-usable-model")).map(str::to_owned);
     let badge = |h: &Harness<Prefs>| h.a11y().contains(r#""Recommended""#);
 
-    // Georgian: every model measured has too many errors.
-    lang(&mut h, "ka");
-    assert_eq!(note(&h).as_deref(), Some("No model recognizes Georgian well yet."));
-    assert!(!badge(&h) && best_for("ka").is_none(), "nothing recommended");
-    assert!(h.rect(Id::of(("poor-models", "ka"))).is_some());
+    // Bengali: every model measured has too many errors.
+    lang(&mut h, "bn");
+    assert_eq!(note(&h).as_deref(), Some("No model recognizes Bengali well yet."));
+    assert!(!badge(&h) && best_for("bn").is_none(), "nothing recommended");
+    assert!(h.rect(Id::of(("poor-models", "bn"))).is_some());
     assert!(!card(&h, "whisper-turbo") && !card(&h, "whisper-base"), "folded");
     assert!(card(&h, "whisper-tiny"), "downloaded, shown");
     assert!(!card(&h, "whisper-large-v3"), "not measured, folded too");
-    assert!(h.rect(Id::of(("other-models", "ka"))).is_some());
-    click(&mut h, Id::of(("poor-models", "ka")));
+    assert!(h.rect(Id::of(("other-models", "bn"))).is_some());
+    click(&mut h, Id::of(("poor-models", "bn")));
     assert!(card(&h, "whisper-turbo") && card(&h, "whisper-base"), "unfolded");
 
     // Greek: parakeet's two have too many errors, whisper-turbo is usable and recommended.
@@ -4726,7 +4744,7 @@ mod tests {
     h.app_mut().model_search.clear();
 
     // Russian and English: the same pick, no note.
-    for (code, name) in [("ru", "gigaam-v3-e2e-ctc"), ("en", "parakeet-v2")] {
+    for (code, name) in [("ru", "gigaam-multilingual-v2"), ("en", "parakeet-v2")] {
       lang(&mut h, code);
       assert_eq!(best_for(code).map(|p| p.0), Some(name), "{code}");
       assert!(note(&h).is_none() && badge(&h), "{code}");
@@ -4753,7 +4771,8 @@ mod tests {
     assert_eq!(order("he")[..3], ["parakeet-he", "whisper-turbo-he", "whisper-turbo"]);
     let en = ["parakeet-v2", RECOMMENDED, "whisper-large-v3", "breeze-asr-25", "parakeet-uk"];
     assert_eq!(order("en")[..6], [&en[..], &["whisper-turbo"]].concat());
-    let ru = ["gigaam-v3-e2e-ctc", "whisper-large-v3", "gigaam-v3", "whisper-turbo", RECOMMENDED];
+    let ru =
+      ["gigaam-multilingual-v2", "gigaam-v4", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
     assert_eq!(order("ru")[..5], ru);
 
     // On a tie, the one made for the language alone first, wherever it is in wavo's table.
@@ -4770,7 +4789,7 @@ mod tests {
   #[test]
   fn the_recommended_model_is_fast_and_accurate() {
     let cases = [
-      ("ru", "gigaam-v3-e2e-ctc"),
+      ("ru", "gigaam-multilingual-v2"),
       ("en", "parakeet-v2"),
       ("sv", "parakeet-ultra"),
       ("el", "whisper-turbo"),
@@ -4786,13 +4805,13 @@ mod tests {
     let pick = |lang: &str| best_for(lang).map(|p| p.0);
     assert_eq!(
       (pick(""), pick("ru"), pick("sq"), pick("xx")),
-      (Some(RECOMMENDED), Some("gigaam-v3-e2e-ctc"), Some("whisper-turbo"), None)
+      (Some(RECOMMENDED), Some("gigaam-multilingual-v2"), Some("whisper-turbo"), None)
     );
     let sq = best_for("sq").unwrap().1;
     assert_eq!(sq, "No accuracy data for Albanian yet: the best general model");
     assert_eq!(recommended("sq"), None, "none measured");
-    // None in Georgian or Bengali, where every model measured has too many errors.
-    for lang in ["ka", "bn"] {
+    // None in Bengali or Tamil, where every model measured has too many errors.
+    for lang in ["bn", "ta"] {
       assert_eq!(pick(lang), None, "{lang}: none usable");
       assert!(none_usable(lang), "{lang}");
       assert!(hub::lookup("whisper-turbo").unwrap().wer(lang).is_some_and(|x| x > USABLE));
@@ -4806,7 +4825,8 @@ mod tests {
   }
 
   /// WER to a decimal under 10 (rounded first); bolts and the speed's words, whisper-turbo the
-  /// baseline; an unpunctuated model recommended only where nothing better is.
+  /// baseline; an unpunctuated model recommended only where nothing better is, now nowhere:
+  /// gigaam-multilingual-v2 does better in Kazakh, Kyrgyz and Uzbek.
   #[test]
   fn models_say_their_errors_and_speed() {
     let m = |name: &str| hub::lookup(name).unwrap();
@@ -4816,8 +4836,7 @@ mod tests {
     assert_eq!([9.94, 9.96, 31.6].map(figure), ["9.9", "10", "32"]);
     for (_, lang) in &languages() {
       let plain = recommended(lang).filter(|m| !m.punctuated).map(|m| m.name);
-      let only = ["kk", "ky", "uz"].contains(lang);
-      assert_eq!(plain, only.then_some("gigaam-multilingual"), "{lang}");
+      assert_eq!(plain, None, "{lang}");
     }
 
     assert_eq!([22.1, 9.96, 8.5, 0.9].map(times), ["22×", "10×", "8.5×", "0.9×"]);
@@ -5379,7 +5398,7 @@ mod tests {
   /// Each way wavo's models say their languages is in [MODEL_LANGUAGES], to translate.
   #[test]
   fn every_models_languages_are_translated() {
-    for m in hub::MODELS {
+    for m in engine::models() {
       assert!(
         MODEL_LANGUAGES.iter().any(|l| l.key() == m.languages),
         "{}: {}",

@@ -84,7 +84,7 @@ fn folders(info: &AppInfo, home: PathBuf) -> Vec<PathBuf> {
 pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
   let home = crate::home();
   let hub = Hub::new();
-  let models = if shares(&INFO) { hub.downloaded() } else { Vec::new() };
+  let models = if shares(&INFO) { crate::engine::downloaded(&hub) } else { Vec::new() };
   let mut paths: Vec<PathBuf> =
     folders(&INFO, home.clone()).into_iter().filter(|p| p.exists()).collect();
   paths.extend(uninstall::app_path().filter(|_| shares(&INFO)));

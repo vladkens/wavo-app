@@ -1978,8 +1978,8 @@ dependencies = [
 
 [[package]]
 name = "wavo"
-version = "0.5.0"
-source = "git+https://github.com/vladkens/wavo?branch=main#a204af4309f360bd73b0b1cbf407ef5a8ba89c6c"
+version = "0.7.1"
+source = "git+https://github.com/vladkens/wavo?branch=main#1164b8c33a540388af7f1e7261065cab768d85e4"
 dependencies = [
  "bytemuck",
  "half",

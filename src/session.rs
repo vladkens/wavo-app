@@ -1003,7 +1003,7 @@ impl<O: TextOutput> Controller<O> {
       return Ok((self.found_model(path), hub::lookup(chosen).ok()));
     }
 
-    let error = match (self.config.hub.downloaded().into_iter().next(), chosen) {
+    let error = match (engine::downloaded(&self.config.hub).into_iter().next(), chosen) {
       (Some((info, path)), chosen) => {
         let note = chosen.map(|c| {
           t!(
