@@ -1759,18 +1759,25 @@ impl<O: TextOutput> Controller<O> {
   }
 
   /// A dictation in the meeting keeps its microphone until its recorder closes, its span ending
-  /// here.
+  /// here. One the disk didn't take as stopped (a full one) is unfinished, as after a crash: the
+  /// person finishes it once the disk has room, or deletes it.
   fn stop_meeting(&mut self) -> Result<()> {
     let Some(meeting) = self.meeting.take() else { bail!("no meeting is being recorded") };
     if let Some(m) = self.dictation.as_mut().and_then(|d| d.meeting.as_mut()) {
       m.close(Some(&meeting));
     }
 
-    self.stopped.push(meeting.dir().to_owned());
-    meeting.stop().map(drop).inspect_err(|e| {
+    let dir = meeting.dir().to_owned();
+    let stopped = meeting.stop().map(drop).inspect_err(|e| {
       warn!("meeting: {e:#}");
       self.error = Some(t!("the meeting's recording failed: {e}", e = format!("{e:#}")));
-    })
+    });
+    match stopped.is_err().then(|| meeting::unfinished(&dir)).flatten() {
+      Some(unfinished) => self.unfinished.push(unfinished),
+      None => self.stopped.push(dir),
+    }
+
+    stopped
   }
 
   /// A file that can't be written stops the meeting: what was written is kept.
@@ -3974,6 +3981,27 @@ mod tests {
     s.handle.request(Request::DeleteMeeting(two.clone())).unwrap();
     assert!(!two.exists() && one.exists());
     s.update_where("none left", |u| u.status.meetings.unfinished.is_empty());
+  }
+
+  /// A meeting the disk won't take as stopped (full, here a folder that takes no new file) is
+  /// unfinished, not a transcription that can't start: Finish once it has room transcribes it.
+  #[cfg(unix)]
+  #[test]
+  fn a_meeting_the_disk_wont_stop_is_unfinished() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let s = meeting("session-meeting-full", 10.0);
+    let m = start_meeting(&s);
+    thread::sleep(Duration::from_millis(500));
+    let mode = |mode| fs::set_permissions(&m.dir, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o555);
+    assert!(s.handle.request(Request::StopMeeting).is_err());
+    let update = s.update_where("unfinished", |u| !u.status.meetings.unfinished.is_empty());
+    assert_eq!(update.status.meetings.unfinished[0].dir, m.dir);
+    assert_eq!(Manifest::load(&m.dir).unwrap().state, meeting::State::Recording);
+    mode(0o755);
+    s.handle.request(Request::FinishMeeting(m.dir.clone())).unwrap();
+    transcribed(&m.dir);
   }
 
   /// Quit while a meeting records (the session dropped) stops it.

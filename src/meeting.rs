@@ -127,12 +127,20 @@ impl Manifest {
 
   /// Written whole or not at all: a temp file, synced, renamed over it.
   pub fn save(&self, dir: &Path) -> Result<()> {
-    let (path, tmp) = (dir.join(MANIFEST), dir.join(format!("{MANIFEST}.tmp")));
-    let mut file = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
-    file.write_all(&serde_json::to_vec_pretty(self)?)?;
-    file.sync_all()?;
-    fs::rename(&tmp, &path).with_context(|| format!("write {}", path.display()))
+    replace(&dir.join(MANIFEST), &serde_json::to_vec_pretty(self)?)
   }
+}
+
+/// `bytes` in place of the file at `path`, whole or not at all: a temp file beside it, on the disk
+/// before it takes the name.
+fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+  let mut name = path.file_name().unwrap_or_default().to_owned();
+  name.push(".tmp");
+  let tmp = path.with_file_name(name);
+  let mut file = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
+  file.write_all(bytes).with_context(|| format!("write {}", tmp.display()))?;
+  file.sync_all().with_context(|| format!("write {}", tmp.display()))?;
+  fs::rename(&tmp, path).with_context(|| format!("write {}", path.display()))
 }
 
 // MARK: Meeting
@@ -464,6 +472,14 @@ fn unfinished_state(state: State) -> bool {
   matches!(state, State::Interrupted | State::Recording)
 }
 
+/// A meeting whose stop failed, as the disk has it: unfinished while its manifest still says
+/// `recording` (the disk was full), for the person to finish or delete; `None` once it says
+/// anything else.
+pub fn unfinished(dir: &Path) -> Option<Unfinished> {
+  let Manifest { state, started_at, duration_ms, .. } = Manifest::load(dir).ok()?;
+  unfinished_state(state).then(|| Unfinished { dir: dir.to_owned(), started_at, duration_ms })
+}
+
 /// An unfinished meeting goes on as one stopped: it is transcribed.
 pub fn finish(dir: &Path) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
@@ -634,9 +650,7 @@ impl Transcribing {
         text.push(b'\n');
       }
 
-      let (path, tmp) = (dir.join(side.words()), dir.join(format!("{}.tmp", side.words())));
-      fs::write(&tmp, text).with_context(|| format!("write {}", tmp.display()))?;
-      fs::rename(&tmp, &path).with_context(|| format!("write {}", path.display()))?;
+      replace(&dir.join(side.words()), &text)?;
     }
 
     manifest.state = State::Transcribing;
@@ -702,11 +716,8 @@ impl Transcribing {
     let (me, them) = (words(&self.dir, Side::Me)?, words(&self.dir, Side::Them)?);
     let parts = meeting_text::parts(&self.manifest, &me, &them, options);
     let text = meeting_text::markdown(&self.manifest, &parts);
-    let (path, tmp) = (self.dir.join(TRANSCRIPT), self.dir.join(format!("{TRANSCRIPT}.tmp")));
-    let mut file = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, &path).with_context(|| format!("write {}", path.display()))?;
+    let path = self.dir.join(TRANSCRIPT);
+    replace(&path, text.as_bytes())?;
     self.manifest.state = State::Done;
     self.manifest.save(&self.dir)?;
     Ok(path)

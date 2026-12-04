@@ -1001,6 +1001,8 @@ struct Open {
   made: u64,
   /// When it was last read with something in it.
   at: Instant,
+  /// When it opened.
+  began: Instant,
 }
 
 impl Tee {
@@ -1141,12 +1143,14 @@ impl Shared {
     (opened.rate, opened.warning, opened.error) = (*rate, warning.clone(), None);
     opened.since = Some(Instant::now());
     let (stream, at) = (opened.streams, Instant::now());
-    Some(Open { source, capture, outlet, resample, stream, read: 0, made: 0, at })
+    Some(Open { source, capture, outlet, resample, stream, read: 0, made: 0, at, began: at })
   }
 
   fn run(&self, mut open: Option<Open>) {
     let (mut buf, mut out) = (Vec::new(), Vec::new());
     let mut retry = Instant::now() + RETRY;
+    // A failed source was opened again at once, and none has run [RETRY] since.
+    let mut hurried = false;
     while !self.stop.load(Ordering::Acquire) {
       let restart = self.restart.swap(false, Ordering::AcqRel);
       if restart || self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_ref()) {
@@ -1167,10 +1171,13 @@ impl Shared {
         self.pump(o, &mut buf, &mut out);
         if let Some(e) = failed {
           warn!("tee: {} failed: {e}", o.capture.device);
+          // At once the first time: a device gone gives way to the system's. One that fails
+          // again before it ran [RETRY] waits that long, not opened again in a loop.
+          hurried &= o.began.elapsed() < RETRY;
+          retry = Instant::now() + if hurried { RETRY } else { Duration::ZERO };
+          hurried = true;
           self.close(open.take().unwrap(), &mut buf, &mut out);
           self.opened.lock().unwrap().error = Some(e);
-          // At once: a device gone gives way to the system's.
-          retry = Instant::now();
           continue;
         }
 
@@ -2587,6 +2594,34 @@ mod tests {
     tee.move_on();
     poll("the move", Duration::from_secs(5), || (tee.opened().streams == 4).then_some(()));
     assert_eq!(tee.opened().error, None);
+  }
+
+  /// A source that fails as soon as it opened again waits [RETRY] for the next try, and so on; one
+  /// that ran that long is opened again at once.
+  #[test]
+  fn a_source_that_keeps_failing_is_tried_once_a_second() {
+    let dir = TempDir::new("tee-fail-again");
+    let (mic, _) = noise_mic(&dir, "mic.wav");
+    let tee = Tee::start(Source::File(mic)).unwrap();
+    let reopened = |streams: u64| {
+      let at = Instant::now();
+      poll("the reopen", Duration::from_secs(5), || {
+        (tee.opened().streams == streams).then_some(())
+      });
+      at.elapsed()
+    };
+    let soon = RETRY / 2;
+    tee.fail("gone");
+    assert!(reopened(2) < soon, "at once the first time");
+    for streams in [3, 4] {
+      tee.fail("gone again");
+      let took = reopened(streams);
+      assert!(took >= RETRY - Duration::from_millis(50), "stream {streams} after {took:?}");
+    }
+
+    thread::sleep(RETRY);
+    tee.fail("gone after a while");
+    assert!(reopened(5) < soon, "at once after a stream that ran");
   }
 
   /// A source that won't open: a dictation through it fails as a direct one would, and the Tee
