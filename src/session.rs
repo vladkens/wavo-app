@@ -3625,7 +3625,7 @@ mod tests {
   }
 
   /// [a_meeting_survives_a_kill]'s child: a session in the home it is given records a meeting
-  /// until it is killed.
+  /// until it is killed, a minute at most.
   #[test]
   #[ignore = "a_meeting_survives_a_kill runs it"]
   fn meeting_child() {
@@ -3640,9 +3640,8 @@ mod tests {
     };
     let session = Session::start(config, FakeOutput::default(), Box::new(|_| {})).unwrap();
     session.handle().request(Request::StartMeeting).unwrap();
-    loop {
-      thread::park();
-    }
+    // Killed long before; one its test left ends by itself.
+    thread::sleep(Duration::from_secs(60));
   }
 
   /// Killed while it records (SIGKILL, TerminateProcess) past a write of its manifest, the meeting
@@ -3679,12 +3678,9 @@ mod tests {
     for file in [meeting::ME, meeting::THEM] {
       let pcm = read_wav(&dir.join(file)).unwrap();
       let end = manifest.started_at + pcm.len() as i64 * 1000 / i64::from(SAMPLE_RATE);
-      eprintln!(
-        "{file}: {} ms, ends {} ms before the kill",
-        end - manifest.started_at,
-        killed - end
-      );
-      assert!((killed - end).abs() < 1000, "{file} ends {} ms before the kill", killed - end);
+      let long = end - manifest.started_at;
+      eprintln!("{file}: {long} ms, its end {:+} ms from the kill", end - killed);
+      assert!((end - killed).abs() < 1000, "{file}: its end {:+} ms from the kill", end - killed);
     }
 
     s.handle.request(Request::FinishMeeting(dir.clone())).unwrap();
