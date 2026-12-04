@@ -21,6 +21,7 @@ publisher = "vladkens"
 accessory = true
 entitlements = "assets/wavo.entitlements"
 plist.NSMicrophoneUsageDescription = "Wavo records your voice while you dictate and turns it into text on this Mac. Nothing leaves your computer."
+plist.NSAudioCaptureUsageDescription = "Wavo records the call's side of a meeting, the sound other apps play, and turns it into text on this Mac. Nothing leaves your computer."
 plist.LSApplicationCategoryType = "public.app-category.productivity"
 plist.NSSupportsAutomaticTermination = false
 plist.NSSupportsSuddenTermination = false
@@ -85,3 +86,14 @@ incremental = true
 inherits = "release"
 lto = "thin"
 incremental = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pollster = "1.0.3"
+pulseaudio = "0.3.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "objc2", "objc2-foundation", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFDictionary"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSString", "NSValue", "NSUUID", "NSObject"] }

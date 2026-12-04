@@ -6,24 +6,63 @@
 Texts live in scripts/fixtures/*.txt; blank lines between paragraphs become 2.5 s pauses. Lengths
 follow real dictations (median ~4 s, p99 ~27 s): nothing is longer than ~30 s. Needs the macOS
 `say` voices Milena (ru), Samantha and Daniel (en), and ffmpeg.
+
+A call of two voices taking turns (scripts/fixtures/call.txt, a `side: text` line per turn) is one
+WAV per side of the same length, `call-me.wav` and `call-them.wav`, each side's text in
+`call-<side>.txt` and the turns' times in `call.json`.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import wave
 from pathlib import Path
 
 SRC = Path(__file__).parent / "fixtures"
 VOICES = {"ru-short": "Milena", "ru-typical": "Milena", "ru-long": "Milena",
           "en-short": "Samantha", "en-paragraph": "Daniel"}
+CALL_VOICES = {"me": "Samantha", "them": "Daniel"}
+# Silence before the first turn and after each one, in bytes of 16 kHz 16-bit audio.
+CALL_GAP = 32_000
 
 
 def ff(*args: str | Path) -> None:
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *map(str, args)]
     subprocess.run(cmd, check=True)
+
+
+def call(tmp: Path, out: Path) -> None:
+    turns = []
+    for i, line in enumerate((SRC / "call.txt").read_text().splitlines()):
+        side, text = line.split(": ", 1)
+        aiff, raw = tmp / f"call-{i}.aiff", tmp / f"call-{i}.raw"
+        subprocess.run(["say", "-v", CALL_VOICES[side], "-o", aiff, text], check=True)
+        ff("-i", aiff, "-ar", "16000", "-ac", "1", "-f", "s16le", raw)
+        turns.append((side, text, raw.read_bytes()))
+
+    total = CALL_GAP + sum(len(pcm) + CALL_GAP for _, _, pcm in turns)
+    tracks = {side: bytearray(total) for side in CALL_VOICES}
+    at, listed = CALL_GAP, []
+    for side, text, pcm in turns:
+        tracks[side][at:at + len(pcm)] = pcm
+        listed.append({"side": side, "start_ms": at // 32, "end_ms": (at + len(pcm)) // 32,
+                       "text": text})
+        at += len(pcm) + CALL_GAP
+
+    for side, pcm in tracks.items():
+        with wave.open(str(out / f"call-{side}.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(bytes(pcm))
+        said = [t["text"] for t in listed if t["side"] == side]
+        (out / f"call-{side}.txt").write_text(" ".join(said) + "\n")
+
+    (out / "call.json").write_text(json.dumps(listed, indent=2) + "\n")
 
 
 def main() -> int:
@@ -48,6 +87,7 @@ def main() -> int:
         ff("-i", tmp / "en-short.aiff", "-ar", "44100", "-ac", "2", "-c:a", "pcm_f32le",
            out / "en-short-44k.wav")
         shutil.copy(SRC / "en-short.txt", out / "en-short-44k.txt")
+        call(tmp, out)
 
     # No speech: digital silence and quiet pink noise, 5 s each.
     ff("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "5", "-c:a", "pcm_s16le",

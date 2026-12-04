@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use wavo::Backend;
 
 use crate::audio::{Clip, SAMPLE_RATE, WavSink, read_wav};
-use crate::engine::{Loader, Model, SpeechModel};
+use crate::engine::{Heard, Loader, Model, SpeechModel, Word};
 use crate::history::DB_FILE;
 
 /// A fresh directory under the system temp dir, removed on drop.
@@ -61,6 +61,18 @@ pub fn poll<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) 
 pub fn tone(seconds: f64, a: f32) -> Vec<f32> {
   let n = (seconds * f64::from(SAMPLE_RATE)) as usize;
   (0..n).map(|i| a * (TAU * 440.0 * i as f32 / SAMPLE_RATE as f32).sin()).collect()
+}
+
+/// `seconds` of silence with half a second of the tone at each of `at` s.
+pub fn bursts(seconds: f64, at: &[f64]) -> Vec<f32> {
+  let mut pcm = vec![0.0; (seconds * f64::from(SAMPLE_RATE)) as usize];
+  for &s in at {
+    let from = (s * f64::from(SAMPLE_RATE)) as usize;
+    let tone = tone(0.5, 0.5);
+    pcm[from..from + tone.len()].copy_from_slice(&tone);
+  }
+
+  pcm
 }
 
 /// `pcm` (16 kHz mono) into a new WAV file at `path`, as recordings are written.
@@ -126,6 +138,12 @@ pub fn model_ru() -> PathBuf {
 /// Multilingual test model: `$WAVO_TEST_MODEL_EN`, else whisper-turbo from the Hugging Face cache.
 pub fn model_en() -> PathBuf {
   test_model("WAVO_TEST_MODEL_EN", "whisper-turbo")
+}
+
+/// A test model with a time for each word, English among its languages: `$WAVO_TEST_MODEL_CALL`,
+/// else gigaam-multilingual-v2 from the Hugging Face cache.
+pub fn model_call() -> PathBuf {
+  test_model("WAVO_TEST_MODEL_CALL", "gigaam-multilingual-v2")
 }
 
 fn test_model(var: &str, name: &str) -> PathBuf {
@@ -320,7 +338,7 @@ impl SpeechModel for FakeModel {
     pcm: &[f32],
     _language: Option<&str>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
-  ) -> anyhow::Result<String> {
+  ) -> anyhow::Result<Heard> {
     let m = &self.0;
     m.jobs_on_ane.lock().unwrap().push(self.1);
     assert!(!m.panic_next.swap(false, Ordering::SeqCst), "injected panic in a run");
@@ -342,8 +360,24 @@ impl SpeechModel for FakeModel {
       }
     }
 
-    Ok(vec![m.text.as_str(); count].join(" ").trim().to_owned())
+    let text = vec![m.text.as_str(); count].join(" ").trim().to_owned();
+    Ok(Heard { text, words: sounds(pcm, &m.text) })
   }
+}
+
+/// The fake model's words: `text` over each stretch of sound (a sample of 0.1 or more, pauses under
+/// 200 ms bridged), so the times are the audio's.
+pub fn sounds(pcm: &[f32], text: &str) -> Vec<Word> {
+  let ms = |i: usize| (i / 16) as u64;
+  let mut words: Vec<Word> = Vec::new();
+  for (i, _) in pcm.iter().enumerate().filter(|(_, s)| s.abs() >= 0.1) {
+    match words.last_mut() {
+      Some(w) if ms(i) < w.end_ms + 200 => w.end_ms = ms(i) + 1,
+      _ => words.push(Word { start_ms: ms(i), end_ms: ms(i) + 1, text: text.to_owned() }),
+    }
+  }
+
+  words
 }
 
 impl Drop for FakeModel {

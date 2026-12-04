@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use nimbo::activity::{self, ActivityOptions};
+use nimbo::activity::{self, Activity, ActivityOptions};
 use nimbo::clipboard::{Clipboard, SystemClipboard};
 use nimbo::focus::{self, Focused};
 use nimbo::hotkey::{Hotkeys, Listener};
@@ -27,7 +27,9 @@ use nimbo::paste::{self, PORTAL_WAIT, Paste};
 use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
 use nimbo::tray::Tray;
-use nimbo::{Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t};
+use nimbo::{
+  Alert, ButtonRole, Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t,
+};
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -113,9 +115,13 @@ struct App {
   may_listen: bool,
   microphone: Access,
   asked_microphone: bool,
+  /// Recording other apps' sound, for meetings (macOS).
+  system_audio: Access,
+  asked_system_audio: bool,
   // The paste may read the clipboard to restore it.
   clipboard: bool,
   fake_mic: bool,
+  fake_system: bool,
   /// Shared with the update's window.
   updater: Arc<Mutex<Updater>>,
   update_window: Option<Window<UpdateWindow>>,
@@ -123,6 +129,8 @@ struct App {
   staged: Option<Staged>,
   /// The installer runs: the app quits once no dictation runs, [QUIT_WAIT] at the latest.
   quitting: bool,
+  /// Held while a meeting records.
+  awake: Option<Activity>,
   session: Session,
 }
 
@@ -196,7 +204,7 @@ fn start(
       && !cfg!(wavo_dev)
       && !updater::dev(crate::VERSION)
       && shipo::supported().inspect_err(|e| info!("updates: {e}")).is_ok();
-  let fake_mic = config.fake_mic.is_some();
+  let (fake_mic, fake_system) = (config.fake_mic.is_some(), config.fake_system.is_some());
   let (home, hub) = (config.home.clone(), config.hub.clone());
   let observer = Box::new(|update: Update| {
     proxy().post(move |main| _ = with_app(|app| app.on_update(main, update)))
@@ -227,12 +235,17 @@ fn start(
 
   // `open` shows the settings (the reopen hook below) and `quit` quits: nimbo's.
   let toggle = handle.clone();
-  main.serve(instance, move |_, cmd| match cmd.name.as_str() {
+  // `wavo-app meeting …` does what the menu's items do.
+  main.serve(instance, move |main, cmd| match cmd.name.as_str() {
     instance::OPEN | instance::QUIT => {}
     "toggle" => {
       _ = with_app(App::tell_keyboard);
       toggle.input(session::Input::Toggle);
     }
+    "meeting-start" => chosen(main, Action::RecordMeeting),
+    "meeting-stop" => chosen(main, Action::StopMeeting),
+    "meeting-pause-mic" => chosen(main, Action::PauseMic(true)),
+    "meeting-resume-mic" => chosen(main, Action::PauseMic(false)),
     other => warn!("unknown command {other:?}"),
   })?;
 
@@ -276,12 +289,16 @@ fn start(
     may_listen: !nimbo::hotkey::start_asks() || saved.hotkey_portal,
     microphone: permissions::microphone(),
     asked_microphone: false,
+    system_audio: permissions::system_audio(),
+    asked_system_audio: false,
     clipboard: SystemClipboard.readable(),
     fake_mic,
+    fake_system,
     updater: Arc::new(Mutex::new(Updater::new(supported))),
     update_window: None,
     staged: None,
     quitting: false,
+    awake: None,
     session,
   };
   if let Some(e) = updated {
@@ -303,17 +320,29 @@ fn start(
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
   main.on_reopen(|main| open_window(main, None));
+  main.on_quit_request(|main| {
+    let recording = with_app(|app| app.meeting()).unwrap_or(false);
+    if recording {
+      ask_quit(main);
+    }
+
+    !recording
+  });
   // Only the open windows read them again ([Prefs]'s event). The menu reads them as it opens, and
   // its `mic:i` items index the list it shows: read again while it is open, a click would pick
-  // from another list. The session hears of a microphone that came or went (an unplug) and of the
-  // keyboard layout's language.
+  // from another list. The session hears of a microphone that came or went (an unplug) or of
+  // another default, of the keyboard layout's language, and of sleep: a meeting's clock stands
+  // still meanwhile.
   let mut watched = WATCHED.to_vec();
   if input_source::available() {
     watched.push(Change::InputSource);
   }
 
+  watched.extend([Change::Sleep, Change::Wake]);
   let watch = main.watch(&watched, move |_: &mut Main, change| match change {
-    Change::AudioInputs => session.inputs_changed(),
+    Change::AudioInputs | Change::DefaultInput | Change::Lid => session.inputs_changed(),
+    Change::Sleep => session.asleep(true),
+    Change::Wake => session.asleep(false),
     Change::InputSource => {
       _ = with_app(App::tell_keyboard);
     }
@@ -368,24 +397,80 @@ fn chosen(main: &mut Main, action: Action) {
     }
     Action::CopyLast => _ = with_app(App::copy_last),
     Action::Unload => _ = with_app(App::unload),
+    Action::RecordMeeting => _ = with_app(|app| app.request(Request::StartMeeting)),
+    Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
+    Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
+    Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
+    Action::OpenLastMeeting => {
+      let last = with_app(|app| app.update.as_ref()?.status.meetings.last.clone()).flatten();
+      if let Some(path) = last
+        && let Err(e) = nimbo::open::path(&path)
+      {
+        warn!("{}: {e}", path.display());
+      }
+    }
+    Action::Warning(Warn::FailedMeeting(i)) => {
+      let found = with_app(|app| app.update.as_ref()?.status.meetings.failed.get(i).cloned());
+      if let Some(f) = found.flatten() {
+        with_app(|app| app.request(Request::RetryMeeting(f.dir)));
+      }
+    }
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
     Action::History => open_window(main, Some(Page::History)),
     Action::Settings => open_window(main, None),
+    Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
     Action::Warning(Warn::Accessibility | Warn::Microphone | Warn::SecureInput | Warn::Hotkey) => {
       open_window(main, Some(Page::General))
     }
     Action::Warning(Warn::Clipboard) => allow(Pane::Pasteboard),
+    Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
     Action::Header
     | Action::MicNote
+    | Action::MeetingTime
+    | Action::MeetingNote
     | Action::ModelChosen
     | Action::NoModels
     | Action::Warning(Warn::Status) => {}
   }
+}
+
+/// Quit while a meeting records: it stops with the app, or the app stays. Also the answer to a quit
+/// the system asked ([Main::on_quit_request]).
+fn ask_quit(main: &mut Main) {
+  let alert = Alert::new(&t!("Stop recording the meeting and quit?"))
+    .message(&t!("What was recorded is kept."))
+    .button(&t!("Stop and Quit"), ButtonRole::Confirm, true)
+    .button(&t!("Cancel"), ButtonRole::Cancel, false);
+  main.alert(alert, |main, answer| match answer.action {
+    Some(true) => main.quit(),
+    _ => main.cancel_quit(),
+  });
+}
+
+/// An unfinished meeting, the `i`th: Finish, Delete or Later.
+fn unfinished(main: &mut Main, i: usize) {
+  let found = with_app(|app| app.update.as_ref()?.status.meetings.unfinished.get(i).cloned());
+  let Some(u) = found.flatten() else { return };
+  let when = menu::started(u.started_at, history::now_ms());
+  let name = INFO.name();
+  let alert = Alert::new(&t!("Unfinished meeting from {when}", when))
+    .message(&t!(
+      "{name} quit while recording it. Finish transcribes what was recorded; Delete removes it.",
+      name
+    ))
+    .button(&t!("Finish"), ButtonRole::Confirm, Some(Request::FinishMeeting(u.dir.clone())))
+    .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(u.dir)))
+    .button(&t!("Later"), ButtonRole::Cancel, None);
+  main.alert(alert, |_, answer| {
+    if let Some(Some(request)) = answer.action {
+      with_app(|app| app.request(request));
+    }
+  });
 }
 
 /// The menu's Allow Paste… on Wayland: the desktop's RemoteDesktop portal asks the person now, not
@@ -509,9 +594,9 @@ fn installed() -> bool {
   std::env::var_os("WAVO_HOME").is_none()
 }
 
-/// No dictation runs.
+/// No dictation runs, nor a meeting records.
 fn idle(update: &Update) -> bool {
-  update.status.state == Phase::Idle
+  update.status.state == Phase::Idle && update.status.meeting.is_none()
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
@@ -581,6 +666,24 @@ impl App {
     }
 
     let status = &update.status;
+    // A meeting's start asks for the microphone as a dictation's does, and for the system's audio.
+    let before = self.update.as_ref().and_then(|u| u.status.meeting.as_ref());
+    if status.meeting.is_some() && before.is_none() {
+      self.ask_microphone();
+      self.ask_system_audio();
+    }
+
+    // No idle sleep nor App Nap while a meeting records or is transcribed.
+    let busy = status.meeting.is_some() || status.meetings.transcribing.is_some();
+    match (busy, &self.awake) {
+      (true, None) => {
+        let reason = "Recording or transcribing a meeting";
+        self.awake = Some(activity::begin(ActivityOptions::USER_INITIATED, reason));
+      }
+      (false, Some(_)) => self.awake = None,
+      _ => {}
+    }
+
     let _ = self.hotkeys.set(&[Hotkey::parse(&update.settings.hotkey).ok()]); // its error shows in the menu
     self.hotkeys.escape(status.state != Phase::Idle);
     let shown = self.hud.window.with(|h| h.mode()).unwrap_or(Mode::Hidden);
@@ -689,6 +792,21 @@ impl App {
     }
   }
 
+  /// A meeting records.
+  fn meeting(&self) -> bool {
+    self.update.as_ref().is_some_and(|u| u.status.meeting.is_some())
+  }
+
+  /// `request` to the session on a thread: a meeting opens its sources meanwhile.
+  fn request(&self, request: Request) {
+    let handle = self.handle.clone();
+    spawn("request", move || {
+      if let Err(e) = handle.request(request.clone()) {
+        warn!("{request:?}: {e}");
+      }
+    });
+  }
+
   fn unload(&mut self) {
     let handle = self.handle.clone();
     spawn("unload", move || {
@@ -765,6 +883,33 @@ impl App {
     }
   }
 
+  fn system(&self) -> Access {
+    if self.fake_system { Access::Granted } else { self.system_audio }
+  }
+
+  /// A meeting starts: the system's prompt for other apps' sound, once per run, while it was
+  /// never answered. The meeting records meanwhile, and the next try of its tap opens it once
+  /// allowed.
+  fn ask_system_audio(&mut self) {
+    self.system_audio = permissions::system_audio();
+    if self.system() != Access::NotDetermined || self.asked_system_audio {
+      return;
+    }
+
+    self.asked_system_audio = true;
+    info!("asking for system audio access");
+    permissions::request_system_audio(|granted| {
+      info!("system audio access {}", if granted { "granted" } else { "denied" });
+      proxy().post(|_| {
+        with_app(|app| {
+          app.system_audio = permissions::system_audio();
+          app.refresh();
+        });
+        with_window(Prefs::access_changed);
+      });
+    });
+  }
+
   /// Denied during the recording that asked: the HUD says so, as for a press without access.
   fn microphone_answered(&mut self, main: &mut Main) {
     self.microphone = permissions::microphone();
@@ -781,6 +926,7 @@ impl App {
   /// the history.
   fn menu_opening(&mut self) {
     self.microphone = permissions::microphone();
+    self.system_audio = permissions::system_audio();
     self.devices = audio::devices();
     self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
@@ -846,6 +992,7 @@ impl App {
       hotkey_portal: nimbo::hotkey::start_asks() && !listening,
       paste_portal: focus::hidden() && !nimbo::paste::ready(),
       no_microphone: self.mic() != Access::Granted,
+      no_system_audio: update.status.meeting.is_some() && self.system() == Access::Denied,
       clipboard_unread: self.pastes(&update.settings)
         && update.settings.restores_clipboard()
         && !self.clipboard,
@@ -1047,7 +1194,8 @@ impl App {
     self.update_changed();
   }
 
-  /// The update downloaded goes in place once no dictation runs, and none starts meanwhile.
+  /// The update downloaded goes in place once no dictation runs nor a meeting records, and none
+  /// starts meanwhile.
   fn install_staged(&mut self) {
     let Some(staged) = self.staged.take_if(|_| self.update.as_ref().is_none_or(idle)) else {
       return;
@@ -1071,7 +1219,35 @@ impl App {
     info!("update: the installer runs, quitting once no dictation runs");
     self.quitting = true;
     self.quit_when_idle();
-    proxy().after(QUIT_WAIT, |main| main.quit());
+    proxy().after(QUIT_WAIT, |_| _ = with_app(App::quit_for_update));
+  }
+
+  /// The installer stops waiting soon: the app quits, a dictation still running kept for the next
+  /// start, unless a meeting started meanwhile. That one goes on, and the update fails.
+  fn quit_for_update(&mut self) {
+    let handle = self.handle.clone();
+    spawn("update-quit", move || {
+      // Closed, the session starts no meeting; one it started first is in an update before this.
+      let closed = handle.request(Request::Close);
+      proxy().post(move |main| match with_app(|app| app.meeting()) {
+        Some(true) => _ = with_app(App::update_waits),
+        _ => {
+          if let Err(e) = closed {
+            info!("update: quitting all the same: {e}");
+          }
+
+          main.quit()
+        }
+      });
+    });
+  }
+
+  /// A meeting records: the app stays, the installer gives up and says so.
+  fn update_waits(&mut self) {
+    warn!("update: a meeting records, the app stays and the installer gives up");
+    self.quitting = false;
+    self.updater.lock().unwrap().failed(t!("a meeting is being recorded").to_string());
+    self.update_changed();
   }
 
   /// The app quits once the session itself says no dictation runs and closes to new ones: one whose
@@ -1217,6 +1393,7 @@ impl window::Shell for AppShell {
       accessibility,
       needs_admin: !accessibility && needs_admin(),
       microphone: permissions::microphone(),
+      system_audio: permissions::system_audio(),
       secure_input: permissions::secure_input(),
       clipboard_unread: !SystemClipboard.readable(),
     }
@@ -1427,6 +1604,10 @@ impl TextOutput for GuiOutput {
       late.store(true, Ordering::Release);
       anyhow::anyhow!("the app was too busy")
     })
+  }
+
+  fn app(target: &Option<Focused>) -> Option<String> {
+    target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
   }
 
   fn can_paste(&self) -> bool {

@@ -1,0 +1,413 @@
+// Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
+
+//! A meeting's transcript from its manifest and its tracks' words: the echo of "Them" dropped from
+//! "Me", the dictations, each track's utterances in order of their start, the microphone's pauses,
+//! the sleeps and the stretches without a microphone; then the Markdown.
+
+use std::time::Duration;
+
+use nimbo::t;
+
+use crate::engine::Word;
+use crate::history::local_time;
+use crate::meeting::{Dictation, Manifest, Side};
+use crate::menu;
+
+/// A word of "Me" repeats one of "Them" from this long before it…
+const ECHO_BEFORE_MS: u64 = 300;
+/// …to this long after it.
+const ECHO_AFTER_MS: u64 = 1000;
+/// A run of this many words or more is an echo: a single "yes" said back stays.
+const ECHO_RUN: usize = 2;
+/// A dictation's span takes the words of "Me" this far around it.
+const DICTATION_MARGIN_MS: u64 = 300;
+/// A pause this long ends an utterance…
+const PAUSE_MS: u64 = 2000;
+/// …and past this long, a sentence's end.
+const LONG_MS: u64 = 60_000;
+/// No microphone for longer than this is a line of its own.
+const NO_MIC_MS: u64 = 5000;
+
+/// The settings the transcript follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+  /// Drop the echo of "Them" from "Me".
+  pub echo: bool,
+  /// A dictation is an utterance of its own, its text as pasted; else its words go.
+  pub dictations: bool,
+}
+
+/// An utterance or a line of the transcript; times on the meeting's clock.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+  Said {
+    side: Side,
+    start_ms: u64,
+    text: String,
+    dictation: Option<Mark>,
+  },
+  Paused {
+    from_ms: u64,
+    to_ms: u64,
+  },
+  /// The computer slept from `from` to `to`, Unix ms.
+  Slept {
+    at_ms: u64,
+    from: i64,
+    to: i64,
+  },
+  NoMic {
+    from_ms: u64,
+    to_ms: u64,
+  },
+}
+
+/// A dictation's: when it was, Unix ms, and the app it went to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+  pub at: i64,
+  pub app: Option<String>,
+}
+
+impl Part {
+  fn start_ms(&self) -> u64 {
+    match self {
+      Self::Said { start_ms, .. } => *start_ms,
+      Self::Paused { from_ms, .. } | Self::NoMic { from_ms, .. } => *from_ms,
+      Self::Slept { at_ms, .. } => *at_ms,
+    }
+  }
+}
+
+/// The transcript's parts in order of their start.
+pub fn parts(manifest: &Manifest, me: &[Word], them: &[Word], options: Options) -> Vec<Part> {
+  let near = |w: &Word, d: &Dictation| {
+    w.start_ms + DICTATION_MARGIN_MS >= d.from_ms && w.start_ms < d.to_ms + DICTATION_MARGIN_MS
+  };
+  let dictation = |w: &Word| manifest.dictations.iter().position(|d| near(w, d));
+  let echoed = if options.echo { echo(me, them, &dictation) } else { vec![false; me.len()] };
+
+  let mut parts = Vec::new();
+  let mut spans: Vec<Vec<&Word>> = vec![Vec::new(); manifest.dictations.len()];
+  let mut own = Vec::new();
+  for (w, echoed) in me.iter().zip(echoed) {
+    match dictation(w) {
+      Some(i) => spans[i].push(w),
+      None if !echoed => own.push(w),
+      None => {}
+    }
+  }
+
+  parts.extend(utterances(&own).into_iter().map(|(start_ms, text)| said(Side::Me, start_ms, text)));
+  parts.extend(
+    utterances(&them.iter().collect::<Vec<_>>())
+      .into_iter()
+      .map(|(start_ms, text)| said(Side::Them, start_ms, text)),
+  );
+  for (d, words) in manifest.dictations.iter().zip(spans).filter(|_| options.dictations) {
+    let own = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+    let text = if d.text.is_empty() { own } else { d.text.clone() };
+    if !text.is_empty() {
+      let dictation = Some(Mark { at: d.at, app: d.app.clone() });
+      parts.push(Part::Said { side: Side::Me, start_ms: d.from_ms, text, dictation });
+    }
+  }
+
+  parts.extend(manifest.mic_paused.iter().map(|&[from_ms, to_ms]| Part::Paused { from_ms, to_ms }));
+  parts.extend(manifest.sleeps.iter().map(|s| Part::Slept {
+    at_ms: s.at_ms,
+    from: s.from,
+    to: s.to,
+  }));
+  let first = manifest.tracks.me.first_ms.unwrap_or(manifest.duration_ms);
+  let gaps = manifest.seams.iter().filter(|s| s.track == "me");
+  let no_mic = [(0, first)].into_iter().chain(gaps.map(|s| (s.at_ms, s.at_ms + s.gap_ms)));
+  let no_mic = no_mic.filter(|(from, to)| to - from > NO_MIC_MS);
+  parts.extend(no_mic.map(|(from_ms, to_ms)| Part::NoMic { from_ms, to_ms }));
+  parts.sort_by_key(Part::start_ms);
+  parts
+}
+
+fn said(side: Side, start_ms: u64, text: String) -> Part {
+  Part::Said { side, start_ms, text, dictation: None }
+}
+
+/// Which words of "Me" are the echo of "Them": runs of [ECHO_RUN] or more in a row equal to words
+/// of "Them" in a row, each within its word's window; a word of a dictation (`dictation`) is none.
+fn echo(me: &[Word], them: &[Word], dictation: &dyn Fn(&Word) -> Option<usize>) -> Vec<bool> {
+  let (me_keys, them_keys): (Vec<_>, Vec<_>) =
+    (me.iter().map(|w| key(&w.text)).collect(), them.iter().map(|w| key(&w.text)).collect());
+  let pair = |i: usize, j: usize| {
+    let (m, t) = (&me[i], &them[j]);
+    let window = m.end_ms + ECHO_BEFORE_MS > t.start_ms && m.start_ms < t.end_ms + ECHO_AFTER_MS;
+    window && !me_keys[i].is_empty() && me_keys[i] == them_keys[j] && dictation(m).is_none()
+  };
+
+  let mut dropped = vec![false; me.len()];
+  for i in 0..me.len() {
+    // "Them"'s words that may be in the window: a word lasts a second at most.
+    let from = me[i].start_ms.saturating_sub(ECHO_AFTER_MS + 1000);
+    let first = them.partition_point(|t| t.start_ms < from);
+    let until = me[i].end_ms + ECHO_BEFORE_MS;
+    for j in (first..them.len()).take_while(|&j| them[j].start_ms < until) {
+      let run = (0..).take_while(|&k| i + k < me.len() && j + k < them.len() && pair(i + k, j + k));
+      let run = run.count();
+      if run >= ECHO_RUN {
+        dropped[i..i + run].fill(true);
+      }
+    }
+  }
+
+  dropped
+}
+
+/// A word as the echo is matched: lowercase letters and digits.
+fn key(word: &str) -> String {
+  word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// A track's words as utterances, their starts and texts: one goes on until a pause of [PAUSE_MS],
+/// or past [LONG_MS] until a sentence ends.
+fn utterances(words: &[&Word]) -> Vec<(u64, String)> {
+  let mut list: Vec<(u64, u64, String)> = Vec::new();
+  for w in words {
+    match list.last_mut() {
+      Some((start, end, text))
+        if w.start_ms < *end + PAUSE_MS
+          && !(*end - *start > LONG_MS && text.ends_with(['.', '?', '!'])) =>
+      {
+        text.push(' ');
+        text.push_str(&w.text);
+        *end = (*end).max(w.end_ms);
+      }
+      _ => list.push((w.start_ms, w.end_ms, w.text.clone())),
+    }
+  }
+
+  list.into_iter().map(|(start, _, text)| (start, text)).collect()
+}
+
+// MARK: Markdown
+
+/// The transcript in Markdown: a title with the meeting's date, a line with its length, model and
+/// devices, then the parts.
+pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
+  let started = local_time(manifest.started_at);
+  let date = started
+    .map_or_else(String::new, |t| format!("{:04}-{:02}-{:02} {}", t.year, t.month, t.day, t.hm()));
+  let mut out = format!("# {}\n\n", t!("Meeting {date}", date));
+  let tracks = &manifest.tracks;
+  let length = menu::clock(Duration::from_millis(manifest.duration_ms));
+  let about = [length, manifest.model.clone().unwrap_or_default()];
+  let about = about.into_iter().chain([tracks.me.device.clone(), tracks.them.device.clone()]);
+  let about: Vec<_> = about.filter(|s| !s.is_empty()).collect();
+  out += &format!("{}\n", about.join(" · "));
+  for part in parts {
+    let line = match part {
+      Part::Said { side, start_ms, text, dictation } => {
+        let who = match side {
+          Side::Me => t!("Me"),
+          Side::Them => t!("Them"),
+        };
+        let mark = dictation.as_ref().map(|d| {
+          let time = local_time(d.at).map(|t| t.hm()).unwrap_or_default();
+          match &d.app {
+            Some(app) => format!("[{}] ", t!("dictation {time} → {app}", time, app)),
+            None => format!("[{}] ", t!("dictation {time}", time)),
+          }
+        });
+        format!("**{who}** [{}] {}{text}", hms(*start_ms), mark.unwrap_or_default())
+      }
+      Part::Paused { from_ms, to_ms } => {
+        format!("*[{}–{}] {}*", hms(*from_ms), hms(*to_ms), t!("microphone paused"))
+      }
+      Part::NoMic { from_ms, to_ms } => {
+        format!("*[{}–{}] {}*", hms(*from_ms), hms(*to_ms), t!("no microphone"))
+      }
+      Part::Slept { at_ms, from, to } => {
+        let hm = |ms: i64| local_time(ms).map(|t| t.hm()).unwrap_or_default();
+        let (from, to) = (hm(*from), hm(*to));
+        format!("*[{}] {}*", hms(*at_ms), t!("the computer slept {from}–{to}", from, to))
+      }
+    };
+    out += &format!("\n{line}\n");
+  }
+
+  out
+}
+
+/// `HH:MM:SS`.
+fn hms(ms: u64) -> String {
+  let s = ms / 1000;
+  format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::meeting::{Sleep, TrackInfo, Tracks};
+
+  const ON: Options = Options { echo: true, dictations: true };
+
+  /// `text`'s words from `from` s on, one each `step` s, 300 ms long.
+  fn said(text: &str, from: f64, step: f64) -> Vec<Word> {
+    let at = |i: usize| ((from + i as f64 * step) * 1000.0).round() as u64;
+    let word =
+      |(i, w): (usize, &str)| Word { start_ms: at(i), end_ms: at(i) + 300, text: w.into() };
+    text.split(' ').enumerate().map(word).collect()
+  }
+
+  /// A meeting whose microphone was there from the start.
+  fn manifest() -> Manifest {
+    let me = TrackInfo { first_ms: Some(0), ..TrackInfo::default() };
+    Manifest {
+      duration_ms: 600_000,
+      tracks: Tracks { me, ..Tracks::default() },
+      ..Manifest::default()
+    }
+  }
+
+  /// The utterances of `side`.
+  fn texts(parts: &[Part], side: Side) -> Vec<String> {
+    let of = |p: &Part| match p {
+      Part::Said { side: s, text, .. } if *s == side => Some(text.clone()),
+      _ => None,
+    };
+    parts.iter().filter_map(of).collect()
+  }
+
+  /// Two or more words of "Them" in a row that come back in "Me" from 0.3 s before to 1 s after
+  /// them, in any case and with any punctuation, are its echo; a word alone, words in another
+  /// order or later than that stay, and with the setting off all do.
+  #[test]
+  fn the_echo_of_them_goes_from_me() {
+    let them = said("can you send the report", 10.0, 0.4);
+    let cases = [
+      (said("can you send the report", 10.06, 0.4), ""),
+      (said("send the", 11.3, 0.4), ""),
+      (said("Can you,", 9.8, 0.4), ""),
+      (said("report", 11.7, 0.4), "report"),
+      (said("the send", 10.8, 0.4), "the send"),
+      (said("can you", 12.0, 0.4), "can you"),
+    ];
+    for (me, want) in cases {
+      let parts = parts(&manifest(), &me, &them, ON);
+      assert_eq!(texts(&parts, Side::Me).join(" "), want, "{me:?}");
+      assert_eq!(texts(&parts, Side::Them), ["can you send the report"]);
+      let off = parts_off(&me, &them);
+      assert_eq!(texts(&off, Side::Me).len(), 1, "kept with the setting off");
+    }
+  }
+
+  fn parts_off(me: &[Word], them: &[Word]) -> Vec<Part> {
+    parts(&manifest(), me, them, Options { echo: false, ..ON })
+  }
+
+  /// A dictation is an utterance of "Me" with its mark and its text as pasted in place of the
+  /// words around its span, which aren't taken for an echo; one without text keeps the words.
+  /// With the setting off its words go, and nothing marks it.
+  #[test]
+  fn a_dictation_is_its_own_utterance_or_left_out() {
+    let mut m = manifest();
+    let at = 1_796_394_725_000;
+    let app = Some("Telegram".to_owned());
+    let d =
+      Dictation { from_ms: 20_000, to_ms: 23_000, at, app, text: "Send the doc to Anna.".into() };
+    m.dictations = vec![d];
+    let me =
+      [said("so", 15.0, 0.4), said("send the doc to anna", 20.2, 0.4), said("okay", 30.0, 0.4)];
+    let me = me.concat();
+    let them = said("send the doc", 20.0, 0.4);
+    let mark = Some(Mark { at, app: Some("Telegram".into()) });
+
+    let got = parts(&m, &me, &them, ON);
+    let dictation = Part::Said {
+      side: Side::Me,
+      start_ms: 20_000,
+      text: "Send the doc to Anna.".into(),
+      dictation: mark.clone(),
+    };
+    assert!(got.contains(&dictation), "{got:?}");
+    assert_eq!(texts(&got, Side::Me), ["so", "Send the doc to Anna.", "okay"]);
+    assert_eq!(texts(&got, Side::Them), ["send the doc"]);
+
+    m.dictations[0].text.clear();
+    let got = parts(&m, &me, &them, ON);
+    assert_eq!(texts(&got, Side::Me), ["so", "send the doc to anna", "okay"]);
+    assert!(got.iter().any(|p| matches!(p, Part::Said { dictation: Some(_), .. })));
+
+    let got = parts(&m, &me, &them, Options { dictations: false, ..ON });
+    assert_eq!(texts(&got, Side::Me), ["so", "okay"]);
+    assert!(got.iter().all(|p| !matches!(p, Part::Said { dictation: Some(_), .. })));
+  }
+
+  /// An utterance goes on until a pause of 2 s, or past a minute until a sentence ends; the two
+  /// tracks' are in order of their start, the lines among them.
+  #[test]
+  fn utterances_pauses_and_sleeps_in_order() {
+    let mut m = manifest();
+    m.mic_paused = vec![[40_000, 50_000]];
+    m.sleeps = vec![Sleep { at_ms: 55_000, from: 0, to: 60_000 }];
+    let long: Vec<String> =
+      (0..150).map(|i| if i == 130 { "end.".into() } else { format!("w{i}") }).collect();
+    let me = [
+      said("hello there", 1.0, 0.4),
+      said("after a pause", 4.0, 0.4),
+      said(&long.join(" "), 100.0, 0.5),
+    ];
+    let them = said("hi", 2.0, 0.4);
+    let got = parts(&m, &me.concat(), &them, ON);
+    let starts: Vec<_> = got.iter().map(Part::start_ms).collect();
+    assert_eq!(starts, [1000, 2000, 4000, 40_000, 55_000, 100_000, 165_500]);
+    let me = texts(&got, Side::Me);
+    assert_eq!(me[..2], ["hello there", "after a pause"]);
+    assert!(me[2].ends_with("w129 end.") && me[3].starts_with("w131"), "{me:?}");
+  }
+
+  /// A small meeting in Markdown: its title, its length, model and devices, the utterances with
+  /// their times, a dictation with its time and app, and the lines.
+  #[test]
+  fn a_meeting_in_markdown() {
+    let started_at = 1_796_394_725_000;
+    let mut m = manifest();
+    m.started_at = started_at;
+    m.duration_ms = 3_733_000;
+    m.model = Some("gigaam-v4".into());
+    m.tracks.me = TrackInfo {
+      device: "MacBook Pro Microphone".into(),
+      first_ms: Some(6000),
+      ..TrackInfo::default()
+    };
+    m.tracks.them.device = "All apps but Wavo".into();
+    m.mic_paused = vec![[1_800_000, 1_930_000]];
+    m.sleeps =
+      vec![Sleep { at_ms: 2_400_000, from: started_at + 2_400_000, to: started_at + 4_200_000 }];
+    let at = started_at + 744_000;
+    let d = Dictation {
+      from_ms: 744_000,
+      to_ms: 751_500,
+      at,
+      app: Some("Telegram".into()),
+      text: "send the doc to Anna".into(),
+    };
+    m.dictations = vec![d];
+    let me = said("Hi, can you hear me?", 7.0, 0.3);
+    let them = said("Yes, loud and clear.", 9.0, 0.3);
+
+    let hm = |ms| local_time(ms).unwrap().hm();
+    let t = local_time(started_at).unwrap();
+    let date = format!("{:04}-{:02}-{:02} {}", t.year, t.month, t.day, t.hm());
+    let (dictated, slept, woke) = (hm(at), hm(started_at + 2_400_000), hm(started_at + 4_200_000));
+    let want = format!(
+      "# Meeting {date}\n\n\
+       1:02:13 · gigaam-v4 · MacBook Pro Microphone · All apps but Wavo\n\n\
+       *[00:00:00–00:00:06] no microphone*\n\n\
+       **Me** [00:00:07] Hi, can you hear me?\n\n\
+       **Them** [00:00:09] Yes, loud and clear.\n\n\
+       **Me** [00:12:24] [dictation {dictated} → Telegram] send the doc to Anna\n\n\
+       *[00:30:00–00:32:10] microphone paused*\n\n\
+       *[00:40:00] the computer slept {slept}–{woke}*\n"
+    );
+    assert_eq!(markdown(&m, &parts(&m, &me, &them, ON)), want);
+  }
+}

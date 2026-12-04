@@ -54,6 +54,7 @@ pub struct Local {
   pub day: u32,
   pub hour: u32,
   pub minute: u32,
+  pub second: u32,
 }
 
 /// The months as a date names them, `October` of `October 17` (Russian's `октября`).
@@ -149,6 +150,7 @@ pub fn local_time(ms: i64) -> Option<Local> {
     day: tm.tm_mday as u32,
     hour: tm.tm_hour as u32,
     minute: tm.tm_min as u32,
+    second: tm.tm_sec as u32,
   })
 }
 
