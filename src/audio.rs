@@ -1939,6 +1939,8 @@ const SPEC: WavSpec = WavSpec {
 const HEADER: usize = 44;
 /// Silence is written this many samples at a time: an hour's gap is no hour in memory.
 const SILENCE: u64 = SAMPLE_RATE as u64;
+/// The most samples a recording's file holds: a WAV's sizes are 32-bit, which hound wraps past.
+const MAX_SAMPLES: u64 = (u32::MAX as u64 - (HEADER as u64 - 8)) / 2;
 
 /// The streaming writer of a recording ([SPEC]). The header is on the disk from the start and
 /// rewritten with every write, so a killed process leaves a readable file.
@@ -1946,6 +1948,8 @@ pub struct WavSink {
   wav: WavWriter<BufWriter<File>>,
   /// The same file, for [WavSink::sync].
   file: File,
+  /// [MAX_SAMPLES], fewer in a test.
+  max: u64,
 }
 
 impl WavSink {
@@ -1956,10 +1960,11 @@ impl WavSink {
     let sync = file.try_clone()?;
     let mut wav = WavWriter::new(BufWriter::new(file), SPEC)?;
     wav.flush()?;
-    Ok(Self { wav, file: sync })
+    Ok(Self { wav, file: sync, max: MAX_SAMPLES })
   }
 
   pub fn write(&mut self, pcm: &[f32]) -> Result<()> {
+    self.room(pcm.len() as u64)?;
     for &s in pcm {
       // `as` saturates, and makes a NaN 0.
       self.wav.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
@@ -1971,6 +1976,7 @@ impl WavSink {
 
   /// `n` samples of silence.
   pub fn write_silence(&mut self, n: u64) -> Result<()> {
+    self.room(n)?;
     let mut left = n;
     while left > 0 {
       let chunk = left.min(SILENCE);
@@ -1984,6 +1990,17 @@ impl WavSink {
     }
 
     self.wav.flush()?;
+    Ok(())
+  }
+
+  /// Room for `n` samples more: a full file takes none (37 hours at 16 kHz), and its header stays
+  /// true.
+  fn room(&self, n: u64) -> Result<()> {
+    let hours = MAX_SAMPLES / u64::from(SAMPLE_RATE) / 3600;
+    ensure!(
+      u64::from(self.wav.len()) + n <= self.max,
+      "the file is full: a WAV holds {hours} hours"
+    );
     Ok(())
   }
 
@@ -2586,6 +2603,21 @@ mod tests {
 
   /// Frames that don't fit the ring are silence in their place, as many as were lost, also when
   /// the losses come faster than the reader.
+  #[test]
+  fn a_full_recording_file_takes_no_more() {
+    let dir = TempDir::new("wav-full");
+    let path = dir.path().join("full.wav");
+    let mut wav = WavSink::create(&path).unwrap();
+    wav.max = 100;
+    wav.write(&[0.5; 60]).unwrap();
+    wav.write_silence(40).unwrap();
+    let err = wav.write(&[0.5; 1]).unwrap_err().to_string();
+    assert_eq!(err, "the file is full: a WAV holds 37 hours");
+    assert!(wav.write_silence(1).is_err());
+    wav.finalize().unwrap();
+    assert_eq!(read_part(&path, 0, 1000).unwrap().1, 100);
+  }
+
   #[test]
   fn lost_frames_are_silence_in_their_place() {
     let (mut inlet, mut outlet) = pipe(4, 2);

@@ -599,10 +599,12 @@ pub fn fail(dir: &Path, error: &str) -> Failed {
   Failed { dir: dir.to_owned(), started_at, error: error.to_owned() }
 }
 
-/// A failed meeting goes on as one stopped: its transcription from where it stopped.
+/// A failed meeting goes on as one stopped: its transcription from where it stopped. Its manifest
+/// says it is still being transcribed when [fail] could not save it (a full disk).
 pub fn retry(dir: &Path) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
-  ensure!(manifest.state == State::Failed, "{} has not failed", dir.display());
+  let failed = matches!(manifest.state, State::Failed | State::Stopped | State::Transcribing);
+  ensure!(failed, "{} has not failed", dir.display());
   (manifest.state, manifest.error) = (State::Stopped, None);
   manifest.save(dir)
 }
@@ -968,6 +970,21 @@ mod tests {
     let failed = fail(home.path(), "no disk");
     assert_eq!((failed.started_at, failed.error.as_str()), (0, "no disk"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+  }
+
+  /// Try Again goes on with a failed meeting, also one whose failure didn't reach the disk; a done
+  /// one has not failed.
+  #[test]
+  fn a_failure_not_saved_is_tried_again() {
+    let home = TempDir::new("meeting-retry");
+    for (state, ok) in [(State::Failed, true), (State::Transcribing, true), (State::Done, false)] {
+      let error = Some("no disk".to_owned());
+      Manifest { state, error: error.clone(), ..Manifest::default() }.save(home.path()).unwrap();
+      assert_eq!(retry(home.path()).is_ok(), ok, "{state:?}");
+      let saved = Manifest::load(home.path()).unwrap();
+      let expected = if ok { (State::Stopped, None) } else { (state, error) };
+      assert_eq!((saved.state, saved.error), expected, "{state:?}");
+    }
   }
 
   /// A stopped meeting is transcribed in chunks of up to a minute cut at a pause, from the track
