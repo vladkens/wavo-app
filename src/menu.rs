@@ -48,6 +48,8 @@ pub enum Action {
   PauseMic(bool),
   /// How far the meeting's transcription is.
   MeetingNote,
+  /// The last meeting's transcript, in the system's app for it.
+  OpenLastMeeting,
   History,
   Settings,
   /// The update's row under the warnings while it has news: it opens the update's window.
@@ -336,6 +338,9 @@ pub fn menu(
     items.push(Item::button(Action::MeetingNote, &note).enabled(false));
   }
 
+  let last = status.meetings.last.is_some();
+  items.push(Item::button(Action::OpenLastMeeting, &t!("Open Last Meeting")).enabled(last));
+
   items.extend([
     Item::Divider,
     Item::button(Action::History, &t!("History…")),
@@ -457,7 +462,7 @@ fn meeting_state(m: &MeetingStatus) -> String {
 }
 
 /// `12:34`, or `1:02:13` from an hour on.
-fn clock(time: Duration) -> String {
+pub fn clock(time: Duration) -> String {
   let s = time.as_secs();
   match s / 3600 {
     0 => format!("{}:{:02}", s / 60, s % 60),
@@ -761,6 +766,12 @@ mod tests {
       note.map(|i| (i.label().to_owned(), i.is_enabled()))
     };
     assert_eq!(note(&items(&s, &[])), Some(("Transcribing the meeting: 42%".into(), false)));
+    let open = |items: &[Item<Action>]| {
+      items.iter().find(|i| i.action() == Some(&Action::OpenLastMeeting)).unwrap().is_enabled()
+    };
+    assert!(!open(&items(&s, &[])), "no transcript yet");
+    s.meetings.last = Some(PathBuf::from("transcript.md"));
+    assert!(open(&items(&s, &[])));
     let failed = Failed { dir: PathBuf::new(), started_at: now, error: "no disk".into() };
     s.meetings = Meetings { failed: vec![failed], ..Meetings::default() };
     let list = warnings(&fine, "f5", &s);

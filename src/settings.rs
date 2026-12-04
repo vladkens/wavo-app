@@ -74,6 +74,10 @@ pub struct Settings {
   pub meetings_model: Option<String>,
   /// The language of meetings: a code, or `auto` for the model to detect it.
   pub meetings_language: String,
+  /// A dictation during a meeting is in its transcript, as pasted; else its words are left out.
+  pub meetings_dictations: bool,
+  /// Words of "Them" that come back through the microphone are dropped from "Me".
+  pub meetings_echo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -143,6 +147,8 @@ impl Default for Settings {
       app_language: None,
       meetings_model: None,
       meetings_language: "auto".into(),
+      meetings_dictations: true,
+      meetings_echo: true,
     }
   }
 }

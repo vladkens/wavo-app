@@ -15,6 +15,7 @@ mod history;
 mod hud;
 mod live;
 mod meeting;
+mod meeting_text;
 mod menu;
 mod mic_start;
 mod numbers;

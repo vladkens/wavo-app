@@ -19,6 +19,7 @@ use tracing::{info, warn};
 use crate::audio::{self, Clip, SAMPLE_RATE, Source, Subscription, Tee, WavSink};
 use crate::engine::Word;
 use crate::history::{local_time, now_ms};
+use crate::meeting_text::{self, Options};
 use crate::track::{self, Clock, Track};
 
 /// The meetings' folder in the data home.
@@ -26,6 +27,7 @@ pub const FOLDER: &str = "meetings";
 pub const MANIFEST: &str = "meeting.json";
 pub const ME: &str = "me.wav";
 pub const THEM: &str = "them.wav";
+pub const TRANSCRIPT: &str = "transcript.md";
 /// The files are synced and the manifest written this often: a power loss costs at most this.
 const SYNC: Duration = Duration::from_secs(10);
 /// "Them" silent this long while "Me" had sound: the call may play on another output.
@@ -538,22 +540,32 @@ pub struct Failed {
   pub error: String,
 }
 
-/// The stopped meetings in `home` whose text isn't written yet, oldest first, and the ones whose
-/// transcription failed.
-pub fn pending(home: &Path) -> (Vec<PathBuf>, Vec<Failed>) {
-  let (mut stopped, mut failed) = (Vec::new(), Vec::new());
+/// The meetings in `home` after a start.
+#[derive(Debug, Default)]
+pub struct Pending {
+  /// Stopped, their text not written yet, the oldest first.
+  pub stopped: Vec<PathBuf>,
+  /// Their transcription failed.
+  pub failed: Vec<Failed>,
+  /// The newest one's transcript.
+  pub last: Option<PathBuf>,
+}
+
+pub fn pending(home: &Path) -> Pending {
+  let mut pending = Pending::default();
   for (dir, manifest) in folders(home) {
     match manifest.state {
-      State::Stopped | State::Transcribing => stopped.push(dir),
+      State::Stopped | State::Transcribing => pending.stopped.push(dir),
       State::Failed => {
         let error = manifest.error.unwrap_or_default();
-        failed.push(Failed { dir, started_at: manifest.started_at, error });
+        pending.failed.push(Failed { dir, started_at: manifest.started_at, error });
       }
-      _ => {}
+      State::Done => pending.last = Some(dir.join(TRANSCRIPT)),
+      State::Recording | State::Interrupted => {}
     }
   }
 
-  (stopped, failed)
+  pending
 }
 
 /// The meeting's transcription failed with `error`: it says so on the disk too, if it can.
@@ -663,15 +675,23 @@ impl Transcribing {
     (done * 50.0 / self.manifest.duration_ms.max(1) as f64).min(100.0) as u8
   }
 
-  /// The text is written: `done`.
-  pub fn finish(&mut self) -> Result<()> {
+  /// The words into `transcript.md`, then `done`; the transcript's path.
+  pub fn finish(&mut self, options: Options) -> Result<PathBuf> {
+    let (me, them) = (words(&self.dir, Side::Me)?, words(&self.dir, Side::Them)?);
+    let parts = meeting_text::parts(&self.manifest, &me, &them, options);
+    let text = meeting_text::markdown(&self.manifest, &parts);
+    let (path, tmp) = (self.dir.join(TRANSCRIPT), self.dir.join(format!("{TRANSCRIPT}.tmp")));
+    let mut file = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(&tmp, &path).with_context(|| format!("write {}", path.display()))?;
     self.manifest.state = State::Done;
-    self.manifest.save(&self.dir)
+    self.manifest.save(&self.dir)?;
+    Ok(path)
   }
 }
 
 /// A track's words so far, in order.
-#[cfg(test)]
 pub fn words(dir: &Path, side: Side) -> Result<Vec<Word>> {
   Ok(lines(&dir.join(side.words()))?.into_iter().flat_map(|l| l.words).collect())
 }
@@ -715,9 +735,15 @@ fn create_dir(meetings: &Path, wall: i64) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+  use std::ops::ControlFlow;
+
+  use wavo::Backend;
+
   use super::*;
   use crate::audio::read_wav;
-  use crate::testing::{TempDir, bursts, sounds, write_wav};
+  use crate::engine::{Loader, Wavo};
+  use crate::meeting_text::Part;
+  use crate::testing::{TempDir, bursts, fixture, model_call, model_en, sounds, wer, write_wav};
 
   /// `seconds` of a quiet floor, a click at `click` s.
   fn clicked(seconds: f64, click: f64) -> Vec<f32> {
@@ -944,8 +970,9 @@ mod tests {
     };
     near(starts(Side::Me), at(&me));
     near(starts(Side::Them), at(&them));
-    t.finish().unwrap();
+    t.finish(Options { echo: true, dictations: true }).unwrap();
     assert_eq!(Manifest::load(&dir).unwrap().state, State::Done);
+    assert!(fs::read_to_string(dir.join(TRANSCRIPT)).unwrap().contains("**Them** [00:00:05] w"));
 
     // A crash after the second chunk of "Me" went into its file, before its end into the manifest;
     // and half a line.
@@ -959,5 +986,123 @@ mod tests {
     assert_eq!(transcribe(&mut t).len(), 2, "the rest of \"Me\"");
     near(starts(Side::Me), at(&me));
     near(starts(Side::Them), at(&them));
+  }
+
+  /// A turn of the call of `make fixtures`.
+  #[derive(Deserialize)]
+  struct Turn {
+    side: String,
+    start_ms: u64,
+  }
+
+  /// The call of `make fixtures` through `model`, "Them" also in "Me" at ×0.4 and 60 ms later as a
+  /// microphone hears the speakers: each track's WER alone and in the transcript with the echo
+  /// dropped and kept, and the utterances' starts against the turns'. `strict`: with the echo
+  /// dropped "Me" is within 5 points of its WER alone, and kept it is far worse; "Them" too; the
+  /// utterances are the turns, in order and within ±0.5 s.
+  fn call(name: &str, model: &Path, strict: bool) {
+    let home = TempDir::new(name);
+    let dir = home.path().join("call");
+    fs::create_dir_all(&dir).unwrap();
+    let (me, them) = (fixture("call-me"), fixture("call-them"));
+    let mut heard = me.pcm.clone();
+    for (m, t) in heard.iter_mut().skip(60 * 16).zip(&them.pcm) {
+      *m += 0.4 * t;
+    }
+
+    write_wav(&dir.join(ME), &heard);
+    write_wav(&dir.join(THEM), &them.pcm);
+    let me_info = TrackInfo { first_ms: Some(0), ..TrackInfo::default() };
+    let tracks = Tracks { me: me_info, ..Tracks::default() };
+    let duration_ms = me.pcm.len() as u64 / 16;
+    let manifest = Manifest { state: State::Stopped, duration_ms, tracks, ..Manifest::default() };
+    manifest.save(&dir).unwrap();
+
+    let model = Wavo.load(model, Backend::Auto).unwrap();
+    let run = |pcm: &[f32]| {
+      model.transcribe(pcm, Some("en"), &mut |_, _| ControlFlow::Continue(())).unwrap()
+    };
+    let mut t = Transcribing::open(&dir).unwrap();
+    while let Some(chunk) = t.next().unwrap() {
+      let words = if chunk.pcm.is_empty() { Vec::new() } else { run(&chunk.pcm).words };
+      t.done(&chunk, words).unwrap();
+    }
+
+    let (me_words, them_words) = (words(&dir, Side::Me).unwrap(), words(&dir, Side::Them).unwrap());
+    let parts = |echo| {
+      meeting_text::parts(&t.manifest, &me_words, &them_words, Options { echo, dictations: true })
+    };
+    let said = |parts: &[Part], side: Side| {
+      let text = |p: &Part| match p {
+        Part::Said { side: s, text, .. } if *s == side => Some(text.clone()),
+        _ => None,
+      };
+      parts.iter().filter_map(text).collect::<Vec<_>>().join(" ")
+    };
+    let (on, off) = (parts(true), parts(false));
+    let me_alone = wer(&me.text, &run(&me.pcm).text);
+    let them_alone = wer(&them.text, &run(&them.pcm).text);
+    let (me_on, me_off) =
+      (wer(&me.text, &said(&on, Side::Me)), wer(&me.text, &said(&off, Side::Me)));
+    let them_on = wer(&them.text, &said(&on, Side::Them));
+    let count = |parts: &[Part]| said(parts, Side::Me).split_whitespace().count();
+    eprintln!(
+      "{name}: {} words of \"Me\", {} dropped as the echo",
+      count(&off),
+      count(&off) - count(&on)
+    );
+    let pct = |w: f64| format!("{:.1}%", w * 100.0);
+    eprintln!(
+      "{name}: \"Me\" WER alone {}, echo dropped {}, kept {}",
+      pct(me_alone),
+      pct(me_on),
+      pct(me_off)
+    );
+    eprintln!("{name}: \"Them\" WER alone {}, in the call {}", pct(them_alone), pct(them_on));
+    eprintln!("{name}: \"Me\" with the echo dropped: {}", said(&on, Side::Me));
+
+    let turns: Vec<Turn> = serde_json::from_str(
+      &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/fixtures/call.json"))
+        .unwrap(),
+    )
+    .unwrap();
+    let utterances: Vec<(Side, u64)> = (on.iter())
+      .filter_map(|p| match p {
+        Part::Said { side, start_ms, .. } => Some((*side, *start_ms)),
+        _ => None,
+      })
+      .collect();
+    for ((side, start), turn) in utterances.iter().zip(&turns) {
+      let off = *start as i64 - turn.start_ms as i64;
+      eprintln!("{name}: {side:?} at {start} ms, its turn at {} ms: {off:+} ms", turn.start_ms);
+    }
+
+    if strict {
+      assert!(me_on <= me_alone + 0.05, "\"Me\" {} against {} alone", pct(me_on), pct(me_alone));
+      assert!(me_off >= me_on + 0.3, "the echo was in \"Me\": {}", pct(me_off));
+      assert!(
+        them_on <= them_alone + 0.05,
+        "\"Them\" {} against {}",
+        pct(them_on),
+        pct(them_alone)
+      );
+      let sides = turns.iter().map(|t| if t.side == "me" { Side::Me } else { Side::Them });
+      assert!(utterances.iter().map(|u| u.0).eq(sides), "{utterances:?}");
+      let near = utterances.iter().zip(&turns).all(|(u, t)| u.1.abs_diff(t.start_ms) <= 500);
+      assert!(near, "{utterances:?}");
+    }
+  }
+
+  #[test]
+  #[ignore = "needs models: make test-models"]
+  fn on_a_real_model_a_calls_echo_goes() {
+    call("meeting-call", &model_call(), true);
+  }
+
+  /// Whisper's words share their segment's times: printed, to see what that does to the echo.
+  #[test]
+  #[ignore = "needs models: make test-models"]
+  fn on_a_real_model_whisper_hears_a_call() {
+    call("meeting-call-whisper", &model_en(), false);
   }
 }

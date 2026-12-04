@@ -394,6 +394,14 @@ fn chosen(main: &mut Main, action: Action) {
     Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
+    Action::OpenLastMeeting => {
+      let last = with_app(|app| app.update.as_ref()?.status.meetings.last.clone()).flatten();
+      if let Some(path) = last
+        && let Err(e) = nimbo::open::path(&path)
+      {
+        warn!("{}: {e}", path.display());
+      }
+    }
     Action::Warning(Warn::FailedMeeting(i)) => {
       let found = with_app(|app| app.update.as_ref()?.status.meetings.failed.get(i).cloned());
       if let Some(f) = found.flatten() {

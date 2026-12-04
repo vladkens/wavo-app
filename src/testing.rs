@@ -140,6 +140,12 @@ pub fn model_en() -> PathBuf {
   test_model("WAVO_TEST_MODEL_EN", "whisper-turbo")
 }
 
+/// A test model with a time for each word, English among its languages: `$WAVO_TEST_MODEL_CALL`,
+/// else gigaam-multilingual-v2 from the Hugging Face cache.
+pub fn model_call() -> PathBuf {
+  test_model("WAVO_TEST_MODEL_CALL", "gigaam-multilingual-v2")
+}
+
 fn test_model(var: &str, name: &str) -> PathBuf {
   if let Some(path) = env::var_os(var) {
     return path.into();
