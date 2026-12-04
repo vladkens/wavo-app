@@ -551,6 +551,9 @@ pub enum Source {
   File(PathBuf),
   /// A [Tee]'s 16 kHz mono: its device is open already.
   Shared(Tee),
+  /// What the system plays ([system_audio](crate::system_audio)), or a file in its place, its
+  /// digital silence not sent.
+  System(Option<PathBuf>),
 }
 
 impl Source {
@@ -567,7 +570,7 @@ pub fn fake_mic() -> Option<PathBuf> {
 
 /// A running capture, its samples in the [Outlet] that comes with it; dropping it closes the
 /// microphone.
-struct Capture {
+pub(crate) struct Capture {
   rate: u32,
   channels: usize,
   device: String,
@@ -583,7 +586,7 @@ struct Capture {
 
 /// When the first samples came, from the start of opening the microphone: set once by the thread
 /// that delivers them, without locks.
-struct FirstSound {
+pub(crate) struct FirstSound {
   opened: Instant,
   /// Microseconds, 0 until then.
   after: AtomicU64,
@@ -618,7 +621,9 @@ fn capture(source: &Source, seconds: usize) -> Result<(Capture, Outlet)> {
   // From here: a chosen device that fails first delays the sound too.
   let first = FirstSound::new();
   let mic = match source {
-    Source::File(path) => return fake_capture(path, seconds, first),
+    Source::File(path) => return fake_capture(path, seconds, first, false),
+    Source::System(Some(path)) => return fake_capture(path, seconds, first, true),
+    Source::System(None) => return crate::system_audio::open(seconds, first),
     Source::Shared(tee) => return tee.capture(first),
     Source::Mic(mic) => mic,
   };
@@ -735,7 +740,7 @@ impl Inlet {
 }
 
 /// The reader's end of a [pipe].
-struct Outlet {
+pub(crate) struct Outlet {
   ring: Consumer<f32>,
   lost: Consumer<(u64, u64)>,
   channels: usize,
@@ -777,6 +782,7 @@ impl Outlet {
 }
 
 /// A thread that feeds the file's samples (16 kHz mono) at their real pace, then silence.
+/// `sparse`, it sends nothing for digital silence, as the system's audio does while nothing plays.
 struct FakeMic {
   stop: Arc<AtomicBool>,
   thread: Option<JoinHandle<()>>,
@@ -789,8 +795,13 @@ impl Drop for FakeMic {
   }
 }
 
-fn fake_capture(path: &Path, seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
-  let pcm = read_wav(path).context("WAVO_FAKE_MIC")?;
+fn fake_capture(
+  path: &Path,
+  seconds: usize,
+  first: Arc<FirstSound>,
+  sparse: bool,
+) -> Result<(Capture, Outlet)> {
+  let pcm = read_wav(path).context(if sparse { "WAVO_FAKE_SYSTEM" } else { "WAVO_FAKE_MIC" })?;
   let (mut inlet, outlet) = pipe(SAMPLE_RATE as usize * seconds, 1);
   let stop = Arc::new(AtomicBool::new(false));
   let (flag, heard) = (stop.clone(), first.clone());
@@ -799,11 +810,12 @@ fn fake_capture(path: &Path, seconds: usize, first: Arc<FirstSound>) -> Result<(
     while !flag.load(Ordering::Relaxed) {
       let due = (started.elapsed().as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
       let block: Vec<f32> = (sent..due).map(|i| pcm.get(i).copied().unwrap_or(0.0)).collect();
-      if !block.is_empty() {
+      let silent = sparse && block.iter().all(|&s| s == 0.0);
+      if !block.is_empty() && !silent {
         heard.heard();
+        inlet.put(&block);
       }
 
-      inlet.put(&block);
       sent = due;
       thread::sleep(POLL);
     }
@@ -813,7 +825,7 @@ fn fake_capture(path: &Path, seconds: usize, first: Arc<FirstSound>) -> Result<(
   let capture = Capture {
     rate: SAMPLE_RATE,
     channels: 1,
-    device: format!("fake mic ({name})"),
+    device: format!("{} ({name})", if sparse { "fake system audio" } else { "fake mic" }),
     id: None,
     transport: Transport::Virtual,
     warning: None,
@@ -837,6 +849,8 @@ pub struct Block<'a> {
   pub end: Instant,
   /// The opening of the source it came from, from 1: a new one is a seam.
   pub stream: u64,
+  /// That stream's device.
+  pub device: &'a str,
 }
 
 /// What a [Tee] has open, or why nothing.
@@ -852,6 +866,8 @@ pub struct Opened {
   pub error: Option<String>,
   /// Openings so far.
   pub streams: u64,
+  /// When the one open now started.
+  pub since: Option<Instant>,
   /// Audio lost on the way (a stalled reader), silence in its place.
   pub dropped: Duration,
 }
@@ -873,6 +889,8 @@ struct Shared {
   source: Mutex<Source>,
   /// [Tee::reopen] asked to look at the source again.
   reopen: AtomicBool,
+  /// [Tee::restart] asked to open it again.
+  restart: AtomicBool,
   stop: AtomicBool,
   subscribers: Mutex<Vec<(u64, Subscriber)>>,
   next: AtomicU64,
@@ -901,6 +919,7 @@ impl Tee {
     let shared = Arc::new(Shared {
       source: Mutex::new(source),
       reopen: AtomicBool::new(false),
+      restart: AtomicBool::new(false),
       stop: AtomicBool::new(false),
       subscribers: Mutex::default(),
       next: AtomicU64::new(0),
@@ -929,6 +948,12 @@ impl Tee {
   pub fn reopen(&self, source: Source) {
     *self.0.shared.source.lock().unwrap() = source;
     self.0.shared.reopen.store(true, Ordering::Release);
+    self.0.thread.as_ref().unwrap().thread().unpark();
+  }
+
+  /// Opens the source again, whatever it is: the streams after a sleep.
+  pub fn restart(&self) {
+    self.0.shared.restart.store(true, Ordering::Release);
     self.0.thread.as_ref().unwrap().thread().unpark();
   }
 
@@ -1015,6 +1040,7 @@ impl Shared {
     let Capture { device, id, transport, rate, warning, .. } = &capture;
     (opened.device, opened.id, opened.transport) = (device.clone(), id.clone(), *transport);
     (opened.rate, opened.warning, opened.error) = (*rate, warning.clone(), None);
+    opened.since = Some(Instant::now());
     let (stream, at) = (opened.streams, Instant::now());
     Some(Open { source, capture, outlet, resample, stream, read: 0, made: 0, at })
   }
@@ -1023,7 +1049,8 @@ impl Shared {
     let (mut buf, mut out) = (Vec::new(), Vec::new());
     let mut retry = Instant::now() + RETRY;
     while !self.stop.load(Ordering::Acquire) {
-      if self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_ref()) {
+      let restart = self.restart.swap(false, Ordering::AcqRel);
+      if restart || self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_ref()) {
         if let Some(o) = open.take() {
           self.close(o, &mut buf, &mut out);
         }
@@ -1111,7 +1138,7 @@ impl Shared {
     o.made += pcm.len() as u64;
     let held = o.read as f64 / f64::from(o.capture.rate) - o.made as f64 / f64::from(SAMPLE_RATE);
     let end = o.at.checked_sub(Duration::from_secs_f64(held.max(0.0))).unwrap_or(o.at);
-    let block = Block { pcm, end, stream: o.stream };
+    let block = Block { pcm, end, stream: o.stream, device: &o.capture.device };
     for (_, f) in self.subscribers.lock().unwrap().iter_mut() {
       f(&block);
     }
@@ -1787,7 +1814,11 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
 
 /// The streaming writer of a recording: 16 kHz mono 16-bit. The header is rewritten with every
 /// write, so a killed process leaves a readable file.
-pub struct WavSink(WavWriter<BufWriter<File>>);
+pub struct WavSink {
+  wav: WavWriter<BufWriter<File>>,
+  /// The same file, for [WavSink::sync].
+  file: File,
+}
 
 impl WavSink {
   /// A new file, never over an existing one, and its folder.
@@ -1801,21 +1832,27 @@ impl WavSink {
 
     fs::create_dir_all(path.parent().unwrap())?;
     let file = File::create_new(path).with_context(|| format!("create {}", path.display()))?;
-    Ok(Self(WavWriter::new(BufWriter::new(file), spec)?))
+    let sync = file.try_clone()?;
+    Ok(Self { wav: WavWriter::new(BufWriter::new(file), spec)?, file: sync })
   }
 
   pub fn write(&mut self, pcm: &[f32]) -> Result<()> {
     for &s in pcm {
       // `as` saturates, and makes a NaN 0.
-      self.0.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
+      self.wav.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
     }
 
-    self.0.flush()?;
+    self.wav.flush()?;
     Ok(())
   }
 
+  /// What was written, on the disk.
+  pub fn sync(&self) -> Result<()> {
+    Ok(self.file.sync_data()?)
+  }
+
   pub fn finalize(self) -> Result<()> {
-    Ok(self.0.finalize()?)
+    Ok(self.wav.finalize()?)
   }
 }
 

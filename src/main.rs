@@ -7,7 +7,7 @@
 
 mod app;
 // The meeting parts are in use once the session records meetings.
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 mod audio;
 mod cleanup;
 mod cli;
@@ -15,13 +15,19 @@ mod engine;
 mod history;
 mod hud;
 mod live;
+#[allow(dead_code)]
+mod meeting;
 mod menu;
 mod mic_start;
 mod numbers;
 mod session;
 mod settings;
+#[allow(dead_code)]
+mod system_audio;
 #[cfg(test)]
 mod testing;
+#[allow(dead_code)]
+mod track;
 mod transfer;
 mod updater;
 mod window;

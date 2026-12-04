@@ -2649,7 +2649,7 @@ fn date_of(ms: i64) -> Day {
 /// A day's plate title: `Today`, `Yesterday, October 17`, `October 3`, `March 3, 2025`.
 fn day_title(day: Day, now: i64) -> String {
   let (year, month, d) = day;
-  let local = Local { year, month, day: d, hour: 0, minute: 0 };
+  let local = Local { year, month, day: d, hour: 0, minute: 0, second: 0 };
   if day == date_of(now) {
     return t!("Today").to_string();
   }
