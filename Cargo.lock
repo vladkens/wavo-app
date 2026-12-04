@@ -827,8 +827,9 @@ dependencies = [
 
 [[package]]
 name = "nimbo"
-version = "0.0.1"
-source = "git+https://github.com/vladkens/nimbo?branch=main#b050385fa37ee4fc6e35b53e368d279af1c8a911"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "50c22c422d6cd05aef6a342d7cb348cec8e5f481e443510250e53d4f17f4f27e"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2194,7 +2195,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
