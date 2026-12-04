@@ -40,5 +40,5 @@ pub(crate) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, O
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
   let _ = (seconds, first);
-  bail!("{}", t!("system audio can't be recorded on this system yet"))
+  bail!("{}", t!("not on this system yet"))
 }

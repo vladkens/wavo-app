@@ -2,8 +2,8 @@
 
 //! The menu bar icon and menu: a header with the app, the hotkey and the state; the warnings, most
 //! opening where they are fixed; an update found or going on; Copy Last Dictation and Recent; the
-//! model in use with the others downloaded; Unload Model; Record Meeting, or Stop Recording and
-//! Pause My Microphone; History…, Settings…, Check for Updates…, Quit.
+//! model in use with the others downloaded; Unload Model; Record Meeting, or the meeting's time,
+//! Stop Recording and Pause My Microphone; History…, Settings…, Check for Updates…, Quit.
 
 use std::time::Duration;
 
@@ -46,6 +46,8 @@ pub enum Action {
   StopMeeting,
   /// Pause My Microphone turned on, or off again.
   PauseMic(bool),
+  /// How long the meeting has been recording.
+  MeetingTime,
   /// How far the meeting's transcription is.
   MeetingNote,
   /// The last meeting's transcript, in the system's app for it.
@@ -229,9 +231,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     add(Warn::Unfinished(i), t!("Unfinished meeting from {when}…", when), true);
   }
 
+  // The action and the meeting first: an error too long for the menu is cut at its end.
   for (i, f) in status.meetings.failed.iter().enumerate() {
-    let e = &f.error;
-    add(Warn::FailedMeeting(i), t!("The meeting's transcript failed: {e}. Try Again", e), true);
+    let (when, e) = (started(f.started_at, now_ms()), &f.error);
+    add(Warn::FailedMeeting(i), t!("Try Again: transcript of {when} failed: {e}", when, e), true);
   }
 
   let failed = status.last.as_ref().filter(|l| l.outcome == Outcome::Failed);
@@ -336,6 +339,7 @@ pub fn menu(
   match &status.meeting {
     None => items.push(Item::button(Action::RecordMeeting, &t!("Record Meeting"))),
     Some(m) => items.extend([
+      Item::button(Action::MeetingTime, &meeting_time(m)).enabled(false),
       Item::button(Action::StopMeeting, &t!("Stop Recording")),
       Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
     ]),
@@ -442,14 +446,13 @@ fn models(found: &[Found], pick: &Pick) -> (String, Menu<Action>) {
   (title, Menu::new(items))
 }
 
-/// What the app does now, a dictation before a meeting, unless it is idle.
+/// What the app does now, unless it is idle; a meeting has a line of its own.
 fn state(status: &Status) -> Option<String> {
   let loading = status.engine.phase == EnginePhase::Loading;
   let state = match status.state {
     Phase::Recording => t!("Recording…"),
     Phase::Transcribing if loading => t!("Loading the model…"),
     Phase::Transcribing => t!("Transcribing…"),
-    _ if let Some(m) = &status.meeting => return Some(meeting_state(m)),
     Phase::Idle if loading => t!("Loading the model…"),
     // Translators: the app's state in the menu's header, after an error.
     Phase::Idle if status.error.is_some() => t!("Error"),
@@ -458,15 +461,12 @@ fn state(status: &Status) -> Option<String> {
   Some(state.to_string())
 }
 
-/// `Meeting 12:34`, and whether the microphone is paused.
-fn meeting_state(m: &MeetingStatus) -> String {
+/// `Recording the meeting: 12:34`, above Stop Recording; Pause My Microphone's check says when
+/// the microphone is paused.
+fn meeting_time(m: &MeetingStatus) -> String {
   let time = clock(m.began.elapsed());
-  // Translators: the menu's header while a meeting records, with its time: "Meeting 12:34".
-  let state = t!("Meeting {time}", time);
-  match m.mic_paused {
-    true => format!("{state} · {}", t!("microphone paused")),
-    false => state,
-  }
+  // Translators: the menu's line while a meeting records, with its time so far.
+  t!("Recording the meeting: {time}", time).to_string()
 }
 
 /// `12:34`, or `1:02:13` from an hour on.
@@ -697,9 +697,9 @@ mod tests {
     assert_eq!(mics(&back, false), want);
   }
 
-  /// Record Meeting while none records; while one does, Stop Recording and Pause My Microphone,
-  /// the header's time and the meeting icon, which only a dictation's beat; its warnings and the
-  /// unfinished meetings on top.
+  /// Record Meeting while none records; while one does, its time, Stop Recording and Pause My
+  /// Microphone, and the meeting icon, which only a dictation's beats; its warnings and the
+  /// unfinished meetings on top, each within the menu's width.
   #[test]
   fn a_meeting_shows_in_the_menu_and_the_icon() {
     let pick = Pick::default();
@@ -726,7 +726,7 @@ mod tests {
     assert_eq!(meeting(&items(&s, &[])), [(Action::RecordMeeting, false)]);
     assert_eq!(state(&s), None);
 
-    let quiet = "no sound from the system: is the call playing on another output?";
+    let quiet = "no sound from other apps for 2 minutes";
     s.meeting = Some(MeetingStatus {
       began: Instant::now() - Duration::from_secs(65),
       dir: PathBuf::new(),
@@ -737,11 +737,15 @@ mod tests {
     });
     let list = warnings(&fine, "f5", &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
-    let text = "No sound from the system: is the call playing on another output?";
-    assert_eq!(got, [(Warn::Status, text, false)]);
+    assert_eq!(got, [(Warn::Status, "No sound from other apps for 2 minutes", false)]);
     let want = [(Action::StopMeeting, false), (Action::PauseMic(true), false)];
     assert_eq!(meeting(&items(&s, &list)), want);
-    assert_eq!(state(&s).as_deref(), Some("Meeting 1:05"));
+    let time = |items: &[Item<Action>]| {
+      let time = items.iter().find(|i| i.action() == Some(&Action::MeetingTime)).unwrap();
+      (time.label().to_owned(), time.is_enabled())
+    };
+    assert_eq!(time(&items(&s, &list)), ("Recording the meeting: 1:05".into(), false));
+    assert_eq!(state(&s), None, "the header has no meeting");
     assert_eq!(icon(&s, &list), Icon::Meeting, "over the warning");
     s.state = Phase::Recording;
     assert_eq!(icon(&s, &list), Icon::Recording, "a dictation's first");
@@ -751,8 +755,19 @@ mod tests {
     s.meeting.as_mut().unwrap().mic_paused = true;
     let want = [(Action::StopMeeting, false), (Action::PauseMic(false), true)];
     assert_eq!(meeting(&items(&s, &[])), want);
-    assert_eq!(state(&s).as_deref(), Some("Meeting 1:05 · microphone paused"));
     assert_eq!(clock(Duration::from_secs(3733)), "1:02:13");
+    // The longest of the meeting's warnings, with their mark, fit the menu.
+    let longest = [
+      "No microphone: “Me” records silence",
+      "No sound on the default output for 2 minutes",
+      "No system audio: blocked by a policy",
+      "Try Again: transcript of Dec 31 23:59 failed",
+      "Unfinished meeting from Dec 31 23:59…",
+      "Recording the meeting: 10:02:13",
+    ];
+    for text in longest {
+      assert!(format!("⚠︎ {text}").chars().count() <= LABEL, "{text}");
+    }
 
     s.meeting = None;
     let (now, day) = (now_ms(), 86_400_000);
@@ -786,8 +801,8 @@ mod tests {
     s.meetings = Meetings { failed: vec![failed], ..Meetings::default() };
     let list = warnings(&fine, "f5", &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
-    let text = "The meeting's transcript failed: no disk. Try Again";
-    assert_eq!(got, [(Warn::FailedMeeting(0), text, true)]);
+    let text = format!("Try Again: transcript of {} failed: no disk", today.hm());
+    assert_eq!(got, [(Warn::FailedMeeting(0), text.as_str(), true)]);
     assert_eq!(note(&items(&s, &list)), None);
   }
 

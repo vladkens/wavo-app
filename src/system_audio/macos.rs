@@ -56,14 +56,14 @@ const MAX_SKIP: Duration = Duration::from_secs(1);
 
 pub(super) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
   if !available!(macos = 14.4) {
-    bail!("{}", t!("system audio needs macOS 14.4"));
+    bail!("{}", t!("needs macOS 14.4"));
   }
 
   match permissions::system_audio() {
     Access::Granted => {}
-    Access::Denied => bail!("{}", t!("Wavo isn't allowed to record it")),
-    Access::Restricted => bail!("{}", t!("a policy on this Mac doesn't allow it")),
-    _ => bail!("{}", t!("Wavo isn't allowed to record it yet")),
+    Access::Denied => bail!("{}", t!("not allowed")),
+    Access::Restricted => bail!("{}", t!("blocked by a policy")),
+    _ => bail!("{}", t!("not allowed yet")),
   }
 
   let tap = Tap::new()?;

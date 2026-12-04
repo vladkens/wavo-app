@@ -326,7 +326,7 @@ impl Meeting {
     }
 
     if let Some(e) = self.shared.system.opened().error {
-      list.push(t!("system audio isn't available: {e}", e));
+      list.push(t!("no system audio: {e}", e));
       return list;
     }
 
@@ -335,7 +335,13 @@ impl Meeting {
     let since = sound(&self.shared.them).unwrap_or(self.began());
     let quiet = now.saturating_duration_since(since) >= QUIET;
     if quiet && sound(&self.shared.me).is_some_and(|me| me > since) {
-      list.push(t!("no sound from the system: is the call playing on another output?").to_string());
+      let minutes = QUIET.as_secs() / 60;
+      let quiet = match cfg!(target_os = "macos") {
+        // The tap hears every app, whatever output it plays on.
+        true => t!("no sound from other apps for {minutes} minutes", minutes),
+        false => t!("no sound on the default output for {minutes} minutes", minutes),
+      };
+      list.push(quiet.to_string());
     }
 
     list

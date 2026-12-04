@@ -431,6 +431,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Warning(Warn::PastePortal) => allow_paste(),
     Action::Header
     | Action::MicNote
+    | Action::MeetingTime
     | Action::MeetingNote
     | Action::ModelChosen
     | Action::NoModels

@@ -138,6 +138,6 @@ impl RecordSink for Sink {
 
 impl Drop for Sink {
   fn drop(&mut self) {
-    self.feeder.fail(t!("the sound server ended the recording").to_string());
+    self.feeder.fail(t!("the sound server stopped it").to_string());
   }
 }
