@@ -18,14 +18,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
+use nimbo::activity::{self, ActivityOptions};
+use nimbo::clipboard::{Clipboard, SystemClipboard};
 use nimbo::focus::{self, Focused};
 use nimbo::hotkey::{Hotkeys, Listener};
 use nimbo::instance::{self, Claim, Instance};
 use nimbo::paste::{self, PORTAL_WAIT, Paste};
 use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
-use nimbo::tray::{Menu, Tray};
-use nimbo::{Clipboard, Main, Proxy, SystemClipboard, Window, autostart, input_source};
+use nimbo::tray::Tray;
+use nimbo::{Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t};
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -33,13 +35,13 @@ use wavo::hub::{self, Hub, ModelInfo};
 use crate::history::{self, Entry, History};
 use crate::hud::{self, Hud, Mode, Show};
 use crate::menu::{self, Action, Icon, Warn, Warning};
-use crate::session::{self, Handle, NotPasted, Phase, Request, Session, TextOutput, Update};
+use crate::session::{self, Handle, Input, NotPasted, Phase, Request, Session, TextOutput, Update};
 use crate::settings::{self, HudPosition, Settings};
 use crate::updater::{Act, State, UpdateWindow, Updater};
 use crate::window::{
   self, Download, Downloads, Export, Found, Import, Page, Pick, Prefs, Transfer, no_text,
 };
-use crate::{INFO, audio, transfer, updater};
+use crate::{INFO, audio, engine, transfer, updater};
 
 // How often Accessibility is checked while it is missing or the event tap is not running.
 const ACCESS_POLL: Duration = Duration::from_secs(2);
@@ -84,6 +86,8 @@ struct App {
   menu: Menu<Action>,
   hotkeys: Hotkeys,
   hud: HudWindow,
+  /// The language of the texts ([Settings::locale]), the one nimbo was told.
+  locale: Locale,
   handle: Handle,
   home: PathBuf,
   hub: Hub,
@@ -145,7 +149,7 @@ pub fn run(updated: Option<shipo::Error>) -> Result<()> {
     Claim::Primary(instance) => instance,
     Claim::Running => {
       let opened = instance::send_in(&home, instance::OPEN).is_ok();
-      let name = INFO.name;
+      let name = INFO.name();
       eprintln!("{name} is already running for {} (settings opened: {opened})", home.display());
       return Ok(());
     }
@@ -197,6 +201,11 @@ fn start(
   let observer = Box::new(|update: Update| {
     proxy().post(move |main| _ = with_app(|app| app.on_update(main, update)))
   });
+  // The language before any text: the session's warnings are made in it. nimbo reads the
+  // catalogs from a window's config, so the HUD opens first, hidden.
+  let locale = Settings::locale_at(&home.join(settings::FILE));
+  main.set_locale(locale);
+  let hud = open_hud(main, HudPosition::default(), false);
   let session = Session::start(config, GuiOutput, observer)?;
   let handle = session.handle();
   // The session has not told its settings yet: they are read from the file.
@@ -207,7 +216,9 @@ fn start(
   let hotkeys = {
     let handle = handle.clone();
     Hotkeys::new(move |edge| {
-      handle.input(edge.into());
+      if let Some(input) = Input::from_edge(edge) {
+        handle.input(input);
+      }
       // The layout as the key goes down and up, ahead of its change, which nimbo tells once a
       // burst of them ends: a switch just before the release decides the recording.
       proxy().post(|_| _ = with_app(App::tell_keyboard));
@@ -244,7 +255,8 @@ fn start(
     icon: Icon::Idle,
     menu: Menu::default(),
     hotkeys,
-    hud: open_hud(main, HudPosition::default(), false),
+    hud,
+    locale,
     handle,
     home,
     hub,
@@ -542,6 +554,16 @@ impl App {
   }
 
   fn on_update(&mut self, main: &mut Main, update: Update) {
+    // The windows redraw in the new language; the menu and the tooltip are made again below and
+    // the session's warnings once it checks the model again.
+    let locale = update.settings.locale();
+    if locale != self.locale {
+      self.locale = locale;
+      main.set_locale(locale);
+      self.tray.set_tooltip(&self.icon.description());
+      self.handle.check_model();
+    }
+
     // The session took the other history: the menu reads it from now on, the window too.
     if update.status.in_memory != self.in_memory {
       self.in_memory = update.status.in_memory;
@@ -559,7 +581,7 @@ impl App {
     }
 
     let status = &update.status;
-    let _ = self.hotkeys.set(&update.settings.hotkey); // its error shows in the menu
+    let _ = self.hotkeys.set(&[Hotkey::parse(&update.settings.hotkey).ok()]); // its error shows in the menu
     self.hotkeys.escape(status.state != Phase::Idle);
     let shown = self.hud.window.with(|h| h.mode()).unwrap_or(Mode::Hidden);
     let show = match status.state {
@@ -573,9 +595,9 @@ impl App {
         // microphone sends silence: no level to show.
         let denied = matches!(self.mic(), Access::Denied | Access::Restricted);
         let hint = match () {
-          _ if denied => Some("allow the microphone to record".to_owned()),
+          _ if denied => Some(t!("allow the microphone to record").to_string()),
           _ if self.pastes(&update.settings) && !self.accessibility => {
-            Some("allow Accessibility to paste".to_owned())
+            Some(t!("allow Accessibility to paste").to_string())
           }
           _ => hud::during(status),
         };
@@ -663,7 +685,7 @@ impl App {
   fn copy_last(&mut self) {
     let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
     if let Some(last) = last.filter(|l| !l.text.is_empty()) {
-      SystemClipboard.write(&last.text);
+      SystemClipboard.write(last.text.as_str().into());
     }
   }
 
@@ -769,7 +791,7 @@ impl App {
 
   /// The session looks again when they changed.
   fn read_models(&mut self) {
-    let found = window::ready(self.hub.downloaded(), |name| self.downloads.get(name));
+    let found = window::ready(engine::downloaded(&self.hub), |name| self.downloads.get(name));
     if found != self.found {
       self.found = found;
       self.handle.check_model();
@@ -788,7 +810,7 @@ impl App {
   /// False if it has no text.
   fn copy_recent(&mut self, i: usize) -> bool {
     let Some(e) = self.recent.get(i).filter(|e| !e.text.is_empty()) else { return false };
-    SystemClipboard.write(&e.text);
+    SystemClipboard.write(e.text.as_str().into());
     true
   }
 
@@ -809,17 +831,20 @@ impl App {
 
   fn warnings(&self, update: &Update) -> Vec<Warning> {
     let hotkeys = self.hotkeys.status();
+    let slot = hotkeys.slots.first().cloned().unwrap_or_default();
     // A listener that failed with nothing else holding the hotkey leaves it dead (Windows' hook,
     // X11's grab, the portal missing or refused): why shows, and with the portal Allow the
     // Hotkey… again.
     let listening = matches!(hotkeys.listener, Listener::Starting | Listener::Active);
-    let dead = hotkeys.listener == Listener::Failed && !hotkeys.fallback;
+    let dead = hotkeys.listener == Listener::Failed && !slot.fallback;
+    let refused = slot.error.or(hotkeys.listener_error.filter(|_| dead)).map(|e| e.to_string());
+    let unparsed = Hotkey::parse(&update.settings.hotkey).err().map(|e| e.to_string());
     let system = menu::System {
       // Nothing to ask for where only an administrator can allow it.
       accessibility: self.accessibility || needs_admin(),
-      hotkey_error: hotkeys.error.or(hotkeys.listener_error.filter(|_| dead)),
+      hotkey_error: unparsed.or(refused),
       hotkey_portal: nimbo::hotkey::start_asks() && !listening,
-      paste_portal: focus::hidden() && !nimbo::keys::ready(),
+      paste_portal: focus::hidden() && !nimbo::paste::ready(),
       no_microphone: self.mic() != Access::Granted,
       clipboard_unread: self.pastes(&update.settings)
         && update.settings.restores_clipboard()
@@ -848,7 +873,7 @@ impl App {
       self.tray.set_tooltip(&icon.description());
     }
 
-    let hotkey = self.hotkeys.status().hotkey.map(|h| h.label());
+    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
     let now = history::now_ms();
     let recent: Vec<String> = (self.recent.iter())
       .map(|e| {
@@ -1171,13 +1196,13 @@ impl window::Shell for AppShell {
   }
 
   fn autostart(&self) -> Result<autostart::State, String> {
-    autostart::state(&INFO)
+    autostart::state(&INFO).map_err(|e| e.to_string())
   }
 
   fn set_autostart(&self, on: bool) {
     let handle = self.handle.clone();
     spawn("autostart", move || {
-      let result = autostart::set(&INFO, on);
+      let result = autostart::set(&INFO, on).map_err(|e| e.to_string());
       if result.is_ok() {
         handle.edit_settings(move |s| s.autostart = on);
       }
@@ -1229,7 +1254,7 @@ impl window::Shell for AppShell {
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.export.clone());
     spawn("export", move || {
-      let _awake = nimbo::activity::begin("Exporting the history");
+      let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Exporting the history");
       user_initiated();
       let started = Instant::now();
       let result = transfer::export(&home, &file, progress(&state));
@@ -1266,7 +1291,7 @@ impl window::Shell for AppShell {
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.import.clone());
     spawn("import", move || {
-      let _awake = nimbo::activity::begin("Importing a history");
+      let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Importing a history");
       user_initiated();
       let started = Instant::now();
       let end = match transfer::import(&home, &file, progress(&state)) {
@@ -1314,11 +1339,11 @@ fn user_initiated() {
   };
 }
 
-/// `16.0 GB in 52.3 s, 306 MB/s` since `started`.
+/// `16000 MB in 52.3 s, 306 MB/s` since `started`, for the log: in English.
 fn rate(bytes: u64, started: Instant) -> String {
   let secs = started.elapsed().as_secs_f64();
-  let mbs = bytes as f64 / 1e6 / secs.max(0.001);
-  format!("{} in {secs:.1} s, {mbs:.0} MB/s", window::size_text(bytes))
+  let mb = bytes as f64 / 1e6;
+  format!("{mb:.0} MB in {secs:.1} s, {:.0} MB/s", mb / secs.max(0.001))
 }
 
 /// Marks a transfer running, unless one is: one at a time.
@@ -1371,8 +1396,8 @@ impl TextOutput for GuiOutput {
     // pasted any more, and nimbo's paste stops just before then, as a clipboard or a focus that
     // doesn't answer holds it (no ⌘V a minute late).
     let wait = if focus::hidden() { PORTAL_WAIT } else { MAIN_WAIT };
-    let deadline = Some(Instant::now() + wait - Duration::from_millis(100));
-    let opts = Paste { restore: !keep, target: target.clone(), deadline };
+    let deadline = Instant::now() + wait - Duration::from_millis(100);
+    let opts = Paste::new(target.clone()).restore(!keep).deadline(deadline);
     let (text, late) = (text.to_owned(), Arc::new(AtomicBool::new(false)));
     let gave_up = late.clone();
     let paste = move |_: &mut Main| {
@@ -1395,7 +1420,7 @@ impl TextOutput for GuiOutput {
     let gave_up = late.clone();
     let copy = move |_: &mut Main| {
       if !gave_up.load(Ordering::Acquire) {
-        SystemClipboard.write(&text);
+        SystemClipboard.write(text.as_str().into());
       }
     };
     proxy().call(copy, MAIN_WAIT).ok_or_else(|| {
@@ -1430,8 +1455,12 @@ fn busy() -> NotPasted {
 #[cfg(test)]
 #[test]
 fn a_target_moves_by_what_both_told() {
-  let at = |pid, window| Some(Focused { pid, name: "app".into(), window, secure: Ok(false) });
-  let (here, busy) = (at(7, Ok(None)), at(7, Err("no answer".into())));
+  let at = |pid, window| {
+    let mut f = Focused::default();
+    (f.pid, f.name, f.window) = (pid, "app".into(), window);
+    Some(f)
+  };
+  let (here, busy) = (at(7, Ok(None)), at(7, Err(nimbo::Error::System("no answer".into()))));
   assert!(!GuiOutput::moved(&here, &busy));
   assert!(GuiOutput::moved(&here, &at(8, Ok(None))), "another app");
   assert!(GuiOutput::moved(&None, &None), "Wayland");

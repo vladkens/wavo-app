@@ -1,0 +1,2328 @@
+# Italian translation of Wavo.
+# Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Wavo\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-04 10:00+0200\n"
+"PO-Revision-Date: 2026-11-18 06:00+0200\n"
+"Last-Translator: vladkens\n"
+"Language-Team: Italian\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/app.rs
+msgid "allow the microphone to record"
+msgstr "consenti l’accesso al microfono per registrare"
+
+#: src/app.rs
+msgid "allow Accessibility to paste"
+msgstr "consenti l’accessibilità per incollare"
+
+#: src/audio.rs
+msgid "no microphone: the lid is closed"
+msgstr "nessun microfono: il coperchio è chiuso"
+
+#: src/audio.rs
+msgid "no microphone found"
+msgstr "nessun microfono trovato"
+
+#: src/audio.rs
+#, rust-format
+msgid "the microphone {name} is not connected"
+msgstr "il microfono {name} non è collegato"
+
+#: src/audio.rs src/hud.rs
+#, rust-format
+msgid "could not open the microphone {name}: {e}"
+msgstr "impossibile aprire il microfono {name}: {e}"
+
+#: src/audio.rs
+#, rust-format
+msgid "{why}; using {used}"
+msgstr "{why}; viene usato {used}"
+
+#: src/audio.rs src/hud.rs
+#, rust-format
+msgid "{gave}, and there is no default microphone"
+msgstr "{gave}, e non c’è un microfono predefinito"
+
+#: src/audio.rs
+#, rust-format
+msgid "{gave}, and the default microphone {name} failed too: {e}"
+msgstr "{gave}, e anche il microfono predefinito {name} non ha funzionato: {e}"
+
+#: src/audio.rs
+#, rust-format
+msgid "the recording stopped: {failure}"
+msgstr "la registrazione si è interrotta: {failure}"
+
+#: src/audio.rs
+#, rust-format
+msgid "No sound from {device}: check the microphone"
+msgstr "Nessun suono da {device}: controlla il microfono"
+
+#: src/audio.rs
+#, rust-format
+msgid "the recording could not be saved: {e}"
+msgstr "impossibile salvare la registrazione: {e}"
+
+#: src/engine.rs
+#, rust-format
+msgid "could not load the model: {e}"
+msgstr "impossibile caricare il modello: {e}"
+
+#: src/engine.rs
+#, rust-format
+msgid "transcription failed: {e}"
+msgstr "trascrizione non riuscita: {e}"
+
+#: src/engine.rs
+msgid "the transcription was cancelled"
+msgstr "la trascrizione è stata annullata"
+
+#. Translators: a month as a date says it, "October" of "October 17": a genitive in Russian.
+#: src/history.rs
+msgid "January"
+msgstr "gennaio"
+
+#: src/history.rs
+msgid "February"
+msgstr "febbraio"
+
+#: src/history.rs
+msgid "March"
+msgstr "marzo"
+
+#: src/history.rs
+msgid "April"
+msgstr "aprile"
+
+#: src/history.rs
+msgid "May"
+msgstr "maggio"
+
+#: src/history.rs
+msgid "June"
+msgstr "giugno"
+
+#: src/history.rs
+msgid "July"
+msgstr "luglio"
+
+#: src/history.rs
+msgid "August"
+msgstr "agosto"
+
+#: src/history.rs
+msgid "September"
+msgstr "settembre"
+
+#: src/history.rs
+msgid "October"
+msgstr "ottobre"
+
+#: src/history.rs
+msgid "November"
+msgstr "novembre"
+
+#: src/history.rs
+msgid "December"
+msgstr "dicembre"
+
+#. Translators: a month short, as a date says it: "Oct" of "Oct 17".
+#: src/history.rs
+msgid "Jan"
+msgstr "gen"
+
+#: src/history.rs
+msgid "Feb"
+msgstr "feb"
+
+#: src/history.rs
+msgid "Mar"
+msgstr "mar"
+
+#: src/history.rs
+msgid "Apr"
+msgstr "apr"
+
+#: src/history.rs
+msgid "Jun"
+msgstr "giu"
+
+#: src/history.rs
+msgid "Jul"
+msgstr "lug"
+
+#: src/history.rs
+msgid "Aug"
+msgstr "ago"
+
+#: src/history.rs
+msgid "Sep"
+msgstr "set"
+
+#: src/history.rs
+msgid "Oct"
+msgstr "ott"
+
+#: src/history.rs
+msgid "Nov"
+msgstr "nov"
+
+#: src/history.rs
+msgid "Dec"
+msgstr "dic"
+
+#. Translators: a date, the month as the months above name it: "October 17".
+#: src/history.rs
+#, rust-format
+msgid "{month} {day}"
+msgstr "{day} {month}"
+
+#. Translators: a date, the month as the months above name it: "October 17, 2026".
+#: src/history.rs
+#, rust-format
+msgid "{month} {day}, {year}"
+msgstr "{day} {month} {year}"
+
+#: src/hud.rs
+#, rust-format
+msgid "not pasted: {why}"
+msgstr "non incollato: {why}"
+
+#: src/hud.rs
+msgid "copy failed"
+msgstr "copia non riuscita"
+
+#: src/hud.rs src/session.rs
+msgid "nothing recognized"
+msgstr "niente riconosciuto"
+
+#: src/hud.rs src/session.rs
+#, rust-format
+msgid "{model} could not be loaded: {error}"
+msgstr "impossibile caricare {model}: {error}"
+
+#. Translators: milliseconds, short: "420 ms".
+#: src/hud.rs
+#, rust-format
+msgid "{ms} ms"
+msgstr "{ms} ms"
+
+#: src/hud.rs
+msgid "model failed to load"
+msgstr "modello non caricato"
+
+#: src/hud.rs
+msgid "failed"
+msgstr "errore"
+
+#: src/hud.rs
+msgid "download a model"
+msgstr "scarica un modello"
+
+#: src/hud.rs src/session.rs
+#, rust-format
+msgid "could not start recording: {e}"
+msgstr "impossibile avviare la registrazione: {e}"
+
+#: src/hud.rs src/session.rs
+#, rust-format
+msgid "the recording failed: {e}"
+msgstr "registrazione non riuscita: {e}"
+
+#: src/hud.rs
+msgid "no microphone access"
+msgstr "nessun accesso al microfono"
+
+#: src/hud.rs src/session.rs
+msgid "no model is downloaded"
+msgstr "nessun modello scaricato"
+
+#: src/hud.rs
+msgid "no microphone: lid closed"
+msgstr "nessun microfono: coperchio chiuso"
+
+#: src/hud.rs
+msgid "no microphone"
+msgstr "nessun microfono"
+
+#: src/hud.rs
+msgid "microphone failed"
+msgstr "errore del microfono"
+
+#: src/hud.rs
+msgid "password field"
+msgstr "campo password"
+
+#: src/hud.rs
+msgid "focus moved"
+msgstr "focus spostato"
+
+#: src/hud.rs
+msgid "the app was too busy"
+msgstr "l’app era troppo occupata"
+
+#: src/hud.rs
+msgid "engine crashed"
+msgstr "il motore si è bloccato"
+
+#: src/hud.rs
+msgid "engine timed out"
+msgstr "il motore non risponde"
+
+#: src/hud.rs
+#, rust-format
+msgid "no sound from {device}"
+msgstr "nessun suono da {device}"
+
+#: src/menu.rs
+msgid "Slow transcription: install the GPU's driver"
+msgstr "Trascrizione lenta: installa il driver della GPU"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording"
+msgstr "{name} — registrazione"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — transcribing"
+msgstr "{name} — trascrizione"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — needs attention"
+msgstr "{name} — richiede attenzione"
+
+#: src/menu.rs
+msgid "Allow Accessibility…"
+msgstr "Consenti accessibilità…"
+
+#: src/menu.rs
+#, rust-format
+msgid "The hotkey “{label}” does not work: {e}"
+msgstr "La scorciatoia “{label}” non funziona: {e}"
+
+#: src/menu.rs
+msgid "Allow the Hotkey…"
+msgstr "Consenti la scorciatoia…"
+
+#: src/menu.rs
+msgid "Allow Paste…"
+msgstr "Consenti incolla…"
+
+#: src/menu.rs
+msgid "Allow Microphone…"
+msgstr "Consenti microfono…"
+
+#: src/menu.rs
+msgid "Secure Input is on…"
+msgstr "Inserimento sicuro attivo…"
+
+#: src/menu.rs
+msgid "Download a Speech Model…"
+msgstr "Scarica un modello vocale…"
+
+#: src/menu.rs
+#, rust-format
+msgid "{model} is not on disk…"
+msgstr "{model} non è sul disco…"
+
+#: src/menu.rs
+#, rust-format
+msgid "{model} does not load…"
+msgstr "{model} non si carica…"
+
+#: src/menu.rs
+msgid "unknown error"
+msgstr "errore sconosciuto"
+
+#: src/menu.rs
+#, rust-format
+msgid "The last dictation failed: {e}"
+msgstr "L’ultima dettatura non è riuscita: {e}"
+
+#: src/menu.rs
+#, rust-format
+msgid "Error: {e}"
+msgstr "Errore: {e}"
+
+#: src/menu.rs
+msgid "Copy Last Dictation"
+msgstr "Copia ultima dettatura"
+
+#: src/menu.rs
+msgid "Recent"
+msgstr "Recenti"
+
+#: src/menu.rs
+msgid "Unload Model"
+msgstr "Rimuovi il modello dalla memoria"
+
+#: src/menu.rs
+msgid "History…"
+msgstr "Cronologia…"
+
+#: src/menu.rs
+msgid "Settings…"
+msgstr "Impostazioni…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Quit {name}"
+msgstr "Esci da {name}"
+
+#: src/menu.rs
+#, rust-format
+msgid "Update Available: {version}…"
+msgstr "Aggiornamento disponibile: {version}…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Downloading Update: {done}%"
+msgstr "Download aggiornamento: {done}%"
+
+#: src/menu.rs
+msgid "Restarting to Update…"
+msgstr "Riavvio per l’aggiornamento…"
+
+#: src/menu.rs
+msgid "Update Failed…"
+msgstr "Aggiornamento non riuscito…"
+
+#: src/menu.rs
+msgid "Checking for Updates…"
+msgstr "Ricerca aggiornamenti…"
+
+#: src/menu.rs src/window.rs
+msgid "Check for Updates…"
+msgstr "Controlla aggiornamenti…"
+
+#: src/menu.rs src/window.rs
+msgid "System Default"
+msgstr "Predefinito di sistema"
+
+#: src/menu.rs
+msgid "No Microphone"
+msgstr "Nessun microfono"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} isn’t connected"
+msgstr "{name} non è collegato"
+
+#. Translators: a model in a list of models.
+#: src/menu.rs src/window.rs
+#, rust-format
+msgid "{name} (not on disk)"
+msgstr "{name} (non sul disco)"
+
+#: src/menu.rs
+msgid "No Model"
+msgstr "Nessun modello"
+
+#: src/menu.rs
+msgid "No Models Downloaded"
+msgstr "Nessun modello scaricato"
+
+#: src/menu.rs
+msgid "All Models…"
+msgstr "Tutti i modelli…"
+
+#: src/menu.rs
+msgid "Recording…"
+msgstr "Registrazione…"
+
+#: src/menu.rs
+msgid "Loading the model…"
+msgstr "Caricamento del modello…"
+
+#: src/menu.rs src/window.rs
+msgid "Transcribing…"
+msgstr "Trascrizione…"
+
+#. Translators: the app's state in the menu's header, after an error.
+#: src/menu.rs
+msgid "Error"
+msgstr "Errore"
+
+#: src/mic_start.rs
+msgid "Microphone is slow to start: reconnect it"
+msgstr "Il microfono è lento ad avviarsi: ricollegalo"
+
+#: src/session.rs
+msgid "couldn’t stop saving the history: dictations aren’t kept, see the log"
+msgstr ""
+"impossibile interrompere il salvataggio della cronologia: le dettature non "
+"vengono conservate, vedi il log"
+
+#: src/session.rs
+msgid "the saved history is deleted once the dictation, export or import ends"
+msgstr ""
+"la cronologia salvata verrà eliminata al termine della dettatura, "
+"dell’esportazione o dell’importazione"
+
+#: src/session.rs
+msgid "couldn’t open the saved history: dictations are kept until Wavo quits"
+msgstr ""
+"impossibile aprire la cronologia salvata: le dettature vengono conservate "
+"fino alla chiusura di Wavo"
+
+#: src/session.rs
+#, rust-format
+msgid "{model} is not on disk"
+msgstr "{model} non è sul disco"
+
+#: src/session.rs
+#, rust-format
+msgid "could not save the settings: {e}"
+msgstr "impossibile salvare le impostazioni: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "{chosen} is not on disk: {model} transcribes instead"
+msgstr "{chosen} non è sul disco: trascrive {model}"
+
+#: src/session.rs
+msgid "the model"
+msgstr "il modello"
+
+#: src/session.rs
+#, rust-format
+msgid "nothing recognized: {note}"
+msgstr "niente riconosciuto: {note}"
+
+#: src/session.rs
+#, rust-format
+msgid "entry {entry} could not be transcribed again: {why}"
+msgstr "impossibile ritrascrivere la voce {entry}: {why}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not open the history: {e}"
+msgstr "impossibile aprire la cronologia: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not delete the saved history: {e}"
+msgstr "impossibile eliminare la cronologia salvata: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "{model} understands {lang} only"
+msgstr "{model} conosce una sola lingua: {lang}"
+
+#: src/settings.rs
+#, rust-format
+msgid "{path}: {e}; using the defaults, the file kept as {kept}"
+msgstr ""
+"{path}: {e}; vengono usate le impostazioni predefinite, file conservato come "
+"{kept}"
+
+#: src/settings.rs
+#, rust-format
+msgid "{path}: {e}; using the defaults"
+msgstr "{path}: {e}; vengono usate le impostazioni predefinite"
+
+#: src/settings.rs
+#, rust-format
+msgid "{path} is invalid ({e}); using the defaults, the file kept as {kept}"
+msgstr ""
+"{path} non è valido ({e}); vengono usate le impostazioni predefinite, file "
+"conservato come {kept}"
+
+#. Translators: a language, as a list of languages names it.
+#: src/settings.rs
+msgid "Afrikaans"
+msgstr "Afrikaans"
+
+#: src/settings.rs
+msgid "Amharic"
+msgstr "Amarico"
+
+#: src/settings.rs
+msgid "Arabic"
+msgstr "Arabo"
+
+#: src/settings.rs
+msgid "Assamese"
+msgstr "Assamese"
+
+#: src/settings.rs
+msgid "Azerbaijani"
+msgstr "Azerbaigiano"
+
+#: src/settings.rs
+msgid "Bashkir"
+msgstr "Baschiro"
+
+#: src/settings.rs
+msgid "Belarusian"
+msgstr "Bielorusso"
+
+#: src/settings.rs
+msgid "Bulgarian"
+msgstr "Bulgaro"
+
+#: src/settings.rs
+msgid "Bengali"
+msgstr "Bengalese"
+
+#: src/settings.rs
+msgid "Tibetan"
+msgstr "Tibetano"
+
+#: src/settings.rs
+msgid "Breton"
+msgstr "Bretone"
+
+#: src/settings.rs
+msgid "Bosnian"
+msgstr "Bosniaco"
+
+#: src/settings.rs
+msgid "Catalan"
+msgstr "Catalano"
+
+#: src/settings.rs
+msgid "Czech"
+msgstr "Ceco"
+
+#: src/settings.rs
+msgid "Welsh"
+msgstr "Gallese"
+
+#: src/settings.rs
+msgid "Danish"
+msgstr "Danese"
+
+#: src/settings.rs
+msgid "German"
+msgstr "Tedesco"
+
+#: src/settings.rs
+msgid "Modern Greek"
+msgstr "Greco"
+
+#: src/settings.rs src/window.rs
+msgid "English"
+msgstr "Inglese"
+
+#: src/settings.rs
+msgid "Spanish"
+msgstr "Spagnolo"
+
+#: src/settings.rs
+msgid "Estonian"
+msgstr "Estone"
+
+#: src/settings.rs
+msgid "Basque"
+msgstr "Basco"
+
+#: src/settings.rs
+msgid "Persian"
+msgstr "Persiano"
+
+#: src/settings.rs
+msgid "Finnish"
+msgstr "Finlandese"
+
+#: src/settings.rs
+msgid "Faroese"
+msgstr "Faroese"
+
+#: src/settings.rs
+msgid "French"
+msgstr "Francese"
+
+#: src/settings.rs
+msgid "Galician"
+msgstr "Galiziano"
+
+#: src/settings.rs
+msgid "Gujarati"
+msgstr "Gujarati"
+
+#: src/settings.rs
+msgid "Hausa"
+msgstr "Hausa"
+
+#: src/settings.rs
+msgid "Hawaiian"
+msgstr "Hawaiano"
+
+#: src/settings.rs src/window.rs
+msgid "Hebrew"
+msgstr "Ebraico"
+
+#: src/settings.rs
+msgid "Hindi"
+msgstr "Hindi"
+
+#: src/settings.rs
+msgid "Croatian"
+msgstr "Croato"
+
+#: src/settings.rs
+msgid "Haitian"
+msgstr "Creolo haitiano"
+
+#: src/settings.rs
+msgid "Hungarian"
+msgstr "Ungherese"
+
+#: src/settings.rs
+msgid "Armenian"
+msgstr "Armeno"
+
+#: src/settings.rs
+msgid "Indonesian"
+msgstr "Indonesiano"
+
+#: src/settings.rs
+msgid "Icelandic"
+msgstr "Islandese"
+
+#: src/settings.rs
+msgid "Italian"
+msgstr "Italiano"
+
+#: src/settings.rs
+msgid "Japanese"
+msgstr "Giapponese"
+
+#: src/settings.rs
+msgid "Javanese"
+msgstr "Giavanese"
+
+#: src/settings.rs
+msgid "Georgian"
+msgstr "Georgiano"
+
+#: src/settings.rs
+msgid "Kazakh"
+msgstr "Kazako"
+
+#: src/settings.rs
+msgid "Khmer"
+msgstr "Khmer"
+
+#: src/settings.rs
+msgid "Kannada"
+msgstr "Kannada"
+
+#: src/settings.rs
+msgid "Korean"
+msgstr "Coreano"
+
+#: src/settings.rs
+msgid "Kirghiz"
+msgstr "Kirghiso"
+
+#: src/settings.rs
+msgid "Latin"
+msgstr "Latino"
+
+#: src/settings.rs
+msgid "Luxembourgish"
+msgstr "Lussemburghese"
+
+#: src/settings.rs
+msgid "Lingala"
+msgstr "Lingala"
+
+#: src/settings.rs
+msgid "Lao"
+msgstr "Lao"
+
+#: src/settings.rs
+msgid "Lithuanian"
+msgstr "Lituano"
+
+#: src/settings.rs
+msgid "Latvian"
+msgstr "Lettone"
+
+#: src/settings.rs
+msgid "Malagasy"
+msgstr "Malgascio"
+
+#: src/settings.rs
+msgid "Maori"
+msgstr "Maori"
+
+#: src/settings.rs
+msgid "Macedonian"
+msgstr "Macedone"
+
+#: src/settings.rs
+msgid "Malayalam"
+msgstr "Malayalam"
+
+#: src/settings.rs
+msgid "Mongolian"
+msgstr "Mongolo"
+
+#: src/settings.rs
+msgid "Marathi"
+msgstr "Marathi"
+
+#: src/settings.rs
+msgid "Malay"
+msgstr "Malese"
+
+#: src/settings.rs
+msgid "Maltese"
+msgstr "Maltese"
+
+#: src/settings.rs
+msgid "Burmese"
+msgstr "Birmano"
+
+#: src/settings.rs
+msgid "Nepali"
+msgstr "Nepalese"
+
+#: src/settings.rs
+msgid "Dutch"
+msgstr "Olandese"
+
+#: src/settings.rs
+msgid "Norwegian Nynorsk"
+msgstr "Nynorsk"
+
+#: src/settings.rs
+msgid "Norwegian"
+msgstr "Norvegese"
+
+#: src/settings.rs
+msgid "Occitan"
+msgstr "Occitano"
+
+#: src/settings.rs
+msgid "Panjabi"
+msgstr "Punjabi"
+
+#: src/settings.rs
+msgid "Polish"
+msgstr "Polacco"
+
+#: src/settings.rs
+msgid "Pushto"
+msgstr "Pashtu"
+
+#: src/settings.rs
+msgid "Portuguese"
+msgstr "Portoghese"
+
+#: src/settings.rs
+msgid "Romanian"
+msgstr "Rumeno"
+
+#: src/settings.rs src/window.rs
+msgid "Russian"
+msgstr "Russo"
+
+#: src/settings.rs
+msgid "Sanskrit"
+msgstr "Sanscrito"
+
+#: src/settings.rs
+msgid "Sindhi"
+msgstr "Sindhi"
+
+#: src/settings.rs
+msgid "Sinhala"
+msgstr "Singalese"
+
+#: src/settings.rs
+msgid "Slovak"
+msgstr "Slovacco"
+
+#: src/settings.rs
+msgid "Slovenian"
+msgstr "Sloveno"
+
+#: src/settings.rs
+msgid "Shona"
+msgstr "Shona"
+
+#: src/settings.rs
+msgid "Somali"
+msgstr "Somalo"
+
+#: src/settings.rs
+msgid "Albanian"
+msgstr "Albanese"
+
+#: src/settings.rs
+msgid "Serbian"
+msgstr "Serbo"
+
+#: src/settings.rs
+msgid "Sundanese"
+msgstr "Sundanese"
+
+#: src/settings.rs
+msgid "Swedish"
+msgstr "Svedese"
+
+#: src/settings.rs
+msgid "Swahili"
+msgstr "Swahili"
+
+#: src/settings.rs
+msgid "Tamil"
+msgstr "Tamil"
+
+#: src/settings.rs
+msgid "Telugu"
+msgstr "Telugu"
+
+#: src/settings.rs
+msgid "Tajik"
+msgstr "Tagico"
+
+#: src/settings.rs
+msgid "Thai"
+msgstr "Thailandese"
+
+#: src/settings.rs
+msgid "Turkmen"
+msgstr "Turkmeno"
+
+#: src/settings.rs
+msgid "Tagalog"
+msgstr "Tagalog"
+
+#: src/settings.rs
+msgid "Turkish"
+msgstr "Turco"
+
+#: src/settings.rs
+msgid "Tatar"
+msgstr "Tataro"
+
+#: src/settings.rs
+msgid "Ukrainian"
+msgstr "Ucraino"
+
+#: src/settings.rs
+msgid "Urdu"
+msgstr "Urdu"
+
+#: src/settings.rs
+msgid "Uzbek"
+msgstr "Uzbeko"
+
+#: src/settings.rs
+msgid "Vietnamese"
+msgstr "Vietnamita"
+
+#: src/settings.rs
+msgid "Yiddish"
+msgstr "Yiddish"
+
+#: src/settings.rs
+msgid "Yoruba"
+msgstr "Yoruba"
+
+#: src/settings.rs
+msgid "Yue Chinese"
+msgstr "Cantonese"
+
+#: src/settings.rs
+msgid "Chinese"
+msgstr "Cinese"
+
+#: src/transfer.rs
+#, rust-format
+msgid "no history in {folder}"
+msgstr "nessuna cronologia in {folder}"
+
+#: src/transfer.rs
+#, rust-format
+msgid "{file} is not an archive of Wavo’s Export"
+msgstr "{file} non è un archivio di esportazione di Wavo"
+
+#: src/transfer.rs
+#, rust-format
+msgid "{file} is from a newer Wavo ({version}): update this one first"
+msgstr ""
+"{file} proviene da una versione più recente di Wavo ({version}): aggiorna "
+"prima questa"
+
+#: src/transfer.rs
+#, rust-format
+msgid "{why}: no history in it"
+msgstr "{why}: non contiene cronologia"
+
+#: src/updater.rs
+msgid "Software Update"
+msgstr "Aggiornamento software"
+
+#: src/updater.rs
+msgid "Checking for updates…"
+msgstr "Ricerca aggiornamenti…"
+
+#: src/updater.rs
+#, rust-format
+msgid "Wavo {current} is the newest version."
+msgstr "Wavo {current} è la versione più recente."
+
+#: src/updater.rs
+msgid "You’re up to date!"
+msgstr "Wavo è aggiornato!"
+
+#: src/updater.rs
+msgid "A new version of Wavo is available!"
+msgstr "È disponibile una nuova versione di Wavo!"
+
+#: src/updater.rs
+#, rust-format
+msgid "Wavo {new} is out, you have {current}. Install it now?"
+msgstr "È uscito Wavo {new}, tu hai la {current}. Installarlo ora?"
+
+#: src/updater.rs
+msgid "Downloading the update…"
+msgstr "Download dell’aggiornamento…"
+
+#: src/updater.rs
+msgid "Installing the update…"
+msgstr "Installazione dell’aggiornamento…"
+
+#: src/updater.rs
+#, rust-format
+msgid "Wavo restarts as {new} once it can."
+msgstr "Wavo si riavvierà alla versione {new} appena possibile."
+
+#: src/updater.rs
+msgid "The update failed"
+msgstr "Aggiornamento non riuscito"
+
+#: src/updater.rs
+msgid "Couldn’t check for updates"
+msgstr "Impossibile verificare gli aggiornamenti"
+
+#: src/updater.rs src/window.rs
+#, rust-format
+msgid "{size} MB"
+msgstr "{size} MB"
+
+#: src/updater.rs
+#, rust-format
+msgid "{done} of {total}"
+msgstr "{done} di {total}"
+
+#: src/updater.rs
+msgid "Release notes"
+msgstr "Note di rilascio"
+
+#: src/updater.rs
+msgid "Skip This Version"
+msgstr "Salta questa versione"
+
+#: src/updater.rs
+msgid "Remind Me Later"
+msgstr "Ricordamelo più tardi"
+
+#: src/updater.rs
+msgid "Install Update"
+msgstr "Installa"
+
+#: src/updater.rs
+msgid "Close"
+msgstr "Chiudi"
+
+#: src/updater.rs src/window.rs
+msgid "Retry"
+msgstr "Riprova"
+
+#: src/updater.rs
+msgid "OK"
+msgstr "OK"
+
+#: src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "Annulla"
+
+#: src/updater.rs
+msgid "Hide"
+msgstr "Nascondi"
+
+#: src/window.rs
+msgid "General"
+msgstr "Generali"
+
+#: src/window.rs
+msgid "Models"
+msgstr "Modelli"
+
+#: src/window.rs
+msgid "History"
+msgstr "Cronologia"
+
+#: src/window.rs
+msgid "Advanced"
+msgstr "Avanzate"
+
+#: src/window.rs
+msgid "About"
+msgstr "Info"
+
+#: src/window.rs
+#, rust-format
+msgid "{chosen} is not on disk: {model} transcribes instead."
+msgstr "{chosen} non è sul disco: trascrive {model}."
+
+#: src/window.rs
+#, rust-format
+msgid "{chosen} is not on disk: download it again in Models, or pick another."
+msgstr ""
+"{chosen} non è sul disco: scaricalo di nuovo in Modelli o scegline un altro."
+
+#: src/window.rs
+msgid "Delete"
+msgstr "Elimina"
+
+#: src/window.rs
+msgid ""
+"Set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”, or macOS "
+"acts on it too."
+msgstr ""
+"In Impostazioni di Sistema › Tastiera imposta “Premi il tasto 🌐 per” su "
+"“Non fare nulla”, altrimenti anche macOS reagisce."
+
+#: src/window.rs
+msgid ""
+"Secure Input is on (a password field, or a terminal’s Secure Keyboard "
+"Entry): the shortcut works through a backup path, and Esc may not cancel."
+msgstr ""
+"Inserimento sicuro attivo (un campo password o l’opzione “Inserimento sicuro "
+"da tastiera” di un terminale): la scorciatoia funziona tramite un percorso "
+"di riserva ed Esc potrebbe non annullare."
+
+#: src/window.rs
+msgid ""
+"How the hotkey records: while you hold it, from one press to the next, or "
+"both (a short tap latches the recording on)."
+msgstr ""
+"Come la scorciatoia registra: finché la tieni premuta, da una pressione alla "
+"successiva, o entrambi (una pressione breve mantiene attiva la "
+"registrazione)."
+
+#: src/window.rs
+msgid ""
+"Automatic takes a USB microphone first, then the built-in one while the lid "
+"is open, then a wired one, and a Bluetooth headset only when there is no "
+"other: it records at call quality and loses the first words. System Default "
+"uses whatever the system picks."
+msgstr ""
+"“Automatico” sceglie prima un microfono USB, poi quello integrato finché il "
+"coperchio è aperto, poi uno cablato, e un auricolare Bluetooth solo se non "
+"ce ne sono altri: registra in qualità da chiamata e perde le prime parole. "
+"“Predefinito di sistema” usa quello scelto dal sistema."
+
+#: src/window.rs
+msgid ""
+"Automatic takes a USB microphone first, then the computer’s own or a wired "
+"one, and a Bluetooth headset only when there is no other: it records at call "
+"quality and loses the first words. System Default uses whatever the system "
+"picks."
+msgstr ""
+"“Automatico” sceglie prima un microfono USB, poi quello del computer o uno "
+"cablato, e un auricolare Bluetooth solo se non ce ne sono altri: registra in "
+"qualità da chiamata e perde le prime parole. “Predefinito di sistema” usa "
+"quello scelto dal sistema."
+
+#: src/window.rs
+msgid ""
+"Automatic and System Default both use the system’s input. Linux doesn’t tell "
+"Wavo how a microphone is attached, so neither skips a Bluetooth headset."
+msgstr ""
+"“Automatico” e “Predefinito di sistema” usano entrambi l’ingresso del "
+"sistema. Linux non dice a Wavo come è collegato un microfono, quindi nessuno "
+"dei due esclude un auricolare Bluetooth."
+
+#: src/window.rs
+msgid ""
+"The microphone takes longer and longer to start, so the first words get "
+"lost. Unplug it and plug it back in."
+msgstr ""
+"Il microfono impiega sempre più tempo ad avviarsi, così le prime parole si "
+"perdono. Scollegalo e ricollegalo."
+
+#: src/window.rs
+msgid "Turn Wavo on in Task Manager › Startup apps."
+msgstr "Attiva Wavo in Gestione attività › App di avvio."
+
+#: src/window.rs
+msgid "Allow Wavo in System Settings › General › Login Items."
+msgstr "Consenti Wavo in Impostazioni di Sistema › Generali › Elementi login."
+
+#: src/window.rs
+msgid ""
+"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
+"paste the clipboard gets back what it held, and a text that couldn’t be "
+"pasted stays on it; with pasting off, the text is only in History."
+msgstr ""
+"Attivo: il testo dettato resta negli appunti, incollato o no. Disattivo: "
+"dopo l’incolla gli appunti tornano al contenuto precedente, e un testo che "
+"non si è potuto incollare vi resta; con l’incolla disattivato, il testo è "
+"solo nella cronologia."
+
+#: src/window.rs
+msgid ""
+"The model tells the language of each dictation by itself. Short phrases, an "
+"accent or two languages mixed can mislead it: choose the language you speak, "
+"or Keyboard layout to follow the layout you type with."
+msgstr ""
+"Il modello riconosce da solo la lingua di ogni dettatura. Frasi brevi, un "
+"accento o due lingue mescolate possono ingannarlo: scegli la lingua che "
+"parli, o “Layout di tastiera” per seguire il layout con cui scrivi."
+
+#: src/window.rs
+msgid ""
+"With Keyboard layout, each language under Language goes to the model chosen "
+"there. This one takes a language set to it, one no model knows, and a layout "
+"of any other language."
+msgstr ""
+"Con “Layout di tastiera”, ogni lingua sotto “Lingua” va al modello scelto "
+"lì. Questo prende le lingue assegnate a lui, quelle che nessun modello "
+"conosce e i layout di tutte le altre lingue."
+
+#: src/window.rs
+msgid ""
+"Each dictation is in the language of the keyboard layout in use when it "
+"ends, with the model chosen for that language below. Switch the layout while "
+"you speak and the whole dictation follows it; the HUD shows the language."
+msgstr ""
+"Ogni dettatura è nella lingua del layout di tastiera attivo quando finisce, "
+"con il modello scelto per quella lingua qui sotto. Cambia layout mentre "
+"parli e tutta la dettatura lo segue; l’indicatore mostra la lingua."
+
+#: src/window.rs
+msgid ""
+"Adds a space after each paste. A paste into the same window less than 20 s "
+"after one that ended mid-sentence starts in lower case, unless its first "
+"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
+"in Russian and English, when you choose the language or the model has only "
+"one. In Russian, a number of more than one word, or from 11 to 19, is "
+"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
+"“1000”."
+msgstr ""
+"Aggiunge uno spazio dopo ogni incolla. Un incolla nella stessa finestra meno "
+"di 20 s dopo uno terminato a metà frase inizia in minuscolo, a meno che la "
+"prima parola sia in lettere latine. I suoni di esitazione come “э-э” e “um” "
+"vengono omessi in russo e in inglese, se scegli la lingua o il modello ne "
+"conosce una sola. In russo, un numero di più parole, o da 11 a 19, viene "
+"scritto in cifre: “семьдесят шестой” diventa “76-й” e “1 000” diventa “1000”."
+
+#: src/window.rs
+msgid ""
+"Wavo can’t put the clipboard back after a paste: allow it in System "
+"Settings › Privacy & Security › Paste from Other Apps."
+msgstr ""
+"Wavo non può ripristinare gli appunti dopo l’incolla: consentilo in "
+"Impostazioni di Sistema › Privacy e sicurezza › Incolla da altre app."
+
+#: src/window.rs
+msgid ""
+"Wavo records your voice through it while you hold the shortcut; the "
+"recording stays on this Mac."
+msgstr ""
+"Wavo registra la tua voce tramite il microfono mentre tieni premuta la "
+"scorciatoia; la registrazione resta su questo Mac."
+
+#: src/window.rs
+msgid ""
+"Wavo hears the shortcut in every app and pastes the text where you type "
+"through it."
+msgstr ""
+"Con l’accessibilità Wavo sente la scorciatoia in ogni app e incolla il testo "
+"dove scrivi."
+
+#: src/window.rs
+msgid ""
+"You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
+"can turn on Keep the text on the clipboard and paste with ⌘V."
+msgstr ""
+"Non sei amministratore di questo Mac, quindi Wavo non può incollare per te. "
+"Puoi attivare “Mantieni il testo negli appunti” e incollare con ⌘V."
+
+#: src/window.rs
+msgid ""
+"A single key needs Accessibility, which only an administrator can allow on "
+"this Mac. Use a combination like ⌥Space."
+msgstr ""
+"Un singolo tasto richiede l’accessibilità, che su questo Mac solo un "
+"amministratore può consentire. Usa una combinazione come ⌥Space."
+
+#: src/window.rs
+msgid "Hold to talk, or tap to start and stop"
+msgstr "Tieni premuto o premi per avviare/fermare"
+
+#: src/window.rs
+msgid "Hold to talk"
+msgstr "Tieni premuto per parlare"
+
+#: src/window.rs
+msgid "Tap to start and stop"
+msgstr "Premi per avviare/fermare"
+
+#: src/window.rs
+msgid "Dictation"
+msgstr "Dettatura"
+
+#: src/window.rs
+msgid "Microphone"
+msgstr "Microfono"
+
+#: src/window.rs
+msgid "Activation"
+msgstr "Attivazione"
+
+#: src/window.rs
+msgid "Shortcut"
+msgstr "Scorciatoia"
+
+#: src/window.rs
+msgid "Output"
+msgstr "Output"
+
+#: src/window.rs
+msgid "Paste the text into the app you dictate in"
+msgstr "Incolla il testo nell’app in cui detti"
+
+#: src/window.rs
+msgid "Keep the text on the clipboard"
+msgstr "Mantieni il testo negli appunti"
+
+#: src/window.rs
+msgid "Clean up the text"
+msgstr "Ripulisci il testo"
+
+#: src/window.rs
+msgid "Startup"
+msgstr "Avvio"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavo ha bisogno di due permessi"
+
+#: src/window.rs
+msgid "Wavo needs a permission"
+msgstr "Wavo ha bisogno di un permesso"
+
+#: src/window.rs
+msgid "Accessibility"
+msgstr "Accessibilità"
+
+#: src/window.rs
+msgid "Allow"
+msgstr "Consenti"
+
+#: src/window.rs
+msgid "Open Settings"
+msgstr "Apri Impostazioni"
+
+#: src/window.rs
+msgid "Back to the default shortcut"
+msgstr "Ripristina la scorciatoia predefinita"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "Scarica altri…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "Rilevamento automatico"
+
+#: src/window.rs
+msgid "Keyboard layout"
+msgstr "Layout di tastiera"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (non prevista per il modello)"
+
+#: src/window.rs
+msgid "Default model"
+msgstr "Modello predefinito"
+
+#: src/window.rs
+msgid "Model"
+msgstr "Modello"
+
+#: src/window.rs
+msgid "Download a Model…"
+msgstr "Scarica un modello…"
+
+#: src/window.rs
+msgid "Language"
+msgstr "Lingua"
+
+#: src/window.rs
+#, rust-format
+msgid "{model} knows {lang} only, so every dictation is in {lang}."
+msgstr ""
+"{model} conosce una sola lingua ({lang}), quindi ogni dettatura è in questa "
+"lingua."
+
+#. Translators: no model, as the default model of a keyboard language.
+#: src/window.rs
+msgid "none"
+msgstr "nessuno"
+
+#. Translators: a model in a list of models.
+#: src/window.rs
+#, rust-format
+msgid "{default} (default)"
+msgstr "{default} (predefinito)"
+
+#: src/window.rs
+msgid ""
+"After each dictation the HUD shows for a second how long the text took after "
+"the stop."
+msgstr ""
+"Dopo ogni dettatura l’indicatore mostra per un secondo quanto ha impiegato "
+"il testo dopo lo stop."
+
+#: src/window.rs
+msgid ""
+"The HUD shows the words as you speak, recognized again every half second. "
+"The text pasted is still recognized from the whole recording after the stop. "
+"On by default on a Mac or with a discrete GPU: an integrated one is kept "
+"busy while you speak."
+msgstr ""
+"L’indicatore mostra le parole mentre parli, riconosciute di nuovo ogni mezzo "
+"secondo. Il testo incollato viene comunque riconosciuto dall’intera "
+"registrazione dopo lo stop. Attivo per impostazione predefinita su un Mac o "
+"con una GPU dedicata: una integrata resta occupata mentre parli."
+
+#: src/window.rs
+msgid ""
+"Frees the model's memory after Wavo has been idle this long. The next "
+"dictation loads it again, which takes a moment."
+msgstr ""
+"Libera la memoria del modello dopo che Wavo è rimasto inattivo per questo "
+"tempo. La dettatura successiva lo ricarica, il che richiede un momento."
+
+#: src/window.rs
+msgid ""
+"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
+"fraction of the energy. Each new version of Wavo prepares such a model once, "
+"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
+"always run on the GPU."
+msgstr ""
+"I modelli contrassegnati ANE girano sul Neural Engine: veloci come sulla GPU "
+"con una frazione dell’energia. Ogni nuova versione di Wavo prepara un "
+"modello del genere una volta, in background (10–30 s); nel frattempo gira "
+"sulla GPU. Gli altri modelli girano sempre sulla GPU."
+
+#: src/window.rs
+msgid ""
+"A .zip that Wavo exported, here or on another computer: the dictations this "
+"history does not have are added with their recordings; the settings stay as "
+"they are."
+msgstr ""
+"Un .zip esportato da Wavo, qui o su un altro computer: le dettature che "
+"mancano in questa cronologia vengono aggiunte con le registrazioni; le "
+"impostazioni restano invariate."
+
+#: src/window.rs
+msgid ""
+"The history, its recordings and the settings, into a .zip archive: Import "
+"brings it back, here or on another computer."
+msgstr ""
+"La cronologia, le sue registrazioni e le impostazioni in un archivio .zip: "
+"“Importa” le riporta, qui o su un altro computer."
+
+#: src/window.rs
+msgid "Off while the history is kept until Wavo quits"
+msgstr ""
+"Non disponibile finché la cronologia è conservata fino alla chiusura di Wavo"
+
+#: src/window.rs
+msgid ""
+"Deletes every dictation saved on disk and its recording. The ones kept until "
+"Wavo quits stay."
+msgstr ""
+"Elimina tutte le dettature salvate sul disco e le loro registrazioni. Quelle "
+"conservate fino alla chiusura di Wavo restano."
+
+#: src/window.rs
+msgid "No dictations saved"
+msgstr "Nessuna dettatura salvata"
+
+#: src/window.rs
+msgid "Deleted once the dictation, export or import ends"
+msgstr ""
+"Verrà eliminata al termine della dettatura, esportazione o importazione"
+
+#: src/window.rs
+msgid ""
+"Wavo looks for a new version at launch and once a day; the menu says when "
+"there is one. Off, it looks only when you choose Check for Updates."
+msgstr ""
+"Wavo cerca una nuova versione all’avvio e una volta al giorno; il menu lo "
+"segnala quando ce n’è una. Se disattivo, cerca solo quando scegli “Controlla "
+"aggiornamenti”."
+
+#: src/window.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "Questa copia di Wavo non si aggiorna da sola."
+
+#: src/window.rs
+msgid "Bottom of the screen"
+msgstr "In basso sullo schermo"
+
+#: src/window.rs
+msgid "Top of the screen"
+msgstr "In alto sullo schermo"
+
+#. Translators: a look of the HUD, its background a gradient.
+#: src/window.rs
+msgid "Gradient"
+msgstr "Sfumato"
+
+#. Translators: a look of the HUD, its background one colour.
+#: src/window.rs
+msgid "Plain"
+msgstr "Tinta unita"
+
+#. Translators: when to unload the model.
+#: src/window.rs
+msgid "Never"
+msgstr "Mai"
+
+#: src/window.rs
+msgid "Right after each dictation"
+msgstr "Subito dopo ogni dettatura"
+
+#: src/window.rs
+msgid "After 2 minutes"
+msgstr "Dopo 2 minuti"
+
+#: src/window.rs
+msgid "After 5 minutes"
+msgstr "Dopo 5 minuti"
+
+#: src/window.rs
+msgid "After 10 minutes"
+msgstr "Dopo 10 minuti"
+
+#: src/window.rs
+msgid "After 15 minutes"
+msgstr "Dopo 15 minuti"
+
+#: src/window.rs
+msgid "After 60 minutes"
+msgstr "Dopo 60 minuti"
+
+#: src/window.rs
+msgid "Until Wavo quits"
+msgstr "Fino alla chiusura di Wavo"
+
+#. Translators: how long to keep the history.
+#: src/window.rs
+msgid "Forever"
+msgstr "Per sempre"
+
+#: src/window.rs
+msgid "The last 100 dictations"
+msgstr "Le ultime 100 dettature"
+
+#: src/window.rs
+msgid "The last 1,000 dictations"
+msgstr "Le ultime 1.000 dettature"
+
+#: src/window.rs
+msgid "The last 10,000 dictations"
+msgstr "Le ultime 10.000 dettature"
+
+#: src/window.rs
+msgid "3 days"
+msgstr "3 giorni"
+
+#: src/window.rs
+msgid "2 weeks"
+msgstr "2 settimane"
+
+#: src/window.rs
+msgid "3 months"
+msgstr "3 mesi"
+
+#. Translators: the app's language, the system's.
+#: src/window.rs
+msgid "System"
+msgstr "Lingua di sistema"
+
+#: src/window.rs
+msgid "App"
+msgstr "App"
+
+#: src/window.rs
+msgid "Unload the model"
+msgstr "Rimuovi il modello dalla memoria"
+
+#: src/window.rs
+msgid "Use the Neural Engine"
+msgstr "Usa il Neural Engine"
+
+#: src/window.rs
+msgid "Check for updates"
+msgstr "Controlla aggiornamenti"
+
+#: src/window.rs
+msgid "HUD"
+msgstr "Indicatore"
+
+#: src/window.rs
+msgid "Show the HUD at"
+msgstr "Posizione"
+
+#: src/window.rs
+msgid "HUD style"
+msgstr "Stile"
+
+#: src/window.rs
+msgid "Show the text while speaking"
+msgstr "Mostra il testo mentre parli"
+
+#: src/window.rs
+msgid "Show the transcription time"
+msgstr "Mostra il tempo di trascrizione"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"Until Wavo quits: the last {n} dictation stays in memory for History and the "
+"menu, without its audio, and nothing is saved to disk."
+msgid_plural ""
+"Until Wavo quits: the last {n} dictations stay in memory for History and the "
+"menu, without their audio, and nothing is saved to disk."
+msgstr[0] ""
+"Fino alla chiusura di Wavo: l’ultima {n} dettatura resta in memoria per la "
+"cronologia e il menu, senza audio, e nulla viene salvato sul disco."
+msgstr[1] ""
+"Fino alla chiusura di Wavo: le ultime {n} dettature restano in memoria per "
+"la cronologia e il menu, senza audio, e nulla viene salvato sul disco."
+
+#: src/window.rs
+msgid "Keep the history"
+msgstr "Conserva la cronologia"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "Mostra in {app}"
+
+#: src/window.rs
+#, rust-format
+msgid "Exported · {size}"
+msgstr "Esportato · {size}"
+
+#: src/window.rs
+msgid "Copying the history…"
+msgstr "Copia della cronologia…"
+
+#: src/window.rs
+msgid "Reading the archive…"
+msgstr "Lettura dell’archivio…"
+
+#: src/window.rs
+msgid "Delete All…"
+msgstr "Elimina tutto…"
+
+#: src/window.rs
+msgid "Export…"
+msgstr "Esporta…"
+
+#: src/window.rs
+msgid "Import…"
+msgstr "Importa…"
+
+#: src/window.rs
+msgid "Saved history"
+msgstr "Cronologia salvata"
+
+#. Translators: the title of the save panel of Export….
+#: src/window.rs
+msgid "Export"
+msgstr "Esporta"
+
+#. Translators: the title of the open panel of Import….
+#: src/window.rs
+msgid "Import"
+msgstr "Importa"
+
+#: src/window.rs
+msgid "Delete 1 dictation and its recording?"
+msgstr "Eliminare 1 dettatura e la sua registrazione?"
+
+#: src/window.rs
+#, rust-format
+msgid "Delete all {count} dictations and their recordings?"
+msgid_plural "Delete all {count} dictations and their recordings?"
+msgstr[0] "Eliminare {count} dettatura e la sua registrazione?"
+msgstr[1] "Eliminare tutte le {count} dettature e le loro registrazioni?"
+
+#: src/window.rs
+msgid "This can’t be undone."
+msgstr "Questa azione non può essere annullata."
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"Models: the downloaded models, in the Hugging Face cache, which other apps "
+"that use Hugging Face models share. Deleting a model on Models frees its "
+"space.\n"
+"{models}\n"
+"\n"
+"Recordings: the audio of every dictation in the history, a folder a day. A "
+"dictation deleted from the history takes its recording with it.\n"
+"{recordings}"
+msgstr ""
+"Modelli: i modelli scaricati, nella cache di Hugging Face, condivisa con "
+"altre app che usano modelli Hugging Face. Eliminare un modello in Modelli ne "
+"libera lo spazio.\n"
+"{models}\n"
+"\n"
+"Registrazioni: l’audio di ogni dettatura della cronologia, una cartella al "
+"giorno. Una dettatura eliminata dalla cronologia porta con sé la sua "
+"registrazione.\n"
+"{recordings}"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "Registrazioni"
+
+#: src/window.rs
+msgid "Launch at login"
+msgstr "Apri al login"
+
+#: src/window.rs
+msgid "Could not delete the dictations"
+msgstr "Impossibile eliminare le dettature"
+
+#: src/window.rs
+msgid "Could not delete the dictation"
+msgstr "Impossibile eliminare la dettatura"
+
+#: src/window.rs
+msgid "Could not transcribe it again"
+msgstr "Impossibile ritrascriverla"
+
+#: src/window.rs
+msgid "Could not put the previous text back"
+msgstr "Impossibile ripristinare il testo precedente"
+
+#: src/window.rs
+msgid "Could not delete the history"
+msgstr "Impossibile eliminare la cronologia"
+
+#: src/window.rs
+#, rust-format
+msgid "Couldn’t turn it on: {e}"
+msgstr "Impossibile attivare: {e}"
+
+#: src/window.rs
+#, rust-format
+msgid "Couldn’t turn it off: {e}"
+msgstr "Impossibile disattivare: {e}"
+
+#: src/window.rs
+#, rust-format
+msgid "Automatic ({device})"
+msgstr "Automatico ({device})"
+
+#: src/window.rs
+msgid "Automatic"
+msgstr "Automatico"
+
+#: src/window.rs
+msgid "Automatic (none: the lid is closed)"
+msgstr "Automatico (nessuno: coperchio chiuso)"
+
+#: src/window.rs
+#, rust-format
+msgid "System Default ({device})"
+msgstr "Predefinito di sistema ({device})"
+
+#: src/window.rs
+#, rust-format
+msgid "{device} (not connected)"
+msgstr "{device} (non collegato)"
+
+#: src/window.rs
+#, rust-format
+msgid "{device} (the lid is closed)"
+msgstr "{device} (coperchio chiuso)"
+
+#: src/window.rs
+#, rust-format
+msgid "{name} isn’t connected: Wavo records with {other}"
+msgstr "{name} non è collegato: Wavo registra con {other}"
+
+#: src/window.rs
+#, rust-format
+msgid "{name} isn’t connected: Wavo records with the system’s input"
+msgstr "{name} non è collegato: Wavo registra con l’ingresso del sistema"
+
+#: src/window.rs
+#, rust-format
+msgid "{name} isn’t connected, and there is no other microphone"
+msgstr "{name} non è collegato e non c’è un altro microfono"
+
+#: src/window.rs
+msgid "Only a Bluetooth mic: the sound is worse"
+msgstr "Solo un microfono Bluetooth: l’audio è peggiore"
+
+#: src/window.rs
+#, rust-format
+msgid "{size} GB"
+msgstr "{size} GB"
+
+#: src/window.rs
+#, rust-format
+msgid "{size} KB"
+msgstr "{size} KB"
+
+#. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
+#: src/window.rs
+msgid ","
+msgstr "."
+
+#: src/window.rs
+#, rust-format
+msgid "{done} of {total} GB"
+msgstr "{done} di {total} GB"
+
+#: src/window.rs
+#, rust-format
+msgid "{done} of {total} MB"
+msgstr "{done} di {total} MB"
+
+#: src/window.rs
+msgid "All languages"
+msgstr "Tutte le lingue"
+
+#: src/window.rs
+#, rust-format
+msgid "WER {wer}%"
+msgstr "WER {wer}%"
+
+#: src/window.rs
+msgid "Errors per 100 characters"
+msgstr "Errori ogni 100 caratteri"
+
+#: src/window.rs
+msgid "Errors per 100 words"
+msgstr "Errori ogni 100 parole"
+
+#: src/window.rs
+msgid "The default model"
+msgstr "Il modello predefinito"
+
+#: src/window.rs
+#, rust-format
+msgid "The fewest errors in {lang}, but lowercase without punctuation"
+msgstr "{lang}: il minor numero di errori, ma in minuscolo senza punteggiatura"
+
+#: src/window.rs
+#, rust-format
+msgid "Best balance of accuracy and speed in {lang}"
+msgstr "{lang}: miglior equilibrio tra precisione e velocità"
+
+#: src/window.rs
+#, rust-format
+msgid "No accuracy data for {lang} yet: the best general model"
+msgstr ""
+"{lang}: ancora nessun dato sulla precisione, il miglior modello generale"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} model"
+msgid_plural "{n} models"
+msgstr[0] "{n} modello"
+msgstr[1] "{n} modelli"
+
+#: src/window.rs
+#, rust-format
+msgid "The speed baseline ({times})"
+msgstr "Il riferimento di velocità ({times})"
+
+#: src/window.rs
+msgid "As fast as whisper-turbo"
+msgstr "Veloce come whisper-turbo"
+
+#: src/window.rs
+#, rust-format
+msgid "{times} the speed of whisper-turbo"
+msgstr "{times} la velocità di whisper-turbo"
+
+#: src/window.rs
+#, rust-format
+msgid "{times} faster than whisper-turbo"
+msgstr "{times} più veloce di whisper-turbo"
+
+#: src/window.rs
+msgid "Search models"
+msgstr "Cerca modelli"
+
+#: src/window.rs
+#, rust-format
+msgid "No model recognizes {lang} well yet."
+msgstr "{lang}: nessun modello riconosce ancora bene questa lingua."
+
+#: src/window.rs
+msgid "Downloaded"
+msgstr "Scaricati"
+
+#: src/window.rs
+msgid "No model yet"
+msgstr "Ancora nessun modello"
+
+#: src/window.rs
+msgid "Download the recommended one below to start dictating."
+msgstr "Scarica quello consigliato qui sotto per iniziare a dettare."
+
+#: src/window.rs
+msgid "Available"
+msgstr "Disponibili"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} more, not measured yet"
+msgid_plural "{n} more, not measured yet"
+msgstr[0] "Altro {n}, non ancora misurato"
+msgstr[1] "Altri {n}, non ancora misurati"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} more, not measured in {lang}"
+msgid_plural "{n} more, not measured in {lang}"
+msgstr[0] "Altro {n}, non misurato ({lang})"
+msgstr[1] "Altri {n}, non misurati ({lang})"
+
+#: src/window.rs
+msgid "Other models"
+msgstr "Altri modelli"
+
+#: src/window.rs
+#, rust-format
+msgid "Too many errors in {lang}"
+msgstr "{lang}: troppi errori"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} more"
+msgid_plural "{n} more"
+msgstr[0] "Altro {n}"
+msgstr[1] "Altri {n}"
+
+#: src/window.rs
+msgid "No model matches."
+msgstr "Nessun modello corrispondente."
+
+#: src/window.rs
+#, rust-format
+msgid "Delete {n} Model…"
+msgid_plural "Delete {n} Models…"
+msgstr[0] "Elimina {n} modello…"
+msgstr[1] "Elimina {n} modelli…"
+
+#: src/window.rs
+#, rust-format
+msgid "Delete {model}?"
+msgstr "Eliminare {model}?"
+
+#: src/window.rs
+#, rust-format
+msgid "It frees {size} in the Hugging Face cache. You can download it again."
+msgstr "Libera {size} nella cache di Hugging Face. Puoi scaricarlo di nuovo."
+
+#: src/window.rs
+#, rust-format
+msgid "Delete {n} model?"
+msgid_plural "Delete {n} models?"
+msgstr[0] "Eliminare {n} modello?"
+msgstr[1] "Eliminare {n} modelli?"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"They free {size} in the Hugging Face cache. You can download them again."
+msgstr "Liberano {size} nella cache di Hugging Face. Puoi scaricarli di nuovo."
+
+#: src/window.rs
+#, rust-format
+msgid "{model} is in use and stays."
+msgstr "{model} è in uso e resta."
+
+#: src/window.rs
+#, rust-format
+msgid "{models} and {last} are in use and stay."
+msgstr "{models} e {last} sono in uso e restano."
+
+#: src/window.rs
+msgid "In use"
+msgstr "In uso"
+
+#: src/window.rs
+msgid "Use"
+msgstr "Usa"
+
+#: src/window.rs
+msgid "In use: choose another to delete it"
+msgstr "In uso: scegline un altro per eliminarlo"
+
+#: src/window.rs
+msgid "In use until the dictation ends"
+msgstr "In uso fino al termine della dettatura"
+
+#: src/window.rs
+msgid "Delete…"
+msgstr "Elimina…"
+
+#: src/window.rs
+#, rust-format
+msgid " · {rate} MB/s"
+msgstr " · {rate} MB/s"
+
+#: src/window.rs
+msgid "Preparing for the Neural Engine…"
+msgstr "Preparazione per il Neural Engine…"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "Download non riuscito: {e}"
+
+#: src/window.rs
+msgid "Download"
+msgstr "Scarica"
+
+#: src/window.rs
+msgid "Cancel the download"
+msgstr "Annulla il download"
+
+#: src/window.rs
+msgid "Open the model’s page on Hugging Face"
+msgstr "Apri la pagina del modello su Hugging Face"
+
+#: src/window.rs
+msgid "Recommended"
+msgstr "Consigliato"
+
+#: src/window.rs
+msgid " · no punctuation"
+msgstr " · senza punteggiatura"
+
+#: src/window.rs
+msgid "Runs on the Apple Neural Engine"
+msgstr "Gira sull’Apple Neural Engine"
+
+#. Translators: the languages a speech model knows.
+#: src/window.rs
+msgid "100 languages"
+msgstr "100 lingue"
+
+#: src/window.rs
+msgid "21 languages"
+msgstr "21 lingue"
+
+#: src/window.rs
+msgid "25 European languages"
+msgstr "25 lingue europee"
+
+#: src/window.rs
+msgid "99 languages"
+msgstr "99 lingue"
+
+#: src/window.rs
+msgid "Russian and English"
+msgstr "Russo e inglese"
+
+#: src/window.rs
+msgid "Russian, English, Kazakh, Kyrgyz and Uzbek"
+msgstr "Russo, inglese, kazako, kirghiso e uzbeko"
+
+#: src/window.rs
+msgid "Taiwanese Mandarin and English"
+msgstr "Mandarino taiwanese e inglese"
+
+#: src/window.rs
+msgid "Ukrainian and English"
+msgstr "Ucraino e inglese"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not export: {e}"
+msgstr "Esportazione non riuscita: {e}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not import: {e}"
+msgstr "Importazione non riuscita: {e}"
+
+#: src/window.rs
+msgid "Nothing new: all of its dictations are here"
+msgstr "Niente di nuovo: tutte le sue dettature sono già qui"
+
+#: src/window.rs
+#, rust-format
+msgid "Added {n} dictation"
+msgid_plural "Added {n} dictations"
+msgstr[0] "Aggiunta {n} dettatura"
+msgstr[1] "Aggiunte {n} dettature"
+
+#: src/window.rs
+#, rust-format
+msgid " · {n} recording not copied"
+msgid_plural " · {n} recordings not copied"
+msgstr[0] " · {n} registrazione non copiata"
+msgstr[1] " · {n} registrazioni non copiate"
+
+#: src/window.rs
+msgid "Could not open the history: see the log"
+msgstr "Impossibile aprire la cronologia: vedi il log"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not read the history: {e}"
+msgstr "Impossibile leggere la cronologia: {e}"
+
+#: src/window.rs
+msgid "Today"
+msgstr "Oggi"
+
+#: src/window.rs
+#, rust-format
+msgid "Yesterday, {date}"
+msgstr "Ieri, {date}"
+
+#. Translators: seconds, short: "4.2 s".
+#: src/window.rs
+#, rust-format
+msgid "{seconds} s"
+msgstr "{seconds} s"
+
+#: src/window.rs
+#, rust-format
+msgid "no text · {model}"
+msgstr "nessun testo · {model}"
+
+#: src/window.rs
+msgid "no text"
+msgstr "nessun testo"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} dictation · {time}"
+msgid_plural "{n} dictations · {time}"
+msgstr[0] "{n} dettatura · {time}"
+msgstr[1] "{n} dettature · {time}"
+
+#: src/window.rs
+msgid "Its recording isn’t kept"
+msgstr "La registrazione non è conservata"
+
+#: src/window.rs
+msgid "Search dictations"
+msgstr "Cerca dettature"
+
+#: src/window.rs
+msgid "No dictations yet: hold the shortcut and speak."
+msgstr "Ancora nessuna dettatura: tieni premuta la scorciatoia e parla."
+
+#: src/window.rs
+msgid "No dictations since Wavo started: they’re kept only until it quits."
+msgstr ""
+"Nessuna dettatura dall’avvio di Wavo: vengono conservate solo fino alla "
+"chiusura."
+
+#: src/window.rs
+msgid "Nothing found"
+msgstr "Nessun risultato"
+
+#: src/window.rs
+msgid "Select a dictation to see all of its text."
+msgstr "Seleziona una dettatura per vederne tutto il testo."
+
+#: src/window.rs
+#, rust-format
+msgid "{n} dictation selected"
+msgid_plural "{n} dictations selected"
+msgstr[0] "{n} dettatura selezionata"
+msgstr[1] "{n} dettature selezionate"
+
+#: src/window.rs
+msgid "Transcribe Again"
+msgstr "Trascrivi di nuovo"
+
+#: src/window.rs
+msgid "Restore the Previous Text"
+msgstr "Ripristina il testo precedente"
+
+#. Translators: minutes, short: "12 min".
+#: src/window.rs
+#, rust-format
+msgid "{minutes} min"
+msgstr "{minutes} min"
+
+#. Translators: hours, short: "312 h".
+#: src/window.rs
+#, rust-format
+msgid "{hours} h"
+msgstr "{hours} h"
+
+#: src/window.rs
+#, rust-format
+msgid "{count} dictation · {spoken}"
+msgid_plural "{count} dictations · {spoken}"
+msgstr[0] "{count} dettatura · {spoken}"
+msgstr[1] "{count} dettature · {spoken}"
+
+#: src/window.rs
+msgid " · kept until Wavo quits"
+msgstr " · conservate fino alla chiusura di Wavo"
+
+#: src/window.rs
+#, rust-format
+msgid " · since {since}"
+msgstr " · dal {since}"
+
+#: src/window.rs
+msgid "Copied to the clipboard"
+msgstr "Copiato negli appunti"
+
+#: src/window.rs
+msgid "The recording is gone"
+msgstr "La registrazione non c’è più"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not play the recording: {e}"
+msgstr "Impossibile riprodurre la registrazione: {e}"
+
+#: src/window.rs
+#, rust-format
+msgid "“{start}” and its recording are removed from the history."
+msgstr ""
+"La dettatura “{start}” e la sua registrazione verranno rimosse dalla "
+"cronologia."
+
+#: src/window.rs
+#, rust-format
+msgid "“{start}” is removed from the history."
+msgstr "La dettatura “{start}” verrà rimossa dalla cronologia."
+
+#: src/window.rs
+msgid "Delete this dictation?"
+msgstr "Eliminare questa dettatura?"
+
+#: src/window.rs
+#, rust-format
+msgid "{n} dictation and its recording are removed from the history."
+msgid_plural ""
+"{n} dictations and their recordings are removed from the history."
+msgstr[0] ""
+"{n} dettatura e la sua registrazione verranno rimosse dalla cronologia."
+msgstr[1] ""
+"{n} dettature e le loro registrazioni verranno rimosse dalla cronologia."
+
+#: src/window.rs
+#, rust-format
+msgid "{n} dictation is removed from the history."
+msgid_plural "{n} dictations are removed from the history."
+msgstr[0] "{n} dettatura verrà rimossa dalla cronologia."
+msgstr[1] "{n} dettature verranno rimosse dalla cronologia."
+
+#: src/window.rs
+#, rust-format
+msgid "Delete {n} dictation?"
+msgid_plural "Delete {n} dictations?"
+msgstr[0] "Eliminare {n} dettatura?"
+msgstr[1] "Eliminare {n} dettature?"
+
+#: src/window.rs
+msgid "Stop"
+msgstr "Ferma"
+
+#: src/window.rs
+msgid "Play the recording"
+msgstr "Riproduci la registrazione"
+
+#: src/window.rs
+msgid "Copy"
+msgstr "Copia"
+
+#: src/window.rs
+msgid "Play the Recording"
+msgstr "Riproduci la registrazione"
+
+#: src/window.rs
+msgid "Copy Text"
+msgstr "Copia testo"
+
+#: src/window.rs
+msgid "Copy Recording Path"
+msgstr "Copia percorso della registrazione"
+
+#: src/window.rs
+msgid "The models"
+msgstr "I modelli"
+
+#: src/window.rs
+msgid "Speech recognition on this machine"
+msgstr "Riconoscimento vocale su questo computer"
+
+#: src/window.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Il toolkit UI con cui è disegnato Wavo"
+
+#: src/window.rs
+msgid "The app that inspired Wavo"
+msgstr "L’app che ha ispirato Wavo"
+
+#: src/window.rs
+msgid "The models’ GGUF conversions"
+msgstr "Le conversioni GGUF dei modelli"
+
+#: src/window.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr ""
+"La libreria tensoriale e il formato dei modelli, di Georgi Gerganov e altri"
+
+#: src/window.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
+#: src/window.rs
+msgid "Local dictation: hold a key, speak, and the text lands where you type."
+msgstr ""
+"Dettatura locale: tieni premuto un tasto, parla e il testo arriva dove "
+"scrivi."
+
+#: src/window.rs
+msgid "View on GitHub"
+msgstr "Vedi su GitHub"
+
+#: src/window.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
+
+#: src/window.rs
+msgid "Acknowledgements"
+msgstr "Ringraziamenti"

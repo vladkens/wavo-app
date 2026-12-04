@@ -32,7 +32,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use nimbo::desktop::Launcher;
-use nimbo::{AppInfo, Config, Png, Presence};
+use nimbo::{AppInfo, Config, Localizations, Png, Presence};
 use tracing::warn;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt;
@@ -45,13 +45,11 @@ const VERSION: &str = concat!("v", env!("WAVO_VERSION"));
 const INFO: AppInfo = if cfg!(wavo_dev) { DEV } else { RELEASE };
 
 /// Wavo, as released and installed: its id is in every install (data, permissions, login item).
-const RELEASE: AppInfo =
-  AppInfo { id: "me.vladkens.wavo", name: "Wavo", presence: Presence::Accessory };
+const RELEASE: AppInfo = AppInfo::new("me.vladkens.wavo", "Wavo").presence(Presence::Accessory);
 
 /// Wavo Dev, `make run`'s: an app of its own beside the installed Wavo, with its own data,
 /// permissions, login item and instance, all by its id. It never updates itself.
-const DEV: AppInfo =
-  AppInfo { id: "me.vladkens.wavo-dev", name: "Wavo Dev", presence: Presence::Accessory };
+const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev").presence(Presence::Accessory);
 
 /// The app's icon, decoded by nimbo when first shown; Wavo Dev's is orange, as its bundle's
 /// (build.rs, scripts/dev-icon.py).
@@ -69,18 +67,51 @@ const LOG_MAX: u64 = 5 << 20;
 
 /// The launcher entry on Linux, as the AppImage's .desktop has it (Cargo.toml's
 /// `[package.metadata.shipo]`).
-const LAUNCHER: Launcher = Launcher {
-  comment: "Local dictation: hold a hotkey, speak, and the text lands where you were typing",
-  categories: &["Utility", "Accessibility"],
-  icon: Png::icon(ICON),
-};
+const LAUNCHER: Launcher = Launcher::new(Png::icon(ICON))
+  .comment("Local dictation: hold a hotkey, speak, and the text lands where you were typing")
+  .categories(&["Utility", "Accessibility"]);
 
-/// `cfg` with the app's icon in the title bar and taskbar; macOS shows the bundle's.
-fn with_icon(cfg: Config) -> Config {
+/// The app's translations (`make i18n` keeps them): its English texts are the keys.
+const LOCALES: Localizations = &[
+  ("de", include_str!("../locales/de.po")),
+  ("es", include_str!("../locales/es.po")),
+  ("fr", include_str!("../locales/fr.po")),
+  ("it", include_str!("../locales/it.po")),
+  ("ja", include_str!("../locales/ja.po")),
+  ("ko", include_str!("../locales/ko.po")),
+  ("pl", include_str!("../locales/pl.po")),
+  ("pt-BR", include_str!("../locales/pt-BR.po")),
+  ("ru", include_str!("../locales/ru.po")),
+  ("tr", include_str!("../locales/tr.po")),
+  ("uk", include_str!("../locales/uk.po")),
+  ("zh-Hans", include_str!("../locales/zh-Hans.po")),
+];
+
+/// The languages Advanced › Language offers besides the system's, each by its own name: English,
+/// the texts' own, and those of [LOCALES].
+const LANGUAGES: [(&str, &str); 13] = [
+  ("en", "English"),
+  ("de", "Deutsch"),
+  ("es", "Español"),
+  ("fr", "Français"),
+  ("it", "Italiano"),
+  ("ja", "日本語"),
+  ("ko", "한국어"),
+  ("pl", "Polski"),
+  ("pt-BR", "Português (Brasil)"),
+  ("ru", "Русский"),
+  ("tr", "Türkçe"),
+  ("uk", "Українська"),
+  ("zh-Hans", "简体中文"),
+];
+
+/// `cfg` with the app's translations, and its icon in the title bar and taskbar; macOS shows the
+/// bundle's. Every window's, the HUD's too.
+fn app_config(cfg: Config) -> Config {
   #[cfg(not(target_os = "macos"))]
   let cfg = cfg.png_icon(Png::icon(ICON));
 
-  cfg
+  cfg.localizations(LOCALES)
 }
 
 #[derive(Parser)]
@@ -135,7 +166,7 @@ fn main() -> Result<()> {
 fn home() -> PathBuf {
   match std::env::var_os("WAVO_HOME") {
     Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-    _ => nimbo::paths::data_dir(INFO.id),
+    _ => nimbo::paths::data_dir(INFO.id()),
   }
 }
 
@@ -181,15 +212,37 @@ mod tests {
   use super::*;
   use crate::testing::TempDir;
 
+  /// Each language but English has its catalog, every text in it translated and none fuzzy:
+  /// `make i18n` brings them up to the sources.
+  #[test]
+  fn every_catalog_is_complete() {
+    for (tag, _) in LANGUAGES.iter().filter(|l| l.0 != "en") {
+      let (_, po) = LOCALES.iter().find(|c| c.0 == *tag).expect("a catalog");
+      for entry in po.split("\n\n").skip(1).filter(|e| !e.trim().is_empty()) {
+        assert!(!entry.contains("#, fuzzy"), "{tag}: fuzzy: {entry}");
+        let lines: Vec<&str> = entry.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+          let next = lines.get(i + 1).is_some_and(|l| l.starts_with('"'));
+          let empty = line.starts_with("msgstr") && line.ends_with(" \"\"") && !next;
+          assert!(!empty, "{tag}: not translated: {entry}");
+        }
+      }
+    }
+  }
+
   #[test]
   fn wavo_dev_is_an_app_of_its_own() {
     // What installs and macOS know Wavo by: never changed.
-    assert_eq!((RELEASE.id, RELEASE.name), ("me.vladkens.wavo", "Wavo"));
-    assert_eq!((DEV.id, DEV.name), ("me.vladkens.wavo-dev", "Wavo Dev"));
-    let folder = |info: AppInfo| nimbo::paths::data_dir(info.id).file_name().unwrap().to_owned();
+    assert_eq!((RELEASE.id(), RELEASE.name()), ("me.vladkens.wavo", "Wavo"));
+    assert_eq!((DEV.id(), DEV.name()), ("me.vladkens.wavo-dev", "Wavo Dev"));
+    let folder = |info: AppInfo| nimbo::paths::data_dir(info.id()).file_name().unwrap().to_owned();
     assert_eq!(folder(RELEASE), "me.vladkens.wavo");
     assert_eq!(folder(DEV), "me.vladkens.wavo-dev");
-    assert_eq!(INFO.id, RELEASE.id, "without WAVO_FLAVOR, as `make test` and CI build, it is Wavo");
+    assert_eq!(
+      INFO.id(),
+      RELEASE.id(),
+      "without WAVO_FLAVOR, as `make test` and CI build, it is Wavo"
+    );
   }
 
   #[test]
