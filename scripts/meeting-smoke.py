@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
-"""A call recorded by the app in a Linux VM, its tracks and transcript checked: the meetings'
-level 1 smoke (docs/plans/20261204-meetings.md, Tests).
+"""A call recorded by the app in a Linux or macOS VM, its tracks and transcript checked: the
+meetings' level 1 smoke (docs/plans/20261204-meetings.md, Tests).
 
   scripts/meeting-smoke.py <vm> [--no-build] [--runs main,echo,device] [--out <dir>]
 
-The working tree (what git lists, uncommitted files too) is built in the guest with its own
+Linux: the working tree (what git lists, uncommitted files too) is built in the guest with its own
 toolchain; a path a local `[patch]` in .cargo/config.toml points to is copied to the same path
-there. The call fixtures come from `make fixtures`, the model (gigaam-multilingual-v2: English and
-a time for each word) from the host's Hugging Face cache into the guest's. Each run starts the app
-on the guest's desktop with a home of its own, `wavo-app meeting start`, then plays the call: "Me"
-into the guest's microphone with `trivm mic`, "Them" into the default sink with `pw-play`;
+there. macOS: `make bundle` on the host, target/Wavo.app copied to the guest and allowed to record
+the system's audio (`trivm os grant`, after every copy: macOS ties a grant to the build). The call
+fixtures come from `make fixtures`, the model (gigaam-multilingual-v2: English and a time for each
+word) from the host's Hugging Face cache into the guest's. Each run starts the app on the guest's
+desktop with a home of its own, `wavo-app meeting start`, then plays the call: "Me" into the
+guest's microphone with `trivm mic` (macOS: `WAVO_FAKE_MIC`, as a tap of every app would hear
+trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `afplay`);
 `meeting stop`, and the transcript is waited for.
 
-  main    each track holds its side's fixture whole, as long as the meeting, nothing dropped; the
-          turns in order; each side's WER; no words of "Them" in "Me".
+  main    each track holds its side's fixture whole, as long as the meeting, nothing dropped (in
+          a macOS VM "Them" up to 2%: its Core Audio drops I/O cycles of the tap, which the app
+          fills with silence); the turns in order; each side's WER; no words of "Them" in "Me".
   echo    `module-loopback` from the sink's monitor into the microphone, so "Me" hears the call:
           "Them" in "Me" about the loopback's latency later; with the echo setting on no words of
-          "Them" in "Me", with it off they are there (two meetings).
+          "Them" in "Me", with it off they are there (two meetings). Linux only: on macOS the
+          microphone is a file.
   device  a new null sink made the default as "Me" speaks before the cut, so the app's 2 s check
           finds it before "Them" speaks again: a seam in "Them", whose second half, played into
-          the new sink at the cut, comes from its monitor.
+          the new sink at the cut, comes from its monitor. macOS: BlackHole made the default
+          output, which the tap follows by itself: no seam, the second half heard whole.
   noserver  the app finds no sound server (PipeWire's guest only: on PulseAudio the microphone
           goes through it too): "Them" is silence, "Me" is whole, the log says why.
 
@@ -28,8 +34,9 @@ that ends in digital silence; a turn left out of a dense piece) shows as KNOWN, 
 either: the exit status is 1 with a FAIL or a KNOWN.
 
 Each run's meeting folder is copied to --out (target/meeting-smoke/<vm>/<run>). Needs trivm
-($TRIVM, else on the PATH) and a guest with PipeWire's or PulseAudio's pactl and pw-play or
-paplay, a C compiler, pkg-config, ALSA's headers and rustup.
+($TRIVM, else on the PATH) and a Linux guest with PipeWire's or PulseAudio's pactl and pw-play or
+paplay, a C compiler, pkg-config, ALSA's headers and rustup, or a macOS guest with BlackHole
+(`trivm mic <vm>` puts it there) and a host with shipo and clang.
 """
 
 from __future__ import annotations
@@ -56,8 +63,10 @@ TRIVM = os.environ.get("TRIVM", "trivm")
 MODEL = "gigaam-multilingual-v2"
 MODEL_REPO = "models--vladkens--gigaam-multilingual-v2-e2e-rnnt-gguf"
 HF_HUB = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
-# In the guest.
-GUEST = "/home/user/wavo-smoke"
+# In the guest, Linux's; main() sets macOS's.
+MAC = False
+HOME = "/home/user"
+GUEST = f"{HOME}/wavo-smoke"
 APP = f"{GUEST}/src/target/release/wavo-app"
 SPEAKER = "trivm-speaker"
 # The echo's way back: what trivm's speaker plays into trivm's microphone, this late.
@@ -68,6 +77,8 @@ STEP = 80
 # How far the tracks may be from each other, and a side's WER at most.
 ALIGN_MS = 50
 MAX_WER = 0.10
+# What a macOS VM may drop of "Them", as its Core Audio drops I/O cycles.
+DROPS_MAC = 0.02
 
 
 def trivm(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -122,6 +133,9 @@ def patches() -> list[Path]:
 
 
 def build(vm: str) -> None:
+    if MAC:
+        return build_mac(vm)
+
     for path in patches():
         log(f"{path}: copied to the same path in the guest, for the local [patch]")
         ship(vm, path, str(path))
@@ -136,6 +150,66 @@ def build(vm: str) -> None:
     log(out.strip().splitlines()[-1] if out.strip() else "built")
 
 
+# macOS's default output by a part of its name, as no command line tool in the guest sets it.
+DEFAULT_OUTPUT_C = r"""
+#include <CoreAudio/CoreAudio.h>
+#include <stdio.h>
+#include <string.h>
+
+static AudioObjectPropertyAddress global(AudioObjectPropertySelector selector) {
+  return (AudioObjectPropertyAddress){selector, kAudioObjectPropertyScopeGlobal,
+                                      kAudioObjectPropertyElementMain};
+}
+
+int main(int argc, char **argv) {
+  AudioObjectPropertyAddress all = global(kAudioHardwarePropertyDevices);
+  AudioObjectID ids[64];
+  UInt32 size = sizeof ids;
+  if (argc != 2 || AudioObjectGetPropertyData(kAudioObjectSystemObject, &all, 0, NULL, &size, ids))
+    return 2;
+  for (UInt32 i = 0; i < size / sizeof *ids; i++) {
+    AudioObjectPropertyAddress named = global(kAudioObjectPropertyName);
+    CFStringRef name = NULL;
+    UInt32 n = sizeof name;
+    char text[256] = "";
+    if (AudioObjectGetPropertyData(ids[i], &named, 0, NULL, &n, &name)) continue;
+    CFStringGetCString(name, text, sizeof text, kCFStringEncodingUTF8);
+    CFRelease(name);
+    if (!strstr(text, argv[1])) continue;
+    AudioObjectPropertyAddress output = global(kAudioHardwarePropertyDefaultOutputDevice);
+    OSStatus status =
+        AudioObjectSetPropertyData(kAudioObjectSystemObject, &output, 0, NULL, sizeof *ids, &ids[i]);
+    printf("the default output: %s (%d)\n", text, (int)status);
+    return status != 0;
+  }
+  fprintf(stderr, "no device named %s\n", argv[1]);
+  return 1;
+}
+"""
+
+
+def build_mac(vm: str) -> None:
+    log("building target/Wavo.app on the host (make bundle)")
+    r = subprocess.run(["make", "-C", ROOT, "bundle"], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"make bundle: {r.stdout[-2000:]}{r.stderr[-2000:]}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        helper = Path(tmp) / "default-output"
+        (Path(tmp) / "default-output.c").write_text(DEFAULT_OUTPUT_C)
+        subprocess.run(["clang", "-O2", "-o", helper, Path(tmp) / "default-output.c",
+                        "-framework", "CoreAudio", "-framework", "CoreFoundation"], check=True)
+        tgz = Path(tmp) / "app.tgz"
+        subprocess.run(["tar", "czf", tgz, "-C", ROOT / "target", "Wavo.app"], check=True)
+        sh(vm, f"mkdir -p {GUEST} && rm -rf {GUEST}/Wavo.app")
+        trivm("cp", str(tgz), f"{vm}:{GUEST}/app.tgz")
+        trivm("cp", str(helper), f"{vm}:{GUEST}/default-output")
+        sh(vm, f"cd {GUEST} && tar xzf app.tgz && rm app.tgz && chmod +x default-output")
+
+    log("the app may record the system's audio (trivm os grant)")
+    trivm("os", "grant", vm, f"{GUEST}/Wavo.app", "audio")
+
+
 def model(vm: str) -> None:
     """The model in the guest's Hugging Face cache, as the host's has it."""
     repo = HF_HUB / MODEL_REPO
@@ -147,13 +221,13 @@ def model(vm: str) -> None:
     rev = file.parent.name
     dest = f".cache/huggingface/hub/{MODEL_REPO}"
     size = file.stat().st_size
-    if sh(vm, f"stat -Lc %s ~/{dest}/snapshots/{rev}/{file.name} 2>/dev/null", False).strip() \
+    if sh(vm, f"wc -c < ~/{dest}/snapshots/{rev}/{file.name} 2>/dev/null", False).strip() \
             == str(size):
         return
 
     log(f"{MODEL} to the guest's Hugging Face cache")
     sh(vm, f"mkdir -p ~/{dest}/snapshots/{rev} ~/{dest}/refs && echo -n {rev} > ~/{dest}/refs/main")
-    trivm("cp", str(file.resolve()), f"{vm}:/home/user/{dest}/snapshots/{rev}/{file.name}")
+    trivm("cp", str(file.resolve()), f"{vm}:{HOME}/{dest}/snapshots/{rev}/{file.name}")
 
 
 def fixtures(vm: str) -> dict:
@@ -185,7 +259,23 @@ def fixtures(vm: str) -> dict:
 
 
 def player(vm: str) -> str:
+    if MAC:
+        return "afplay"
     return "pw-play" if sh(vm, "command -v pw-play", False).strip() else "paplay"
+
+
+def start(vm: str, home: str, env: tuple[str, ...]) -> None:
+    """The app on the guest's desktop with its home, "Me" from the fixture on macOS."""
+    if MAC:
+        mic = f"WAVO_FAKE_MIC={GUEST}/fixtures/call-me.wav"
+        envs = " ".join(f"--env {shlex.quote(e)}" for e in (f"WAVO_HOME={home}", mic, *env))
+        sh(vm, f"open -n {envs} --stdout {home}/stdout.log --stderr {home}/stderr.log "
+               f"{GUEST}/Wavo.app")
+        return
+
+    sh(vm, f"printf '#!/bin/sh\\nexport WAVO_HOME=\"$1\"\\nshift\\n"
+           f"exec env \"$@\" {APP}\\n' > {GUEST}/app.sh && chmod +x {GUEST}/app.sh")
+    sh(vm, f"desktop {GUEST}/app.sh {home} {' '.join(env)}")
 
 
 def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
@@ -196,9 +286,8 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
     the guest times of what played."""
     home = f"{GUEST}/runs/{name}"
     sh(vm, f"rm -rf {home} && mkdir -p {home} && echo {shlex.quote(json.dumps(settings))} > "
-           f"{home}/settings.json && printf '#!/bin/sh\\nexport WAVO_HOME=\"$1\"\\nshift\\n"
-           f"exec env \"$@\" {APP}\\n' > {GUEST}/app.sh && chmod +x {GUEST}/app.sh")
-    sh(vm, f"desktop {GUEST}/app.sh {home} {' '.join(env)}")
+           f"{home}/settings.json")
+    start(vm, home, env)
     cli = f"WAVO_HOME={home} {APP}"
     for _ in range(60):
         if trivm("exec", vm, f"{cli} meeting start", check=False).returncode == 0:
@@ -210,9 +299,12 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
     play = player(vm)
     times: dict[str, float] = {}
 
+    # macOS's date has no %N.
+    now = "perl -MTime::HiRes=time -e 'printf \"%.6f\\n\", time'" if MAC else "date +%s.%N"
+
     def guest(at: float, line: str, key: str) -> None:
         time.sleep(at)
-        out = sh(vm, f"date +%s.%N; {line}")
+        out = sh(vm, f"{now}; {line}")
         times[key] = float(out.split()[0])
 
     threads = [threading.Thread(target=guest, args=(at, f"{play} {GUEST}/fixtures/{f}", f))
@@ -221,7 +313,11 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
     for t in threads:
         t.start()
 
-    trivm("mic", vm, str(FIXTURES / "call-me.wav"))
+    if MAC:
+        # The fake microphone plays it from the meeting's start.
+        time.sleep(len(read(FIXTURES / "call-me.wav")) / 16000)
+    else:
+        trivm("mic", vm, str(FIXTURES / "call-me.wav"))
     for t in threads:
         t.join()
 
@@ -328,7 +424,14 @@ def tracks(c: Checks, out: Path, manifest: dict) -> tuple[array.array, array.arr
         length = len(pcm) // 16
         c.check(abs(length - duration) <= 100,
                 f"{side}.wav {length} ms long, the meeting {duration} ms")
-        c.check(info.get("dropped_ms", 0) == 0, f"{side}: {info.get('dropped_ms')} ms dropped")
+        dropped = info.get("dropped_ms", 0)
+        if MAC and side == "them":
+            # The VM's Core Audio drops I/O cycles of the tap, more while the output starts: the
+            # app puts silence in their place, so the rest keeps its time.
+            c.check(dropped <= duration * DROPS_MAC, f"{side}: {dropped} ms dropped, the VM's "
+                    f"I/O cycles (at most {DROPS_MAC:.0%})")
+        else:
+            c.check(dropped == 0, f"{side}: {dropped} ms dropped")
         print(f"       {side}: {info.get('device')}, {info.get('rate')} Hz, first sound at "
               f"{info.get('first_ms')} ms, drift {info.get('drift_ppm')} ppm")
     return me, them
@@ -484,7 +587,7 @@ def starts(out: Path, turns: list[dict], offsets: dict[str, int]) -> None:
 
 
 def main_run(vm: str, setup: dict, checks: list[Checks]) -> None:
-    log("main: the call, \"Me\" into the microphone, \"Them\" into the default sink")
+    log("main: the call, \"Me\" into the microphone, \"Them\" into the default output")
     out, times = run(vm, "main", {"meetings_language": "en"}, [(0.0, "call-them.wav")])
     c = Checks("main")
     manifest = json.loads((out / "meeting.json").read_text())
@@ -493,14 +596,18 @@ def main_run(vm: str, setup: dict, checks: list[Checks]) -> None:
     me_at = located(c, "me", me, FIXTURES / "call-me.wav", 0.8)
     them_at = located(c, "them", them, FIXTURES / "call-them.wav", 0.9)
     played = (times["call-them.wav"] * 1000 - manifest["started_at"])
-    print(f"       \"Them\" played from {played:.0f} ms on the meeting's clock (pw-play's own start "
-          f"included), in the track at {them_at} ms: {them_at - played:+.0f} ms")
+    print(f"       \"Them\" played from {played:.0f} ms on the meeting's clock (the player's own "
+          f"start included), in the track at {them_at} ms: {them_at - played:+.0f} ms")
     transcript(c, out, setup["turns"], None, {"me": me_at, "them": them_at})
     starts(out, setup["turns"], {"me": me_at, "them": them_at})
     checks.append(c)
 
 
 def echo_run(vm: str, setup: dict, checks: list[Checks]) -> None:
+    if MAC:
+        log("echo: skipped, as on macOS the microphone is a file")
+        return
+
     module = sh(vm, f"pactl load-module module-loopback source={SPEAKER}.monitor sink={MIC_IN} "
                     f"latency_msec={LOOPBACK_MS}").strip()
     try:
@@ -528,21 +635,32 @@ def echo_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 def device_run(vm: str, setup: dict, checks: list[Checks]) -> None:
     cut, at = setup["cut_ms"] / 1000, setup["switch_ms"] / 1000
-    log(f"device: a new default sink at {at:.1f} s, the second half played into it at {cut:.1f} s")
-    module = sh(vm, "pactl load-module module-null-sink sink_name=smoke-other "
-                    "sink_properties=device.description=Smoke-Other").strip()
-    try:
-        switch = f"pactl set-default-sink smoke-other"
-        out, times = run(vm, "device", {"meetings_language": "en"},
-                         [(0.0, "them-a.wav"), (cut, "them-b.wav")], [(at, switch)])
-    finally:
-        sh(vm, f"pactl set-default-sink {SPEAKER}; pactl unload-module {module}", False)
+    log(f"device: a new default output at {at:.1f} s, the second half played into it at "
+        f"{cut:.1f} s")
+    halves = [(0.0, "them-a.wav"), (cut, "them-b.wav")]
+    if MAC:
+        try:
+            out, times = run(vm, "device", {"meetings_language": "en"}, halves,
+                             [(at, f"{GUEST}/default-output BlackHole")])
+        finally:
+            sh(vm, f"{GUEST}/default-output 'Apple Virtual'", False)
+    else:
+        module = sh(vm, "pactl load-module module-null-sink sink_name=smoke-other "
+                        "sink_properties=device.description=Smoke-Other").strip()
+        try:
+            switch = f"pactl set-default-sink smoke-other"
+            out, times = run(vm, "device", {"meetings_language": "en"}, halves, [(at, switch)])
+        finally:
+            sh(vm, f"pactl set-default-sink {SPEAKER}; pactl unload-module {module}", False)
 
     c = Checks("device")
     manifest = json.loads((out / "meeting.json").read_text())
     seams = [s for s in manifest["seams"] if s["track"] == "them"]
-    c.check(len(seams) == 1 and "Smoke-Other" in (seams[0].get("device") or ""),
-            f"a seam in \"Them\": {seams}")
+    if MAC:
+        c.check(not seams, f"no seam in \"Them\", as the tap follows the output: {seams}")
+    else:
+        c.check(len(seams) == 1 and "Smoke-Other" in (seams[0].get("device") or ""),
+                f"a seam in \"Them\": {seams}")
     me, them = tracks(c, out, manifest)
     b = located(c, "them's second half", them, Path(OUT / "them-b.wav"), 0.8)
     played = times["them-b.wav"] * 1000 - manifest["started_at"]
@@ -553,6 +671,10 @@ def device_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 
 def noserver_run(vm: str, setup: dict, checks: list[Checks]) -> None:
+    if MAC:
+        log("noserver: skipped, Linux only")
+        return
+
     if "PipeWire" not in sh(vm, "pactl info | grep '^Server Name'", False):
         log("noserver: skipped, as on PulseAudio the microphone goes through the server too")
         return
@@ -576,13 +698,17 @@ def noserver_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 
 def main() -> None:
-    global OUT
+    global OUT, MAC, HOME, GUEST, APP
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("vm")
     p.add_argument("--no-build", action="store_true", help="use the guest's last build")
     p.add_argument("--runs", default="main,echo,device")
     p.add_argument("--out", type=Path)
     a = p.parse_args()
+    if sh(a.vm, "uname").strip() == "Darwin":
+        MAC, HOME = True, "/Users/user"
+        GUEST = f"{HOME}/wavo-smoke"
+        APP = f"{GUEST}/Wavo.app/Contents/MacOS/wavo-app"
     OUT = a.out or ROOT / "target/meeting-smoke" / a.vm
     OUT.mkdir(parents=True, exist_ok=True)
 

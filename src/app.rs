@@ -115,9 +115,13 @@ struct App {
   may_listen: bool,
   microphone: Access,
   asked_microphone: bool,
+  /// Recording other apps' sound, for meetings (macOS).
+  system_audio: Access,
+  asked_system_audio: bool,
   // The paste may read the clipboard to restore it.
   clipboard: bool,
   fake_mic: bool,
+  fake_system: bool,
   /// Shared with the update's window.
   updater: Arc<Mutex<Updater>>,
   update_window: Option<Window<UpdateWindow>>,
@@ -200,7 +204,7 @@ fn start(
       && !cfg!(wavo_dev)
       && !updater::dev(crate::VERSION)
       && shipo::supported().inspect_err(|e| info!("updates: {e}")).is_ok();
-  let fake_mic = config.fake_mic.is_some();
+  let (fake_mic, fake_system) = (config.fake_mic.is_some(), config.fake_system.is_some());
   let (home, hub) = (config.home.clone(), config.hub.clone());
   let observer = Box::new(|update: Update| {
     proxy().post(move |main| _ = with_app(|app| app.on_update(main, update)))
@@ -285,8 +289,11 @@ fn start(
     may_listen: !nimbo::hotkey::start_asks() || saved.hotkey_portal,
     microphone: permissions::microphone(),
     asked_microphone: false,
+    system_audio: permissions::system_audio(),
+    asked_system_audio: false,
     clipboard: SystemClipboard.readable(),
     fake_mic,
+    fake_system,
     updater: Arc::new(Mutex::new(Updater::new(supported))),
     update_window: None,
     staged: None,
@@ -419,6 +426,7 @@ fn chosen(main: &mut Main, action: Action) {
       open_window(main, Some(Page::General))
     }
     Action::Warning(Warn::Clipboard) => allow(Pane::Pasteboard),
+    Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
     Action::Header
@@ -657,10 +665,11 @@ impl App {
     }
 
     let status = &update.status;
-    // A meeting's start asks for the microphone as a dictation's does.
+    // A meeting's start asks for the microphone as a dictation's does, and for the system's audio.
     let before = self.update.as_ref().and_then(|u| u.status.meeting.as_ref());
     if status.meeting.is_some() && before.is_none() {
       self.ask_microphone();
+      self.ask_system_audio();
     }
 
     // No idle sleep nor App Nap while a meeting records or is transcribed.
@@ -873,6 +882,33 @@ impl App {
     }
   }
 
+  fn system(&self) -> Access {
+    if self.fake_system { Access::Granted } else { self.system_audio }
+  }
+
+  /// A meeting starts: the system's prompt for other apps' sound, once per run, while it was
+  /// never answered. The meeting records meanwhile, and the next try of its tap opens it once
+  /// allowed.
+  fn ask_system_audio(&mut self) {
+    self.system_audio = permissions::system_audio();
+    if self.system() != Access::NotDetermined || self.asked_system_audio {
+      return;
+    }
+
+    self.asked_system_audio = true;
+    info!("asking for system audio access");
+    permissions::request_system_audio(|granted| {
+      info!("system audio access {}", if granted { "granted" } else { "denied" });
+      proxy().post(|_| {
+        with_app(|app| {
+          app.system_audio = permissions::system_audio();
+          app.refresh();
+        });
+        with_window(Prefs::access_changed);
+      });
+    });
+  }
+
   /// Denied during the recording that asked: the HUD says so, as for a press without access.
   fn microphone_answered(&mut self, main: &mut Main) {
     self.microphone = permissions::microphone();
@@ -889,6 +925,7 @@ impl App {
   /// the history.
   fn menu_opening(&mut self) {
     self.microphone = permissions::microphone();
+    self.system_audio = permissions::system_audio();
     self.devices = audio::devices();
     self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
@@ -954,6 +991,7 @@ impl App {
       hotkey_portal: nimbo::hotkey::start_asks() && !listening,
       paste_portal: focus::hidden() && !nimbo::paste::ready(),
       no_microphone: self.mic() != Access::Granted,
+      no_system_audio: update.status.meeting.is_some() && self.system() == Access::Denied,
       clipboard_unread: self.pastes(&update.settings)
         && update.settings.restores_clipboard()
         && !self.clipboard,
@@ -1354,6 +1392,7 @@ impl window::Shell for AppShell {
       accessibility,
       needs_admin: !accessibility && needs_admin(),
       microphone: permissions::microphone(),
+      system_audio: permissions::system_audio(),
       secure_input: permissions::secure_input(),
       clipboard_unread: !SystemClipboard.readable(),
     }

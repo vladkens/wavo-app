@@ -67,6 +67,8 @@ pub enum Warn {
   HotkeyPortal,
   PastePortal,
   Microphone,
+  /// A meeting records and the system's audio is not allowed: macOS.
+  SystemAudio,
   Clipboard,
   SecureInput,
   Download,
@@ -158,6 +160,8 @@ pub struct System {
   /// The paste waits for the person to let the desktop's RemoteDesktop portal ask them (Wayland).
   pub paste_portal: bool,
   pub no_microphone: bool,
+  /// A meeting records without the system's audio, which the person did not allow (macOS).
+  pub no_system_audio: bool,
   /// The paste restores the clipboard, which the app may not read (Paste from Other Apps).
   pub clipboard_unread: bool,
   pub secure_input: bool,
@@ -195,6 +199,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
 
   if system.no_microphone {
     add(Warn::Microphone, t!("Allow Microphone…").to_string(), true);
+  }
+
+  if system.no_system_audio {
+    add(Warn::SystemAudio, t!("Allow System Audio…").to_string(), true);
   }
 
   if system.clipboard_unread {
@@ -535,6 +543,7 @@ mod tests {
       hotkey_portal: true,
       paste_portal: true,
       no_microphone: true,
+      no_system_audio: true,
       clipboard_unread: true,
       secure_input: true,
       ..System::default()
@@ -549,13 +558,14 @@ mod tests {
       (Warn::HotkeyPortal, true),
       (Warn::PastePortal, true),
       (Warn::Microphone, true),
+      (Warn::SystemAudio, true),
       (Warn::Clipboard, true),
       (Warn::SecureInput, true),
       (Warn::Download, true),
       (Warn::Status, false),
     ];
     assert_eq!(ids, expected);
-    assert_eq!(list[8].text, "No sound from USB Mic");
+    assert_eq!(list[9].text, "No sound from USB Mic");
     assert_eq!(icon(&s, &list), Icon::Warning);
     s.state = Phase::Recording;
     assert_eq!(icon(&s, &list), Icon::Recording, "the phase first");
@@ -582,7 +592,7 @@ mod tests {
       false => assert!(label.starts_with("Wavo v") && label.contains("⌥Space"), "{label}"),
     }
     assert_eq!(
-      (items[1].label(), items[8].label()),
+      (items[1].label(), items[9].label()),
       ("⚠︎ Allow Accessibility…", "Download a Speech Model…")
     );
     // The hotkey's warning opens General too, its key as the platform names it.

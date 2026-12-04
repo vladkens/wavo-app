@@ -103,6 +103,8 @@ pub struct Access {
   /// Accessibility is missing and only an administrator can allow it (macOS).
   pub needs_admin: bool,
   pub microphone: Grant,
+  /// Recording other apps' sound, a meeting's "Them" (macOS).
+  pub system_audio: Grant,
   /// Another app holds Secure Input: the hotkey goes through its backup path.
   pub secure_input: bool,
   /// Paste from Other Apps is not allowed: the clipboard can't be put back after a paste.
@@ -644,9 +646,9 @@ const DICTATIONS_HELP: Localized = t!(
 );
 const ECHO_HELP: Localized = t!(
   "Without headphones the microphone also hears the call from the speakers: words of “Them” that \
-  come back in “Me” a moment later are left out of “Me”. It works best with Parakeet and GigaAM, \
-  which time each word; Whisper and Moonshine time whole phrases, so more of your own words may \
-  go with an echo."
+  come back in “Me” a moment later are left out of “Me”. It needs a model that times each word, \
+  Parakeet or GigaAM: Whisper and Moonshine time whole phrases, so with them most of the echo \
+  stays and some of your own words may go."
 );
 const KEEP_HELP: Localized = t!(
   "On: the dictated text stays on the clipboard, pasted or not. Off: after \
@@ -689,6 +691,10 @@ const MICROPHONE_WHY: Localized = t!(
 const ACCESSIBILITY_WHY: Localized = t!(
   "Wavo hears the shortcut in every app and pastes the text where \
   you type through it."
+);
+const SYSTEM_AUDIO_WHY: Localized = t!(
+  "Wavo records the call's side of a meeting through it, the sound other apps play, only while \
+  the meeting records; the recording stays on this Mac."
 );
 const NO_ADMIN: Localized = t!(
   "You’re not an administrator on this Mac, so Wavo can’t paste for you. \
@@ -916,7 +922,8 @@ impl Prefs {
   }
 
   /// While the system does not allow them, a row for the microphone and one for Accessibility, or
-  /// in its place a warning with no button where only an administrator can allow it.
+  /// in its place a warning with no button where only an administrator can allow it; a row for
+  /// the system's audio once the person said no to it (a meeting's start asks first).
   fn permissions(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let warning = ui.theme().warning();
     let size = fs.tile_icon();
@@ -928,17 +935,21 @@ impl Prefs {
 
     let mic = self.access.microphone != Grant::Granted;
     let ax = !self.access.accessibility && !self.access.needs_admin;
-    let title = match (mic, ax) {
-      (false, false) => return,
-      (true, true) => t!("Wavo needs two permissions"),
-      _ => t!("Wavo needs a permission"),
+    let audio = self.access.system_audio == Grant::Denied;
+    let title = match [mic, ax, audio].into_iter().filter(|x| *x).count() {
+      0 => return,
+      1 => t!("Wavo needs a permission"),
+      2 => t!("Wavo needs two permissions"),
+      _ => t!("Wavo needs three permissions"),
     };
 
     // A denied microphone is not asked again: only System Settings changes it.
     let ask = self.access.microphone == Grant::NotDetermined;
+    let system_audio = t!("System Audio");
     let rows = [
       (mic, t!("Microphone"), MICROPHONE_WHY, "open-microphone", Pane::Microphone, ask),
       (ax, t!("Accessibility"), ACCESSIBILITY_WHY, "open-accessibility", Pane::Accessibility, true),
+      (audio, system_audio, SYSTEM_AUDIO_WHY, "open-system-audio", Pane::SystemAudio, false),
     ];
     ui.form_section(fs, title, |ui| {
       for (_, name, why, id, pane, ask) in rows.into_iter().filter(|r| r.0) {
@@ -3507,6 +3518,7 @@ mod tests {
         accessibility: true,
         needs_admin: false,
         microphone: Grant::Granted,
+        system_audio: Grant::Granted,
         secure_input: false,
         clipboard_unread: false,
       };
@@ -4068,6 +4080,7 @@ mod tests {
         accessibility: false,
         needs_admin: false,
         microphone: Grant::NotDetermined,
+        system_audio: Grant::NotDetermined,
         secure_input: false,
         clipboard_unread: false,
       };
@@ -5366,6 +5379,7 @@ mod tests {
       accessibility: false,
       needs_admin: false,
       microphone: Grant::NotDetermined,
+      system_audio: Grant::NotDetermined,
       secure_input: false,
       clipboard_unread: false,
     };
@@ -5388,6 +5402,25 @@ mod tests {
 
     click(&mut h, Id::of("download-model"));
     assert_eq!(h.app().page, Page::Models);
+  }
+
+  /// The system's audio has a row once the person said no to it, not before: a meeting asks.
+  #[test]
+  fn a_denied_system_audio_has_a_row() {
+    let home = Home::new("window-system-audio", &TWO);
+    let fake = Fake::default();
+    let all = Fake::default().access();
+    fake.log().access = Some(Access { system_audio: Grant::NotDetermined, ..all });
+    let mut h = home.harness(&fake, Settings::default());
+    assert!(h.rect(Id::of("open-system-audio")).is_none());
+
+    fake.log().access = Some(Access { system_audio: Grant::Denied, ..all });
+    h.event(Event::Focus(false));
+    h.event(Event::Focus(true));
+    h.frame();
+    h.frame();
+    click(&mut h, Id::of("open-system-audio"));
+    assert_eq!(fake.log().allowed, [Pane::SystemAudio]);
   }
 
   /// Cleaning the text is on until the person turns it off, and the switch shows what is stored.

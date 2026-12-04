@@ -590,7 +590,7 @@ pub(crate) struct Capture {
 impl Capture {
   /// For whoever tells that the system's audio comes from another device now: gone with the
   /// capture.
-  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  #[cfg_attr(windows, allow(dead_code))]
   pub(crate) fn moved(&self) -> Weak<AtomicBool> {
     Arc::downgrade(&self.moved)
   }
@@ -598,7 +598,7 @@ impl Capture {
   /// A capture of `device` at `rate` with `channels` whose stream calls back with the samples on a
   /// thread of its own ([system_audio](crate::system_audio)): `open` starts it with the [Feeder]
   /// to put them in, and the stream lives as long as the capture.
-  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  #[cfg_attr(windows, allow(dead_code))]
   pub(crate) fn fed<S: Send + 'static>(
     device: String,
     (rate, channels): (u32, usize),
@@ -626,14 +626,14 @@ impl Capture {
 }
 
 /// Where a [Capture::fed] stream puts its samples.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct Feeder {
   inlet: Inlet,
   first: Arc<FirstSound>,
   failure: Arc<OnceLock<String>>,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 impl Feeder {
   pub(crate) fn put(&mut self, samples: &[f32]) {
     if !samples.is_empty() {
@@ -643,7 +643,15 @@ impl Feeder {
     self.inlet.put(samples)
   }
 
+  /// The stream skipped `frames` (macOS: I/O cycles Core Audio dropped): silence in their place,
+  /// so what comes after stays at its time.
+  #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+  pub(crate) fn skipped(&mut self, frames: u64) {
+    self.inlet.lose(frames);
+  }
+
   /// The stream has stopped: the capture fails with the first `error` told.
+  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
   pub(crate) fn fail(&self, error: String) {
     let _ = self.failure.set(error);
   }
@@ -685,7 +693,7 @@ enum Feed {
   Shared {
     _subscription: Subscription,
   },
-  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  #[cfg_attr(windows, allow(dead_code))]
   Own {
     _stream: Box<dyn Send>,
   },
@@ -799,13 +807,18 @@ impl Inlet {
     }
 
     self.kept += n as u64;
-    if n < frames {
+    self.lose((frames - n) as u64);
+  }
+
+  /// `frames` lost after the ones kept so far: the reader puts silence in their place.
+  fn lose(&mut self, frames: u64) {
+    if frames > 0 {
       // With the small ring full too, the losses are told as one, at the first one's place.
       if self.unsent.1 == 0 {
         self.unsent.0 = self.kept;
       }
 
-      self.unsent.1 += (frames - n) as u64;
+      self.unsent.1 += frames;
     }
 
     if self.unsent.1 > 0 && self.lost.push(self.unsent).is_ok() {
@@ -2605,16 +2618,19 @@ mod tests {
   /// A stream of the OS's own feeds its capture: the samples come out of the outlet, the first
   /// ones noted, and the stream's failure is the capture's.
   #[test]
-  fn a_fed_capture_passes_samples_and_failure_on() {
+  fn a_fed_capture_passes_samples_skips_and_failure_on() {
     let opened = Capture::fed("own".into(), (16_000, 2), 1, FirstSound::new(), |mut feeder| {
       feeder.put(&[0.25; 320]);
+      feeder.skipped(80);
+      feeder.put(&[0.5; 4]);
       feeder.fail("gone".into());
       Ok(())
     });
     let (capture, mut outlet) = opened.unwrap();
     let mut got = Vec::new();
     outlet.drain(&mut got);
-    assert_eq!(got, [0.25; 320]);
+    // The skipped frames are silence in their place.
+    assert_eq!(got, [vec![0.25; 320], vec![0.0; 160], vec![0.5; 4]].concat());
     assert!(capture.first.after().is_some());
     assert_eq!(capture.failure.get().map(String::as_str), Some("gone"));
     assert_eq!((capture.device.as_str(), capture.rate, capture.channels), ("own", 16_000, 2));
