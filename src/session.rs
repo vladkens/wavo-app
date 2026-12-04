@@ -604,6 +604,7 @@ impl Session {
       unfinished: Vec::new(),
       stopped: Vec::new(),
       transcription: None,
+      meeting_next: false,
       meeting_engine: None,
       failed: Vec::new(),
       last_meeting: None,
@@ -834,6 +835,8 @@ struct Controller<O: TextOutput> {
   /// Stopped meetings to transcribe, the oldest first; the first one is being transcribed.
   stopped: Vec<PathBuf>,
   transcription: Option<MeetingText>,
+  /// A chunk without speech was done: the loop comes back at once for the next, after what waits.
+  meeting_next: bool,
   /// The engine of the meetings' model when it is another than the dictation's.
   meeting_engine: Option<Loaded>,
   failed: Vec<Failed>,
@@ -876,6 +879,7 @@ impl<O: TextOutput> Controller<O> {
         _ => never(),
       };
       let tick = if self.meeting.is_some() { at(self.tick) } else { never() };
+      let next = if mem::take(&mut self.meeting_next) { at(Instant::now()) } else { never() };
 
       select! {
         recv(rx) -> msg => match msg {
@@ -887,6 +891,7 @@ impl<O: TextOutput> Controller<O> {
         recv(preview) -> _ => self.preview(),
         recv(events) -> event => self.on_engine(event.unwrap()),
         recv(tick) -> _ => self.meeting_tick(),
+        recv(next) -> _ => {}
       }
 
       self.attach_meeting_mic();
@@ -1374,6 +1379,15 @@ impl<O: TextOutput> Controller<O> {
       job: None,
       duration_ms: 0,
     });
+    // A chunk on the meetings' own engine stops after its piece, as a background job on the
+    // dictation's yields, and goes again after the dictation.
+    let chunk = self.transcription.as_ref().and_then(|t| t.chunk.as_ref());
+    if let Some((_, job)) = chunk
+      && self.meeting_engine.as_ref().is_some_and(|l| l.engine.same(&job.engine))
+    {
+      job.engine.cancel(job.id);
+    }
+
     self.publish();
 
     let target = self.output.target();
@@ -1843,9 +1857,9 @@ impl<O: TextOutput> Controller<O> {
   /// The oldest stopped meeting's next chunk goes to the engine as a background job, one at a
   /// time: the dictation's engine when it has the meetings' model, else their own, which gets none
   /// while a dictation runs and ends with the meeting's text. A chunk without speech is done as it
-  /// is. Without a model it waits.
+  /// is, one a turn of the loop. Without a model it waits.
   fn transcribe_meetings(&mut self) {
-    while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) {
+    while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) && !self.meeting_next {
       let Some(dir) = self.stopped.first().cloned() else { return };
       let Some((path, info)) = self.meeting_model() else { return };
       let shared = self.engine().is_ok_and(|l| l.path == path);
@@ -1865,7 +1879,11 @@ impl<O: TextOutput> Controller<O> {
 
       let files = &mut self.transcription.as_mut().unwrap().files;
       let chunk = match files.next() {
-        Ok(Some(chunk)) if chunk.pcm.is_empty() => files.done(&chunk, Vec::new()).map(|()| None),
+        // One a turn of the loop: an hour of silence is 120 of them, each read and saved.
+        Ok(Some(chunk)) if chunk.pcm.is_empty() => {
+          self.meeting_next = true;
+          files.done(&chunk, Vec::new()).map(|()| None)
+        }
         Ok(Some(chunk)) => Ok(Some(chunk)),
         Ok(None) if self.meeting_transcribed() => continue,
         Ok(None) => return,
@@ -1905,7 +1923,7 @@ impl<O: TextOutput> Controller<O> {
     (t.files.manifest.model, t.files.manifest.language) = (Some(model), job.language);
     let done = match result {
       Ok(heard) => t.files.done(&chunk, heard.words).map_err(|e| format!("{e:#}")),
-      // The same chunk again.
+      // Stopped for a dictation: the same chunk again after it.
       Err(EngineError::Cancelled) => Ok(()),
       Err(e) => Err(e.to_string()),
     };
@@ -3781,6 +3799,32 @@ mod tests {
     transcribed(&dir);
     let runs = s.models.runs();
     assert!(runs.len() == 4 && runs[0] == runs[2] && runs[1] < runs[0] / 2, "{runs:?}");
+  }
+
+  /// With the meetings' own model a dictation goes first too: the chunk on their engine stops after
+  /// its piece and starts over after the dictation, no word twice.
+  #[test]
+  fn a_dictation_stops_a_chunk_on_the_meetings_own_engine() {
+    let fake = FakeModels::new("hello there").window_ms(5000);
+    let home = TempDir::new("session-meeting-own-first");
+    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
+    let models = ["parakeet-v3", "gigaam-v3"];
+    let s = InProcess::start_in(home, &settings, Some(&loud(30.0)), fake, &models);
+    let gate = s.models.hold();
+    let dir = record_meeting(&s, 7.0);
+    // The first chunk waits in its first piece meanwhile.
+    s.record(0.3);
+    thread::sleep(Duration::from_millis(300));
+    s.press();
+    let sent = |u: &Update| u.status.state == Phase::Transcribing && u.status.recording.is_none();
+    s.update_where("the dictation's job", sent);
+    drop(gate);
+    assert_eq!(s.finished(1).last.unwrap().text, "hello there");
+    transcribed(&dir);
+    let runs = s.models.runs();
+    let first = runs.iter().max().unwrap();
+    assert_eq!(runs.iter().filter(|r| *r == first).count(), 2, "its first piece again: {runs:?}");
+    assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
   }
 
   /// Quit while a meeting is transcribed: the next start goes on from the last chunk done, and no

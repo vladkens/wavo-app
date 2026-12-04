@@ -30,6 +30,9 @@ pub const THEM: &str = "them.wav";
 pub const TRANSCRIPT: &str = "transcript.md";
 /// The files are synced and the manifest written this often: a power loss costs at most this.
 const SYNC: Duration = Duration::from_secs(10);
+/// Saves that fail in a row before the meeting stops: one is tried again at the next (a manifest a
+/// scanner holds open on Windows), and a full disk stops it at once through the tracks' writes.
+const SAVES: u32 = 3;
 /// "Them" silent this long while "Me" had sound: the call may play on another output.
 const QUIET: Duration = Duration::from_secs(120);
 
@@ -198,9 +201,16 @@ impl Meeting {
     let (tx, rx) = bounded::<()>(0);
     let shared = meeting.shared.clone();
     let thread = thread::Builder::new().name("meeting-sync".into()).spawn(move || {
+      let mut failed = 0;
       while let Err(RecvTimeoutError::Timeout) = rx.recv_timeout(SYNC) {
-        if let Err(e) = shared.save(Instant::now()) {
-          warn!("meeting: {e:#}");
+        let Err(e) = shared.save(Instant::now()) else {
+          failed = 0;
+          continue;
+        };
+
+        warn!("meeting: {e:#}");
+        failed += 1;
+        if failed == SAVES {
           let _ = shared.error.set(format!("{e:#}"));
         }
       }
@@ -570,13 +580,23 @@ pub fn pending(home: &Path) -> Pending {
 
 /// The meeting's transcription failed with `error`: it says so on the disk too, if it can.
 pub fn fail(dir: &Path, error: &str) -> Failed {
-  let mut manifest = Manifest::load(dir).unwrap_or_default();
-  (manifest.state, manifest.error) = (State::Failed, Some(error.to_owned()));
-  if let Err(e) = manifest.save(dir) {
-    warn!("meeting: {e:#}");
-  }
+  let started_at = match Manifest::load(dir) {
+    Ok(mut manifest) => {
+      (manifest.state, manifest.error) = (State::Failed, Some(error.to_owned()));
+      if let Err(e) = manifest.save(dir) {
+        warn!("meeting: {e:#}");
+      }
 
-  Failed { dir: dir.to_owned(), started_at: manifest.started_at, error: error.to_owned() }
+      manifest.started_at
+    }
+    // Left as it is, as [recover] leaves one it can't read.
+    Err(e) => {
+      warn!("meeting: {e:#}");
+      0
+    }
+  };
+
+  Failed { dir: dir.to_owned(), started_at, error: error.to_owned() }
 }
 
 /// A failed meeting goes on as one stopped: its transcription from where it stopped.
@@ -698,13 +718,14 @@ pub fn words(dir: &Path, side: Side) -> Result<Vec<Word>> {
 
 /// A words file's lines, without a half one a crash left; none without the file.
 fn lines(path: &Path) -> Result<Vec<Line>> {
-  let text = match fs::read_to_string(path) {
-    Ok(text) => text,
+  let bytes = match fs::read(path) {
+    Ok(bytes) => bytes,
     Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
     Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
   };
 
-  Ok(text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+  // By line, not as text: the half one may end inside a character.
+  Ok(bytes.split(|&b| b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect())
 }
 
 /// `tee`'s blocks into `track`.
@@ -937,6 +958,18 @@ mod tests {
     chunks
   }
 
+  /// A failure whose manifest can't be read leaves the file as it is, not an empty one for Try
+  /// Again to start over from.
+  #[test]
+  fn a_failure_leaves_an_unreadable_manifest_alone() {
+    let home = TempDir::new("meeting-fail-unreadable");
+    let path = home.path().join(MANIFEST);
+    fs::write(&path, "{ not json").unwrap();
+    let failed = fail(home.path(), "no disk");
+    assert_eq!((failed.started_at, failed.error.as_str()), (0, "no disk"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+  }
+
   /// A stopped meeting is transcribed in chunks of up to a minute cut at a pause, from the track
   /// behind; one without speech never reaches the engine; the words land on the meeting's clock,
   /// each once. A resume drops a line a crash left past its track's `done_ms`, and a half line.
@@ -975,12 +1008,12 @@ mod tests {
     assert!(fs::read_to_string(dir.join(TRANSCRIPT)).unwrap().contains("**Them** [00:00:05] w"));
 
     // A crash after the second chunk of "Me" went into its file, before its end into the manifest;
-    // and half a line.
+    // and half a line, cut inside a character.
     let mut manifest = Manifest::load(&dir).unwrap();
     (manifest.state, manifest.tracks.me.done_ms) = (State::Transcribing, chunks[0].2);
     manifest.save(&dir).unwrap();
     let mut file = File::options().append(true).open(dir.join(Side::Them.words())).unwrap();
-    file.write_all(b"{\"from_ms\":0,\"to").unwrap();
+    file.write_all(b"{\"from_ms\":0,\"to_ms\":9,\"words\":[{\"text\":\"\xd0").unwrap();
     let mut t = Transcribing::open(&dir).unwrap();
     assert!(starts(Side::Me).len() < me.len(), "cut back to its done_ms");
     assert_eq!(transcribe(&mut t).len(), 2, "the rest of \"Me\"");
