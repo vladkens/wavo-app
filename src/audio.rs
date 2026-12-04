@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{fmt, mem};
@@ -202,7 +202,7 @@ fn cards(pcms: &[&str], ids: &[(String, String)]) -> Vec<usize> {
 }
 
 /// The host of the microphone and the speakers: ALSA on Linux by its name, as cpal's default is
-/// PulseAudio with the `pulseaudio` feature; the default elsewhere.
+/// PulseAudio where a dependency turns on its `pulseaudio` feature; the default elsewhere.
 pub fn host() -> cpal::Host {
   #[cfg(target_os = "linux")]
   if let Ok(host) = cpal::host_from_id(cpal::HostId::Alsa) {
@@ -580,8 +580,73 @@ pub(crate) struct Capture {
   warning: Option<String>,
   /// The source's first fatal error: capture has stopped.
   failure: Arc<OnceLock<String>>,
+  /// The system's audio comes from another device now (a new default output): a [Tee] opens the
+  /// source again.
+  moved: Arc<AtomicBool>,
   first: Arc<FirstSound>,
   _feed: Feed,
+}
+
+impl Capture {
+  /// For whoever tells that the system's audio comes from another device now: gone with the
+  /// capture.
+  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  pub(crate) fn moved(&self) -> Weak<AtomicBool> {
+    Arc::downgrade(&self.moved)
+  }
+
+  /// A capture of `device` at `rate` with `channels` whose stream calls back with the samples on a
+  /// thread of its own ([system_audio](crate::system_audio)): `open` starts it with the [Feeder]
+  /// to put them in, and the stream lives as long as the capture.
+  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  pub(crate) fn fed<S: Send + 'static>(
+    device: String,
+    (rate, channels): (u32, usize),
+    seconds: usize,
+    first: Arc<FirstSound>,
+    open: impl FnOnce(Feeder) -> Result<S>,
+  ) -> Result<(Self, Outlet)> {
+    let (inlet, outlet) = pipe(rate as usize * seconds, channels);
+    let failure = Arc::new(OnceLock::new());
+    let stream = open(Feeder { inlet, first: first.clone(), failure: failure.clone() })?;
+    let capture = Capture {
+      rate,
+      channels,
+      device,
+      id: None,
+      transport: Transport::Unknown,
+      warning: None,
+      failure,
+      moved: Arc::default(),
+      first,
+      _feed: Feed::Own { _stream: Box::new(stream) },
+    };
+    Ok((capture, outlet))
+  }
+}
+
+/// Where a [Capture::fed] stream puts its samples.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct Feeder {
+  inlet: Inlet,
+  first: Arc<FirstSound>,
+  failure: Arc<OnceLock<String>>,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl Feeder {
+  pub(crate) fn put(&mut self, samples: &[f32]) {
+    if !samples.is_empty() {
+      self.first.heard();
+    }
+
+    self.inlet.put(samples)
+  }
+
+  /// The stream has stopped: the capture fails with the first `error` told.
+  pub(crate) fn fail(&self, error: String) {
+    let _ = self.failure.set(error);
+  }
 }
 
 /// When the first samples came, from the start of opening the microphone: set once by the thread
@@ -611,9 +676,19 @@ impl FirstSound {
 }
 
 enum Feed {
-  Mic { _stream: cpal::Stream },
-  File { _mic: FakeMic },
-  Shared { _subscription: Subscription },
+  Mic {
+    _stream: cpal::Stream,
+  },
+  File {
+    _mic: FakeMic,
+  },
+  Shared {
+    _subscription: Subscription,
+  },
+  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  Own {
+    _stream: Box<dyn Send>,
+  },
 }
 
 /// Opens `source` with a ring of `seconds`.
@@ -651,9 +726,9 @@ fn open_stream(
   let input = Input::new(device.clone());
   let (id, transport) = input.map_or((None, Transport::Unknown), |x| (x.id, x.transport));
   let feed = Feed::Mic { _stream: stream };
-  let (device, warning) = (String::new(), None);
+  let (device, warning, moved) = (String::new(), None, Arc::default());
   let capture =
-    Capture { rate, channels, device, id, transport, warning, failure, first, _feed: feed };
+    Capture { rate, channels, device, id, transport, warning, failure, moved, first, _feed: feed };
   Ok((capture, outlet))
 }
 
@@ -830,6 +905,7 @@ fn fake_capture(
     transport: Transport::Virtual,
     warning: None,
     failure: Arc::default(),
+    moved: Arc::default(),
     first,
     _feed: Feed::File { _mic: FakeMic { stop, thread: Some(thread) } },
   };
@@ -897,6 +973,7 @@ struct Shared {
   opened: Mutex<Opened>,
   /// The open capture's.
   failure: Mutex<Arc<OnceLock<String>>>,
+  moved: Mutex<Arc<AtomicBool>>,
 }
 
 /// The source open in a [Tee]'s thread.
@@ -925,6 +1002,7 @@ impl Tee {
       next: AtomicU64::new(0),
       opened: Mutex::default(),
       failure: Mutex::default(),
+      moved: Mutex::default(),
     });
     let open = shared.open();
     let worker = shared.clone();
@@ -979,6 +1057,7 @@ impl Tee {
       transport: opened.transport,
       warning: None,
       failure: Arc::default(),
+      moved: Arc::default(),
       first,
       _feed: Feed::Shared { _subscription: subscription },
     };
@@ -989,6 +1068,12 @@ impl Tee {
   #[cfg(test)]
   fn fail(&self, error: &str) {
     let _ = self.0.shared.failure.lock().unwrap().set(error.into());
+  }
+
+  /// A test's system audio moving to another device.
+  #[cfg(test)]
+  fn move_on(&self) {
+    self.0.shared.moved.lock().unwrap().store(true, Ordering::Release);
   }
 }
 
@@ -1037,6 +1122,7 @@ impl Shared {
     opened.streams += 1;
     info!("tee: {} at {} Hz, stream {}", capture.device, capture.rate, opened.streams);
     *self.failure.lock().unwrap() = capture.failure.clone();
+    *self.moved.lock().unwrap() = capture.moved.clone();
     let Capture { device, id, transport, rate, warning, .. } = &capture;
     (opened.device, opened.id, opened.transport) = (device.clone(), id.clone(), *transport);
     (opened.rate, opened.warning, opened.error) = (*rate, warning.clone(), None);
@@ -1071,6 +1157,13 @@ impl Shared {
           self.close(open.take().unwrap(), &mut buf, &mut out);
           self.opened.lock().unwrap().error = Some(e);
           // At once: a device gone gives way to the system's.
+          retry = Instant::now();
+          continue;
+        }
+
+        if o.capture.moved.load(Ordering::Acquire) {
+          info!("tee: the system's audio moved from {}", o.capture.device);
+          self.close(open.take().unwrap(), &mut buf, &mut out);
           retry = Instant::now();
           continue;
         }
@@ -2419,7 +2512,7 @@ mod tests {
 
   /// A Tee's blocks follow one another and end about when they are handed on; a failed source is
   /// opened again at once (a new stream) and a dictation through it goes on; another file opens
-  /// again, the same one doesn't.
+  /// again, the same one doesn't; a source that moved opens again with no error.
   #[test]
   fn a_tee_opens_its_source_again_and_a_dictation_goes_on() {
     let dir = TempDir::new("tee-fail");
@@ -2461,6 +2554,9 @@ mod tests {
     tee.reopen(Source::File(other));
     poll("another file", Duration::from_secs(5), || (tee.opened().streams == 3).then_some(()));
     assert!(tee.opened().device.contains("other.wav"), "{}", tee.opened().device);
+    tee.move_on();
+    poll("the move", Duration::from_secs(5), || (tee.opened().streams == 4).then_some(()));
+    assert_eq!(tee.opened().error, None);
   }
 
   /// A source that won't open: a dictation through it fails as a direct one would, and the Tee
@@ -2504,6 +2600,24 @@ mod tests {
     outlet.drain(&mut got);
     let want = [&[1.0, 2.0, 3.0, 4.0][..], &[0.0; 100], &[5.0]].concat();
     assert_eq!((got, outlet.silence), (want, 100));
+  }
+
+  /// A stream of the OS's own feeds its capture: the samples come out of the outlet, the first
+  /// ones noted, and the stream's failure is the capture's.
+  #[test]
+  fn a_fed_capture_passes_samples_and_failure_on() {
+    let opened = Capture::fed("own".into(), (16_000, 2), 1, FirstSound::new(), |mut feeder| {
+      feeder.put(&[0.25; 320]);
+      feeder.fail("gone".into());
+      Ok(())
+    });
+    let (capture, mut outlet) = opened.unwrap();
+    let mut got = Vec::new();
+    outlet.drain(&mut got);
+    assert_eq!(got, [0.25; 320]);
+    assert!(capture.first.after().is_some());
+    assert_eq!(capture.failure.get().map(String::as_str), Some("gone"));
+    assert_eq!((capture.device.as_str(), capture.rate, capture.channels), ("own", 16_000, 2));
   }
 
   /// A clip from `(score, ms)` runs: a tone where the score is voiced, silence elsewhere.
