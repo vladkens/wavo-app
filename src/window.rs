@@ -629,7 +629,8 @@ const LOGIN_APPROVAL: Localized = if cfg!(windows) {
 };
 const KEEP_HELP: Localized = t!(
   "On: the dictated text stays on the clipboard, pasted or not. Off: after \
-  a paste the clipboard gets back what it held; with pasting off, the text is only in History."
+  a paste the clipboard gets back what it held, and a text that couldn’t be pasted stays on it; \
+  with pasting off, the text is only in History."
 );
 const AUTO_HELP: Localized = t!(
   "The model tells the language of each dictation by itself. Short \
