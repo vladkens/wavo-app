@@ -39,8 +39,9 @@ impl Clock {
     t.saturating_duration_since(self.start).saturating_sub(self.slept)
   }
 
+  /// The ms of the sample at `t`, as the files have it.
   pub fn ms(&self, t: Instant) -> u64 {
-    self.at(t).as_millis() as u64
+    ms(self.samples(t))
   }
 
   /// Where the clock's 0 is now: its time is the time since then while awake.
@@ -250,15 +251,21 @@ impl Track {
   }
 
   fn write_zeros(&mut self, n: u64) {
-    if n > 0 {
-      self.write(&vec![0.0; n as usize]);
-    }
+    let Some(wav) = self.wav.as_mut().filter(|_| n > 0) else { return };
+    let result = wav.write_silence(n);
+    self.wrote(n, result);
   }
 
   fn write(&mut self, pcm: &[f32]) {
     let Some(wav) = &mut self.wav else { return };
-    match wav.write(pcm) {
-      Ok(()) => self.written += pcm.len() as u64,
+    let result = wav.write(pcm);
+    self.wrote(pcm.len() as u64, result);
+  }
+
+  /// `n` samples more, or the file is given up with the error.
+  fn wrote(&mut self, n: u64, result: Result<()>) {
+    match result {
+      Ok(()) => self.written += n,
       Err(e) => {
         warn!("{}: {e:#}", self.stats.device);
         self.error = Some(format!("{e:#}"));

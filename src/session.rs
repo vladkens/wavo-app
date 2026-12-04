@@ -3645,45 +3645,57 @@ mod tests {
   }
 
   /// Killed while it records (SIGKILL, TerminateProcess) past a write of its manifest, the meeting
-  /// is unfinished at the next start, both files readable and ending within a second of the kill;
-  /// Finish makes it stopped.
+  /// is unfinished at the next start, its files readable and ending within a second of the kill;
+  /// Finish makes it stopped. Also with no system audio, its file empty.
   #[test]
   fn a_meeting_survives_a_kill() {
-    let home = TempDir::new("session-meeting-kill");
-    for file in ["mic.wav", "system.wav"] {
-      write_wav(&home.path().join(file), &loud(30.0));
-    }
+    // Two children at once: one hears the system, the other nothing from it.
+    let children = [true, false].map(|system| {
+      let home = TempDir::new("session-meeting-kill");
+      write_wav(&home.path().join("mic.wav"), &loud(30.0));
+      if system {
+        write_wav(&home.path().join("system.wav"), &loud(30.0));
+      }
 
-    let mut child = Command::new(std::env::current_exe().unwrap())
-      .args(["session::tests::meeting_child", "--exact", "--ignored"])
-      .env(CHILD, home.path())
-      .stdout(Stdio::null())
-      .stderr(Stdio::null())
-      .spawn()
-      .unwrap();
-    let meetings = home.path().join(meeting::FOLDER);
-    let dir = poll("the meeting", Duration::from_secs(20), || {
-      fs::read_dir(&meetings).ok()?.next()?.ok().map(|e| e.path())
+      let child = Command::new(std::env::current_exe().unwrap())
+        .args(["session::tests::meeting_child", "--exact", "--ignored"])
+        .env(CHILD, home.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+      let meetings = home.path().join(meeting::FOLDER);
+      let dir = poll("the meeting", Duration::from_secs(20), || {
+        fs::read_dir(&meetings).ok()?.next()?.ok().map(|e| e.path())
+      });
+      (system, home, child, dir)
     });
     thread::sleep(Duration::from_secs(12));
-    child.kill().unwrap();
-    let killed = now_ms();
-    child.wait().unwrap();
+    for (system, home, mut child, dir) in children {
+      child.kill().unwrap();
+      let killed = now_ms();
+      child.wait().unwrap();
 
-    let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
-    let dirs: Vec<_> = s.first.status.meetings.unfinished.iter().map(|u| &u.dir).collect();
-    assert_eq!(dirs, [&dir]);
-    let manifest = Manifest::load(&dir).unwrap();
-    assert_eq!(manifest.state, meeting::State::Interrupted);
-    for file in [meeting::ME, meeting::THEM] {
-      let pcm = read_wav(&dir.join(file)).unwrap();
-      let end = manifest.started_at + pcm.len() as i64 * 1000 / i64::from(SAMPLE_RATE);
-      let long = end - manifest.started_at;
-      eprintln!("{file}: {long} ms, its end {:+} ms from the kill", end - killed);
-      assert!((end - killed).abs() < 1000, "{file}: its end {:+} ms from the kill", end - killed);
+      let s = InProcess::start_in(home, &Settings::default(), None, "", &[]);
+      let dirs: Vec<_> = s.first.status.meetings.unfinished.iter().map(|u| &u.dir).collect();
+      assert_eq!(dirs, [&dir]);
+      let manifest = Manifest::load(&dir).unwrap();
+      assert_eq!(manifest.state, meeting::State::Interrupted);
+      for file in [meeting::ME, meeting::THEM] {
+        let pcm = read_wav(&dir.join(file)).unwrap();
+        if file == meeting::THEM && !system {
+          assert_eq!(pcm.len(), 0, "nothing came");
+          continue;
+        }
+
+        let end = manifest.started_at + pcm.len() as i64 * 1000 / i64::from(SAMPLE_RATE);
+        let long = end - manifest.started_at;
+        eprintln!("{file}: {long} ms, its end {:+} ms from the kill", end - killed);
+        assert!((end - killed).abs() < 1000, "{file}: its end {:+} ms from the kill", end - killed);
+      }
+
+      s.handle.request(Request::FinishMeeting(dir.clone())).unwrap();
+      assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
     }
-
-    s.handle.request(Request::FinishMeeting(dir.clone())).unwrap();
-    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
   }
 }

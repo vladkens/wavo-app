@@ -1134,7 +1134,8 @@ impl App {
     self.update_changed();
   }
 
-  /// The update downloaded goes in place once no dictation runs, and none starts meanwhile.
+  /// The update downloaded goes in place once no dictation runs nor a meeting records, and none
+  /// starts meanwhile.
   fn install_staged(&mut self) {
     let Some(staged) = self.staged.take_if(|_| self.update.as_ref().is_none_or(idle)) else {
       return;
@@ -1158,7 +1159,35 @@ impl App {
     info!("update: the installer runs, quitting once no dictation runs");
     self.quitting = true;
     self.quit_when_idle();
-    proxy().after(QUIT_WAIT, |main| main.quit());
+    proxy().after(QUIT_WAIT, |_| _ = with_app(App::quit_for_update));
+  }
+
+  /// The installer stops waiting soon: the app quits, a dictation still running kept for the next
+  /// start, unless a meeting started meanwhile. That one goes on, and the update fails.
+  fn quit_for_update(&mut self) {
+    let handle = self.handle.clone();
+    spawn("update-quit", move || {
+      // Closed, the session starts no meeting; one it started first is in an update before this.
+      let closed = handle.request(Request::Close);
+      proxy().post(move |main| match with_app(|app| app.meeting()) {
+        Some(true) => _ = with_app(App::update_waits),
+        _ => {
+          if let Err(e) = closed {
+            info!("update: quitting all the same: {e}");
+          }
+
+          main.quit()
+        }
+      });
+    });
+  }
+
+  /// A meeting records: the app stays, the installer gives up and says so.
+  fn update_waits(&mut self) {
+    warn!("update: a meeting records, the app stays and the installer gives up");
+    self.quitting = false;
+    self.updater.lock().unwrap().failed(t!("a meeting is being recorded").to_string());
+    self.update_changed();
   }
 
   /// The app quits once the session itself says no dictation runs and closes to new ones: one whose

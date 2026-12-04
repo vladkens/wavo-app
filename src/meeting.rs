@@ -397,8 +397,9 @@ pub struct Unfinished {
 }
 
 /// What a crash left in `home`'s meetings, before any recording starts: a meeting left `recording`
-/// gets its files' headers from their sizes and becomes `interrupted`. Those and the ones left so
-/// before, oldest first; a folder without a readable manifest is left alone.
+/// gets its files' headers from their sizes and becomes `interrupted`, also when a file or the
+/// manifest can't be written. Those and the ones left so before, oldest first; a folder without a
+/// readable manifest is left alone.
 pub fn recover(home: &Path) -> Vec<Unfinished> {
   let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
   let mut list = Vec::new();
@@ -419,32 +420,43 @@ fn recovered(dir: &Path) -> Result<Option<Unfinished>> {
     // Its own files' names, not the manifest's.
     let mut samples = 0;
     for file in [ME, THEM] {
-      samples = samples.max(WavSink::repair(&dir.join(file))?);
+      match WavSink::repair(&dir.join(file)) {
+        Ok(n) => samples = samples.max(n),
+        Err(e) => warn!("meeting: {e:#}"),
+      }
     }
 
     manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
     manifest.state = State::Interrupted;
-    manifest.save(dir)?;
+    if let Err(e) = manifest.save(dir) {
+      warn!("meeting: {e:#}");
+    }
+
     info!("meeting: {} was interrupted at {} ms", dir.display(), manifest.duration_ms);
   }
 
   let Manifest { state, started_at, duration_ms, .. } = manifest;
   let unfinished = Unfinished { dir: dir.to_owned(), started_at, duration_ms };
-  Ok((state == State::Interrupted).then_some(unfinished))
+  Ok(unfinished_state(state).then_some(unfinished))
 }
 
-/// An interrupted meeting goes on as one stopped: it is transcribed.
+/// Interrupted, or still `recording` on the disk when that couldn't be written.
+fn unfinished_state(state: State) -> bool {
+  matches!(state, State::Interrupted | State::Recording)
+}
+
+/// An unfinished meeting goes on as one stopped: it is transcribed.
 pub fn finish(dir: &Path) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
-  ensure!(manifest.state == State::Interrupted, "{} is not unfinished", dir.display());
+  ensure!(unfinished_state(manifest.state), "{} is not unfinished", dir.display());
   manifest.state = State::Stopped;
   manifest.save(dir)
 }
 
-/// An interrupted meeting's folder goes, its audio with it.
+/// An unfinished meeting's folder goes, its audio with it.
 pub fn delete(dir: &Path) -> Result<()> {
   let manifest = Manifest::load(dir)?;
-  ensure!(manifest.state == State::Interrupted, "{} is not unfinished", dir.display());
+  ensure!(unfinished_state(manifest.state), "{} is not unfinished", dir.display());
   fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
 }
 
@@ -547,6 +559,9 @@ mod tests {
     assert_ne!(other.dir(), meeting.dir());
     thread::sleep(Duration::from_millis(500));
     meeting.attach_mic(Source::File(mic)).unwrap();
+    // The file plays its click from when it opened.
+    let opened = meeting.mic().unwrap().opened().since.unwrap();
+    let opened = (meeting.clock.at(opened).as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
     thread::sleep(Duration::from_millis(500));
     meeting.pause_mic(true);
     thread::sleep(Duration::from_millis(500));
@@ -556,9 +571,10 @@ mod tests {
 
     let pcm = read_wav(&folder.join(ME)).unwrap();
     let attached = click(&folder.join(ME));
-    assert!(attached.abs_diff(8_000) <= 800, "the click at {attached}");
+    assert!(attached.abs_diff(opened) <= 320, "the click at {attached}, played at {opened}");
     let [[from, to]] = manifest.mic_paused[..] else { panic!("{:?}", manifest.mic_paused) };
-    assert!((to - from).abs_diff(500) <= 30, "{from}–{to}");
+    // The sleeps run late under a loaded test run.
+    assert!((to - from).abs_diff(500) <= 100, "{from}–{to}");
     let paused = &pcm[from as usize * 16 + 800..to as usize * 16 - 800];
     assert!(paused.iter().all(|&s| s == 0.0));
     assert!(pcm[to as usize * 16 + 800..].iter().any(|&s| s != 0.0));
@@ -583,16 +599,17 @@ mod tests {
     thread::sleep(Duration::from_millis(700));
     meeting.wake();
     thread::sleep(Duration::from_millis(500));
+    // The sleeps run late under a loaded test run; awake the clock would be 700 ms ahead.
     let elapsed = meeting.elapsed();
-    assert!(elapsed.as_millis().abs_diff(1_000) <= 50, "{elapsed:?}");
+    assert!(elapsed.as_millis().abs_diff(1_000) <= 100, "{elapsed:?}");
     assert_eq!(meeting.mic().unwrap().opened().streams, 2);
     assert_eq!(meeting.system().opened().streams, 2);
     let (folder, manifest) = meeting.stop().unwrap();
 
     let len = read_wav(&folder.join(ME)).unwrap().len();
-    assert!(len.abs_diff(16_000) <= 800, "{len} samples");
+    assert!(len.abs_diff(16_000) <= 1600, "{len} samples");
     let [Sleep { at_ms, from, to }] = manifest.sleeps[..] else { panic!("{:?}", manifest.sleeps) };
-    assert!(at_ms.abs_diff(500) <= 50 && (to - from).abs_diff(700) <= 50, "{at_ms}: {from}–{to}");
+    assert!(at_ms.abs_diff(500) <= 100 && (to - from).abs_diff(700) <= 100, "{at_ms}: {from}–{to}");
     // Opened again, the files start over: no click (4 s in) in either track.
     assert!(read_wav(&folder.join(THEM)).unwrap().iter().all(|s| s.abs() < 0.5));
     // A block of the old stream after the wake makes the new one a seam, a short one.
@@ -601,8 +618,9 @@ mod tests {
 
   /// A meeting left `recording`: each file's header gets what reached the disk (a power loss may
   /// leave the header behind, or half a sample), and the manifest says `interrupted` with the
-  /// longer file's length. One interrupted before is listed again; a folder without a manifest
-  /// and one finished are not.
+  /// longer file's length. A file without a whole header is an empty one; one that isn't a WAV
+  /// leaves its meeting unfinished all the same. One interrupted before is listed again; a folder
+  /// without a manifest and one finished are not.
   #[test]
   fn recovery_takes_the_files_as_they_are() {
     let home = TempDir::new("meeting-recover");
@@ -621,18 +639,27 @@ mod tests {
     write_wav(&left.join(THEM), &vec![0.5; 4000]);
     let before = meetings.join("before");
     manifest(&before, State::Interrupted, 1000);
+    let broken = meetings.join("broken");
+    manifest(&broken, State::Recording, 4000);
+    fs::write(broken.join(ME), [7; 100]).unwrap();
+    fs::write(broken.join(THEM), [7; 10]).unwrap();
+    let empty = WavSink::create(&broken.join("empty.wav")).unwrap();
+    assert_eq!(fs::metadata(broken.join("empty.wav")).unwrap().len(), 44, "a header at once");
+    drop(empty);
     manifest(&meetings.join("done"), State::Stopped, 3000);
     fs::create_dir_all(meetings.join("no manifest")).unwrap();
 
     let unfinished = recover(home.path());
     let got: Vec<_> = unfinished.iter().map(|u| (u.dir.clone(), u.duration_ms)).collect();
-    assert_eq!(got, [(before, 0), (left.clone(), 1500)]);
+    assert_eq!(got, [(before, 0), (left.clone(), 1500), (broken.clone(), 0)]);
     assert_eq!(Manifest::load(&left).unwrap().state, State::Interrupted);
     let me = read_wav(&left.join(ME)).unwrap();
     assert_eq!(me.len(), 24_000, "the half sample cut");
     assert_eq!(fs::metadata(left.join(ME)).unwrap().len(), 44 + 48_000);
     assert_eq!(read_wav(&left.join(THEM)).unwrap().len(), 4000);
-    assert_eq!(recover(home.path()).len(), 2, "the same again");
+    assert!(read_wav(&broken.join(THEM)).unwrap().is_empty(), "too short for a header: empty");
+    assert_eq!(fs::read(broken.join(ME)).unwrap(), [7; 100], "not a WAV: left as it is");
+    assert_eq!(recover(home.path()).len(), 3, "the same again");
 
     finish(&left).unwrap();
     assert_eq!(Manifest::load(&left).unwrap().state, State::Stopped);

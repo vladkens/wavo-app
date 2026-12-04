@@ -1812,11 +1812,20 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
   Ok(pcm)
 }
 
-/// The header hound writes for 16-bit mono: the data's size at 40, the file's less 8 at 4.
+/// A recording's: 16 kHz mono 16-bit.
+const SPEC: WavSpec = WavSpec {
+  channels: 1,
+  sample_rate: SAMPLE_RATE,
+  bits_per_sample: 16,
+  sample_format: hound::SampleFormat::Int,
+};
+/// The header hound writes for [SPEC]: the data's size at 40, the file's less 8 at 4.
 const HEADER: usize = 44;
+/// Silence is written this many samples at a time: an hour's gap is no hour in memory.
+const SILENCE: u64 = SAMPLE_RATE as u64;
 
-/// The streaming writer of a recording: 16 kHz mono 16-bit. The header is rewritten with every
-/// write, so a killed process leaves a readable file.
+/// The streaming writer of a recording ([SPEC]). The header is on the disk from the start and
+/// rewritten with every write, so a killed process leaves a readable file.
 pub struct WavSink {
   wav: WavWriter<BufWriter<File>>,
   /// The same file, for [WavSink::sync].
@@ -1826,23 +1835,36 @@ pub struct WavSink {
 impl WavSink {
   /// A new file, never over an existing one, and its folder.
   pub fn create(path: &Path) -> Result<Self> {
-    let spec = WavSpec {
-      channels: 1,
-      sample_rate: SAMPLE_RATE,
-      bits_per_sample: 16,
-      sample_format: hound::SampleFormat::Int,
-    };
-
     fs::create_dir_all(path.parent().unwrap())?;
     let file = File::create_new(path).with_context(|| format!("create {}", path.display()))?;
     let sync = file.try_clone()?;
-    Ok(Self { wav: WavWriter::new(BufWriter::new(file), spec)?, file: sync })
+    let mut wav = WavWriter::new(BufWriter::new(file), SPEC)?;
+    wav.flush()?;
+    Ok(Self { wav, file: sync })
   }
 
   pub fn write(&mut self, pcm: &[f32]) -> Result<()> {
     for &s in pcm {
       // `as` saturates, and makes a NaN 0.
       self.wav.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
+    }
+
+    self.wav.flush()?;
+    Ok(())
+  }
+
+  /// `n` samples of silence.
+  pub fn write_silence(&mut self, n: u64) -> Result<()> {
+    let mut left = n;
+    while left > 0 {
+      let chunk = left.min(SILENCE);
+      let mut zeros = self.wav.get_i16_writer(chunk as u32);
+      for _ in 0..chunk {
+        zeros.write_sample(0i16);
+      }
+
+      zeros.flush()?;
+      left -= chunk;
     }
 
     self.wav.flush()?;
@@ -1859,10 +1881,17 @@ impl WavSink {
   }
 
   /// A file a crash left: the sizes in its header from the file's, the samples that reached the
-  /// disk; how many.
+  /// disk; how many. One without a whole header is an empty one.
   pub fn repair(path: &Path) -> Result<u64> {
     let open = File::options().read(true).write(true).open(path);
     let mut file = open.with_context(|| format!("open {}", path.display()))?;
+    if file.metadata()?.len() < HEADER as u64 {
+      file.set_len(0)?;
+      WavWriter::new(BufWriter::new(&mut file), SPEC)?.finalize()?;
+      file.sync_all()?;
+      return Ok(0);
+    }
+
     let mut header = [0; HEADER];
     file.read_exact(&mut header).with_context(|| format!("read {}", path.display()))?;
     let ours = &header[..4] == b"RIFF" && &header[8..12] == b"WAVE" && &header[36..40] == b"data";
