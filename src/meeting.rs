@@ -64,6 +64,9 @@ pub struct Manifest {
   pub seams: Vec<Seam>,
   /// From and to.
   pub mic_paused: Vec<[u64; 2]>,
+  /// A pause still on when it was saved: closed at the stop, or at the end of the files when Wavo
+  /// died or the stop couldn't be saved.
+  pub mic_paused_since: Option<u64>,
   pub sleeps: Vec<Sleep>,
   pub dictations: Vec<Dictation>,
   pub model: Option<String>,
@@ -150,8 +153,6 @@ pub struct Meeting {
   shared: Arc<Shared>,
   clock: Clock,
   subscriptions: Vec<Subscription>,
-  /// Since when the microphone is paused.
-  paused: Option<u64>,
   /// When it fell asleep: on the clock, and Unix ms.
   asleep: Option<(u64, i64)>,
   /// Dropping the sender stops the thread.
@@ -201,7 +202,7 @@ impl Meeting {
       clock: Mutex::new(clock),
       error: OnceLock::new(),
     });
-    let mut meeting = Self { shared, clock, subscriptions, paused: None, asleep: None, sync: None };
+    let mut meeting = Self { shared, clock, subscriptions, asleep: None, sync: None };
     if let Some(mic) = mic {
       meeting.attach_mic(mic)?;
     }
@@ -249,22 +250,24 @@ impl Meeting {
     &self.shared.system
   }
 
-  /// "Me" is zeros while paused; the microphone stays open.
+  /// "Me" is zeros while paused; the microphone stays open. A pause on is in the manifest from the
+  /// next sync on.
   pub fn pause_mic(&mut self, paused: bool) {
     let now = self.clock.ms(Instant::now());
     self.shared.me.lock().unwrap().pause(paused);
-    match (paused, self.paused) {
-      (true, None) => self.paused = Some(now),
+    let mut manifest = self.shared.manifest.lock().unwrap();
+    match (paused, manifest.mic_paused_since) {
+      (true, None) => manifest.mic_paused_since = Some(now),
       (false, Some(from)) => {
-        self.shared.manifest.lock().unwrap().mic_paused.push([from, now]);
-        self.paused = None;
+        manifest.mic_paused.push([from, now]);
+        manifest.mic_paused_since = None;
       }
       _ => {}
     }
   }
 
   pub fn mic_paused(&self) -> bool {
-    self.paused.is_some()
+    self.shared.manifest.lock().unwrap().mic_paused_since.is_some()
   }
 
   /// The computer sleeps: the clock stops and nothing is written.
@@ -432,17 +435,7 @@ pub fn recover(home: &Path) -> Vec<Unfinished> {
 
 fn recovered(dir: &Path, mut manifest: Manifest) -> Option<Unfinished> {
   if manifest.state == State::Recording {
-    // Its own files' names, not the manifest's.
-    let mut samples = 0;
-    for file in [ME, THEM] {
-      match WavSink::repair(&dir.join(file)) {
-        Ok(n) => samples = samples.max(n),
-        Err(e) => warn!("meeting: {e:#}"),
-      }
-    }
-
-    manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
-    manifest.state = State::Interrupted;
+    interrupt(dir, &mut manifest);
     if let Err(e) = manifest.save(dir) {
       warn!("meeting: {e:#}");
     }
@@ -453,6 +446,26 @@ fn recovered(dir: &Path, mut manifest: Manifest) -> Option<Unfinished> {
   let Manifest { state, started_at, duration_ms, .. } = manifest;
   let unfinished = Unfinished { dir: dir.to_owned(), started_at, duration_ms };
   unfinished_state(state).then_some(unfinished)
+}
+
+/// A meeting left `recording` (Wavo died, or its stop wasn't saved) as its files are: their headers
+/// from their sizes, the longer one's length, a pause still on closed there, and `interrupted`.
+fn interrupt(dir: &Path, manifest: &mut Manifest) {
+  // Its own files' names, not the manifest's.
+  let mut samples = 0;
+  for file in [ME, THEM] {
+    match WavSink::repair(&dir.join(file)) {
+      Ok(n) => samples = samples.max(n),
+      Err(e) => warn!("meeting: {e:#}"),
+    }
+  }
+
+  manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
+  if let Some(from) = manifest.mic_paused_since.take() {
+    manifest.mic_paused.push([from, manifest.duration_ms.max(from)]);
+  }
+
+  manifest.state = State::Interrupted;
 }
 
 /// The meetings in `home` with their manifests, oldest first; a folder without a readable manifest
@@ -486,18 +499,24 @@ pub fn unfinished(dir: &Path) -> Option<Unfinished> {
   unfinished_state(state).then(|| Unfinished { dir: dir.to_owned(), started_at, duration_ms })
 }
 
-/// An unfinished meeting goes on as one stopped: it is transcribed.
+/// An unfinished meeting goes on as one stopped: it is transcribed. One whose stop wasn't saved is
+/// first what a recovery makes of it.
 pub fn finish(dir: &Path) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
   ensure!(unfinished_state(manifest.state), "{} is not unfinished", dir.display());
+  if manifest.state == State::Recording {
+    interrupt(dir, &mut manifest);
+  }
+
   manifest.state = State::Stopped;
   manifest.save(dir)
 }
 
-/// An unfinished meeting's folder goes, its audio with it.
+/// An unfinished or failed meeting's folder goes, its audio with it; also one whose manifest can't
+/// be read, which is what fails a transcription then. Never a transcribed one's.
 pub fn delete(dir: &Path) -> Result<()> {
-  let manifest = Manifest::load(dir)?;
-  ensure!(unfinished_state(manifest.state), "{} is not unfinished", dir.display());
+  let done = Manifest::load(dir).is_ok_and(|m| m.state == State::Done);
+  ensure!(!done, "{} is transcribed", dir.display());
   fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
 }
 
@@ -563,12 +582,13 @@ struct Line {
   words: Vec<Word>,
 }
 
-/// A meeting whose transcription failed: Try Again goes on from where it stopped.
+/// A meeting whose transcription failed: Try Again goes on from where it stopped, Delete removes
+/// it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Failed {
   pub dir: PathBuf,
-  /// Unix ms.
-  pub started_at: i64,
+  /// Unix ms; `None` when its manifest can't be read.
+  pub started_at: Option<i64>,
   pub error: String,
 }
 
@@ -590,7 +610,7 @@ pub fn pending(home: &Path) -> Pending {
       State::Stopped | State::Transcribing => pending.stopped.push(dir),
       State::Failed => {
         let error = manifest.error.unwrap_or_default();
-        pending.failed.push(Failed { dir, started_at: manifest.started_at, error });
+        pending.failed.push(Failed { dir, started_at: Some(manifest.started_at), error });
       }
       State::Done => pending.last = Some(dir.join(TRANSCRIPT)),
       State::Recording | State::Interrupted => {}
@@ -609,12 +629,12 @@ pub fn fail(dir: &Path, error: &str) -> Failed {
         warn!("meeting: {e:#}");
       }
 
-      manifest.started_at
+      Some(manifest.started_at)
     }
     // Left as it is, as [recover] leaves one it can't read.
     Err(e) => {
       warn!("meeting: {e:#}");
-      0
+      None
     }
   };
 
@@ -637,6 +657,8 @@ pub fn retry(dir: &Path) -> Result<()> {
 pub struct Transcribing {
   pub dir: PathBuf,
   pub manifest: Manifest,
+  /// The manifest's saves that failed in a row, and when the first one did.
+  failing: Option<(u32, Instant)>,
 }
 
 impl Transcribing {
@@ -660,8 +682,29 @@ impl Transcribing {
     }
 
     manifest.state = State::Transcribing;
-    manifest.save(dir)?;
-    Ok(Self { dir: dir.to_owned(), manifest })
+    let mut transcribing = Self { dir: dir.to_owned(), manifest, failing: None };
+    transcribing.save()?;
+    Ok(transcribing)
+  }
+
+  /// The manifest saved. One that fails is tried again with the next, as a recording's: the
+  /// transcription fails at the [SAVES]th in a row, once they have failed as long as a recording's
+  /// would ([SYNC] apart; chunks without speech are saved milliseconds apart). Until a save comes
+  /// through, a resume goes on from the last one: the chunks' words are in their files already.
+  fn save(&mut self) -> Result<()> {
+    let Err(e) = self.manifest.save(&self.dir) else {
+      self.failing = None;
+      return Ok(());
+    };
+
+    let (failed, since) = self.failing.get_or_insert((0, Instant::now()));
+    *failed += 1;
+    if *failed >= SAVES && since.elapsed() >= SYNC * (SAVES - 1) {
+      return Err(e);
+    }
+
+    warn!("meeting: {e:#}");
+    Ok(())
   }
 
   /// The next chunk: the track behind's from its `done_ms`, up to [CHUNK_MS] cut at a pause;
@@ -707,7 +750,7 @@ impl Transcribing {
     }
 
     self.manifest.tracks.get_mut(chunk.side).done_ms = chunk.to_ms;
-    self.manifest.save(&self.dir)
+    self.save()
   }
 
   /// How much of both tracks is done, in percent.
@@ -717,7 +760,8 @@ impl Transcribing {
     (done * 50.0 / self.manifest.duration_ms.max(1) as f64).min(100.0) as u8
   }
 
-  /// The words into `transcript.md`, then `done`; the transcript's path.
+  /// The words into `transcript.md`, then `done`; the transcript's path. A `done` that wasn't
+  /// saved goes on from the last save at the next start, which writes the transcript again.
   pub fn finish(&mut self, options: Options) -> Result<PathBuf> {
     let (me, them) = (words(&self.dir, Side::Me)?, words(&self.dir, Side::Them)?);
     let parts = meeting_text::parts(&self.manifest, &me, &them, options);
@@ -725,7 +769,7 @@ impl Transcribing {
     let path = self.dir.join(TRANSCRIPT);
     replace(&path, text.as_bytes())?;
     self.manifest.state = State::Done;
-    self.manifest.save(&self.dir)?;
+    self.save()?;
     Ok(path)
   }
 }
@@ -956,8 +1000,63 @@ mod tests {
 
     finish(&left).unwrap();
     assert_eq!(Manifest::load(&left).unwrap().state, State::Stopped);
-    assert!(delete(&left).is_err(), "not unfinished any more");
-    assert!(left.exists());
+  }
+
+  /// A pause still on is in the manifest at each sync; one Wavo died in, or whose stop wasn't
+  /// saved, is closed at the end of the files by the recovery or by Finish, and so is in the
+  /// transcript.
+  #[test]
+  fn a_pause_still_on_is_kept() {
+    let home = TempDir::new("meeting-pause-on");
+    let system = Source::System(Some("/nonexistent/system.wav".into()));
+    let mut meeting = Meeting::start(home.path(), None, system).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    meeting.pause_mic(true);
+    assert!(meeting.mic_paused());
+    meeting.shared.save(Instant::now()).unwrap();
+    let dir = meeting.dir().to_owned();
+    let synced = Manifest::load(&dir).unwrap();
+    let from = synced.mic_paused_since.unwrap();
+    // The sleeps run late under a loaded test run.
+    assert!(from.abs_diff(300) <= 100 && synced.mic_paused.is_empty(), "{synced:?}");
+    thread::sleep(Duration::from_millis(300));
+    let (_, stopped) = meeting.stop().unwrap();
+    let [[_, to]] = stopped.mic_paused[..] else { panic!("{:?}", stopped.mic_paused) };
+    assert!(to.abs_diff(stopped.duration_ms) <= 20 && stopped.mic_paused_since.is_none());
+
+    // Wavo died after that sync: closed where the files end.
+    synced.save(&dir).unwrap();
+    assert_eq!(recover(home.path()).len(), 1);
+    let recovered = Manifest::load(&dir).unwrap();
+    assert_eq!(recovered.mic_paused, [[from, recovered.duration_ms]]);
+    assert_eq!(recovered.mic_paused_since, None);
+    assert!(recovered.duration_ms.abs_diff(stopped.duration_ms) <= 20, "{recovered:?}");
+    // Its stop wasn't saved: Finish closes it as well.
+    synced.save(&dir).unwrap();
+    finish(&dir).unwrap();
+    let finished = Manifest::load(&dir).unwrap();
+    assert_eq!((finished.state, finished.mic_paused), (State::Stopped, recovered.mic_paused));
+  }
+
+  /// Delete takes an unfinished or a failed meeting, also one whose manifest can't be read (its
+  /// transcription failed on that), but never a transcribed one.
+  #[test]
+  fn a_transcribed_meeting_is_not_deleted() {
+    let home = TempDir::new("meeting-delete");
+    let states = [State::Interrupted, State::Recording, State::Failed, State::Transcribing];
+    let states = states.map(Some).into_iter().chain([None, Some(State::Done)]);
+    for state in states {
+      let dir = home.path().join(format!("{state:?}"));
+      fs::create_dir_all(&dir).unwrap();
+      match state {
+        Some(state) => Manifest { state, ..Manifest::default() }.save(&dir).unwrap(),
+        None => fs::write(dir.join(MANIFEST), "{ not json").unwrap(),
+      }
+
+      let done = state == Some(State::Done);
+      assert_eq!(delete(&dir).is_ok(), !done, "{state:?}");
+      assert_eq!(dir.exists(), done, "{state:?}");
+    }
   }
 
   /// Runs `t` to its end as an engine that hears [sounds], the chunks' sides and spans in order;
@@ -985,8 +1084,46 @@ mod tests {
     let path = home.path().join(MANIFEST);
     fs::write(&path, "{ not json").unwrap();
     let failed = fail(home.path(), "no disk");
-    assert_eq!((failed.started_at, failed.error.as_str()), (0, "no disk"));
+    assert_eq!((failed.started_at, failed.error.as_str()), (None, "no disk"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+  }
+
+  /// A manifest that can't be saved (a scanner holds it on Windows; here a folder is in the way of
+  /// its temp file) fails no chunk: the words are in their file, and the next save catches up. Only
+  /// [SAVES] in a row, failing as long as a recording's, fail the transcription.
+  #[test]
+  fn a_transcription_outlasts_failed_saves() {
+    let home = TempDir::new("meeting-saves");
+    let dir = home.path().join("m");
+    fs::create_dir_all(&dir).unwrap();
+    write_wav(&dir.join(ME), &bursts(140.0, &[5.0, 75.0]));
+    write_wav(&dir.join(THEM), &bursts(140.0, &[]));
+    let manifest = Manifest { state: State::Stopped, duration_ms: 140_000, ..Manifest::default() };
+    manifest.save(&dir).unwrap();
+    let mut t = Transcribing::open(&dir).unwrap();
+    let tmp = dir.join(format!("{MANIFEST}.tmp"));
+    let step = |t: &mut Transcribing| {
+      let chunk = t.next().unwrap().unwrap();
+      let words = sounds(&chunk.pcm, "w");
+      t.done(&chunk, words)
+    };
+
+    fs::create_dir(&tmp).unwrap();
+    step(&mut t).unwrap();
+    assert_eq!(words(&dir, Side::Me).unwrap().len(), 1, "the chunk's words are in");
+    assert_eq!(Manifest::load(&dir).unwrap().tracks.me.done_ms, 0, "its end isn't");
+    fs::remove_dir(&tmp).unwrap();
+    step(&mut t).unwrap();
+    assert_eq!(Manifest::load(&dir).unwrap(), t.manifest, "caught up");
+
+    fs::create_dir(&tmp).unwrap();
+    for _ in 0..SAVES {
+      t.save().unwrap();
+    }
+
+    let (_, since) = t.failing.as_mut().unwrap();
+    *since -= SYNC * SAVES;
+    assert!(t.save().is_err(), "as many and as long as a recording's");
   }
 
   /// Try Again goes on with a failed meeting, also one whose failure didn't reach the disk; a done

@@ -409,12 +409,7 @@ fn chosen(main: &mut Main, action: Action) {
         warn!("{}: {e}", path.display());
       }
     }
-    Action::Warning(Warn::FailedMeeting(i)) => {
-      let found = with_app(|app| app.update.as_ref()?.status.meetings.failed.get(i).cloned());
-      if let Some(f) = found.flatten() {
-        with_app(|app| app.request(Request::RetryMeeting(f.dir)));
-      }
-    }
+    Action::Warning(Warn::FailedMeeting(i)) => failed_meeting(main, i),
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
@@ -466,6 +461,28 @@ fn unfinished(main: &mut Main, i: usize) {
     .button(&t!("Finish"), ButtonRole::Confirm, Some(Request::FinishMeeting(u.dir.clone())))
     .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(u.dir)))
     .button(&t!("Later"), ButtonRole::Cancel, None);
+  ask_meeting(main, alert);
+}
+
+/// A meeting whose transcription failed, the `i`th: Try Again, Delete or Later.
+fn failed_meeting(main: &mut Main, i: usize) {
+  let found = with_app(|app| app.update.as_ref()?.status.meetings.failed.get(i).cloned());
+  let Some(f) = found.flatten() else { return };
+  let when = menu::failed_when(&f, history::now_ms());
+  let alert = Alert::new(&t!("Transcript of {when} failed", when))
+    .message(&t!(
+      "{error}\n\nTry Again goes on from where it stopped; Delete removes the meeting with its \
+      recording.",
+      error = f.error
+    ))
+    .button(&t!("Try Again"), ButtonRole::Confirm, Some(Request::RetryMeeting(f.dir.clone())))
+    .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(f.dir)))
+    .button(&t!("Later"), ButtonRole::Cancel, None);
+  ask_meeting(main, alert);
+}
+
+/// A meeting's alert: its button's request goes to the session.
+fn ask_meeting(main: &mut Main, alert: Alert<Option<Request>>) {
   main.alert(alert, |_, answer| {
     if let Some(Some(request)) = answer.action {
       with_app(|app| app.request(request));

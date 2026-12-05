@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 01:47+0200\n"
+"POT-Creation-Date: 2026-12-05 03:19+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -56,6 +56,28 @@ msgstr "Sil"
 #: src/app.rs
 msgid "Later"
 msgstr "Daha sonra"
+
+#: src/app.rs
+#, rust-format
+msgid "Transcript of {when} failed"
+msgstr "{when} dökümü başarısız oldu"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{error}\n"
+"\n"
+"Try Again goes on from where it stopped; Delete removes the meeting with its "
+"recording."
+msgstr ""
+"{error}\n"
+"\n"
+"“Yeniden dene” kaldığı yerden devam eder; “Sil” toplantıyı kaydıyla birlikte "
+"siler."
+
+#: src/app.rs
+msgid "Try Again"
+msgstr "Yeniden dene"
 
 #: src/app.rs
 msgid "allow the microphone to record"
@@ -453,8 +475,8 @@ msgstr "Tamamlanmamış toplantı: {when}…"
 
 #: src/menu.rs
 #, rust-format
-msgid "Try Again: transcript of {when} failed: {e}"
-msgstr "Yeniden dene: {when} dökümü başarısız: {e}"
+msgid "Transcript of {when} failed…"
+msgstr "{when} dökümü başarısız oldu…"
 
 #: src/menu.rs
 msgid "unknown error"

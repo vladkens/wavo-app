@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 01:47+0200\n"
+"POT-Creation-Date: 2026-12-05 03:19+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -56,6 +56,28 @@ msgstr "삭제"
 #: src/app.rs
 msgid "Later"
 msgstr "나중에"
+
+#: src/app.rs
+#, rust-format
+msgid "Transcript of {when} failed"
+msgstr "{when} 녹취록을 만들지 못했습니다"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{error}\n"
+"\n"
+"Try Again goes on from where it stopped; Delete removes the meeting with its "
+"recording."
+msgstr ""
+"{error}\n"
+"\n"
+"‘다시 시도’는 멈춘 곳부터 이어서 진행하고, ‘삭제’는 회의를 녹음과 함께 지웁니"
+"다."
+
+#: src/app.rs
+msgid "Try Again"
+msgstr "다시 시도"
 
 #: src/app.rs
 msgid "allow the microphone to record"
@@ -453,8 +475,8 @@ msgstr "{when}의 완료되지 않은 회의…"
 
 #: src/menu.rs
 #, rust-format
-msgid "Try Again: transcript of {when} failed: {e}"
-msgstr "다시 시도: {when} 녹취록 실패: {e}"
+msgid "Transcript of {when} failed…"
+msgstr "{when} 녹취록을 만들지 못했습니다…"
 
 #: src/menu.rs
 msgid "unknown error"

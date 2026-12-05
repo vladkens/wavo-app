@@ -424,6 +424,15 @@ fn open_device<T>(
   open_input(mic, default, || inputs(&host), instead, open)
 }
 
+/// A device's name and ID, as a microphone setting resolves to it.
+type Resolved = (String, Option<String>);
+
+/// The device `mic` resolves to now, without opening it; `None` without one.
+fn resolve(mic: &Microphone) -> Option<Resolved> {
+  let found = open_device(mic, |d| Ok(Input::new(d.clone()).and_then(|x| x.id)));
+  found.ok().map(|(name, id, _)| (name, id))
+}
+
 /// [open_device] with the system's `default` input and `all` the inputs, listed only when the
 /// default isn't the chosen one; `instead`: what records for the setting, or in a chosen one's
 /// place.
@@ -1031,6 +1040,8 @@ struct Open {
   at: Instant,
   /// When it opened.
   began: Instant,
+  /// The chosen microphone that failed to open, the system's input recording in its place.
+  failed: Option<Resolved>,
 }
 
 impl Tee {
@@ -1170,8 +1181,14 @@ impl Shared {
     (opened.device, opened.id, opened.transport) = (device.clone(), id.clone(), *transport);
     (opened.rate, opened.warning, opened.error) = (*rate, warning.clone(), None);
     opened.since = Some(Instant::now());
+    // A microphone's warning: the chosen one failed, and the system's records in its place.
+    let failed = match (&source, &capture.warning) {
+      (Source::Mic(mic), Some(_)) => resolve(mic),
+      _ => None,
+    };
     let (stream, at) = (opened.streams, Instant::now());
-    Some(Open { source, capture, outlet, resample, stream, read: 0, made: 0, at, began: at })
+    let (read, made) = (0, 0);
+    Some(Open { source, capture, outlet, resample, stream, read, made, at, began: at, failed })
   }
 
   fn run(&self, mut open: Option<Open>) {
@@ -1181,7 +1198,7 @@ impl Shared {
     let mut hurried = false;
     while !self.stop.load(Ordering::Acquire) {
       let restart = self.restart.swap(false, Ordering::AcqRel);
-      if restart || self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_ref()) {
+      if restart || self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_mut()) {
         if let Some(o) = open.take() {
           self.close(o, &mut buf, &mut out);
         }
@@ -1226,15 +1243,14 @@ impl Shared {
   }
 
   /// The source to open now is another than the one open, or nothing is open.
-  fn changed(&self, open: Option<&Open>) -> bool {
+  fn changed(&self, open: Option<&mut Open>) -> bool {
     let Some(open) = open else { return true };
     let source = self.source.lock().unwrap().clone();
     match (&source, &open.source) {
-      // What the setting resolves to, without opening it.
       (Source::Mic(mic), Source::Mic(_)) => {
-        let found = open_device(mic, |d| Ok(Input::new(d.clone()).and_then(|x| x.id)));
-        let c = &open.capture;
-        found.is_ok_and(|(name, id, _)| name != c.device || id != c.id)
+        let recording = (open.capture.device.clone(), open.capture.id.clone());
+        let system = || resolve(&Microphone::System);
+        reopens(resolve(mic), &recording, &mut open.failed, system)
       }
       _ => source != open.source,
     }
@@ -1284,6 +1300,25 @@ impl Shared {
       f(&block);
     }
   }
+}
+
+/// Whether a [Tee] opens its microphone again: the setting resolves to `now` (`None`: no device),
+/// and `recording` records. `failed`, the chosen one that failed to open, would fail again while
+/// the setting resolves to it: then only another system input (`system`) is a change, not each look
+/// at the devices, each a seam in a meeting's "Me". Once the setting resolves elsewhere
+/// (unplugged), it is forgotten, and tried again when it is back.
+fn reopens(
+  now: Option<Resolved>,
+  recording: &Resolved,
+  failed: &mut Option<Resolved>,
+  system: impl FnOnce() -> Option<Resolved>,
+) -> bool {
+  if now != *failed {
+    *failed = None;
+  }
+
+  let now = if failed.is_some() { system() } else { now };
+  now.is_some_and(|now| now != *recording)
 }
 
 /// A [Tee]'s subscriber until dropped.
@@ -2371,6 +2406,29 @@ mod tests {
     for (default, id, name, want, tried) in cases {
       assert_eq!(run(default, id, name), (want, tried), "{id:?} {name:?}, default {default}");
     }
+  }
+
+  /// A chosen microphone that failed to open, the system's in its place, isn't opened again at
+  /// each look at the devices while it is there, only once it was unplugged and is back; a new
+  /// system input counts all the same.
+  #[test]
+  fn a_chosen_mic_that_failed_is_not_tried_at_each_look() {
+    let named = |name: &str| Some((name.to_owned(), Some(name.to_lowercase())));
+    let system = |name: &'static str| move || named(name);
+    let mac = named("MacBook").unwrap();
+    let mut failed = named("RØDE");
+    assert!(!reopens(named("RØDE"), &mac, &mut failed, system("MacBook")), "it would fail again");
+    assert!(reopens(named("RØDE"), &mac, &mut failed, system("AirPods")), "another system input");
+    assert_eq!(failed, named("RØDE"));
+    assert!(!reopens(named("MacBook"), &mac, &mut failed, system("MacBook")), "unplugged");
+    assert_eq!(failed, None);
+    assert!(reopens(named("RØDE"), &mac, &mut failed, system("MacBook")), "back: tried again");
+
+    // One that opened: only another device than it counts.
+    let rode = named("RØDE").unwrap();
+    assert!(!reopens(named("RØDE"), &rode, &mut None, system("MacBook")));
+    assert!(reopens(named("MacBook"), &rode, &mut None, system("MacBook")));
+    assert!(!reopens(None, &rode, &mut None, system("MacBook")), "none: it stays");
   }
 
   #[test]

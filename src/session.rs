@@ -393,7 +393,7 @@ pub struct Meetings {
   pub unfinished: Vec<Unfinished>,
   /// How much of the meeting being transcribed is done, in percent.
   pub transcribing: Option<u8>,
-  /// Their transcription failed: each waits for the person's Try Again.
+  /// Their transcription failed: each waits for the person's Try Again or Delete.
   pub failed: Vec<Failed>,
   /// The last one's transcript.
   pub last: Option<PathBuf>,
@@ -530,7 +530,7 @@ pub enum Request {
   PauseMic(bool),
   /// An unfinished meeting goes on as one stopped: it is transcribed.
   FinishMeeting(PathBuf),
-  /// An unfinished meeting's folder goes.
+  /// An unfinished or failed meeting's folder goes.
   DeleteMeeting(PathBuf),
   /// A meeting whose transcription failed goes on from where it stopped.
   RetryMeeting(PathBuf),
@@ -878,7 +878,8 @@ impl<O: TextOutput> Controller<O> {
         (Some((_, None)), Some((p, next))) if p.job().is_none() => at(*next),
         _ => never(),
       };
-      let tick = if self.meeting.is_some() { at(self.tick) } else { never() };
+      let listed = !self.unfinished.is_empty() || !self.failed.is_empty();
+      let tick = if self.meeting.is_some() || listed { at(self.tick) } else { never() };
       let next = if mem::take(&mut self.meeting_next) { at(Instant::now()) } else { never() };
 
       select! {
@@ -1070,6 +1071,7 @@ impl<O: TextOutput> Controller<O> {
       }
       Request::FinishMeeting(dir) => {
         self.find_unfinished(&dir)?;
+        ensure!(!self.forget_gone(&dir), "{} is gone", dir.display());
         meeting::finish(&dir)?;
         info!("meeting: {} finished", dir.display());
         self.unfinished.retain(|u| u.dir != dir);
@@ -1077,14 +1079,21 @@ impl<O: TextOutput> Controller<O> {
         Ok(())
       }
       Request::DeleteMeeting(dir) => {
-        self.find_unfinished(&dir)?;
-        meeting::delete(&dir)?;
-        info!("meeting: {} deleted", dir.display());
-        self.unfinished.retain(|u| u.dir != dir);
+        let failed = self.failed.iter().any(|f| f.dir == dir);
+        let listed = failed || self.unfinished.iter().any(|u| u.dir == dir);
+        ensure!(listed, "{} is no unfinished or failed meeting", dir.display());
+        if !self.forget_gone(&dir) {
+          meeting::delete(&dir)?;
+          info!("meeting: {} deleted", dir.display());
+          self.unfinished.retain(|u| u.dir != dir);
+          self.failed.retain(|f| f.dir != dir);
+        }
+
         Ok(())
       }
       Request::RetryMeeting(dir) => {
         ensure!(self.failed.iter().any(|f| f.dir == dir), "{} has not failed", dir.display());
+        ensure!(!self.forget_gone(&dir), "{} is gone", dir.display());
         meeting::retry(&dir)?;
         info!("meeting: {} transcribed again", dir.display());
         self.failed.retain(|f| f.dir != dir);
@@ -1780,9 +1789,15 @@ impl<O: TextOutput> Controller<O> {
     stopped
   }
 
-  /// A file that can't be written stops the meeting: what was written is kept.
+  /// A file that can't be written stops the meeting: what was written is kept. An unfinished or
+  /// failed meeting whose folder was deleted by hand (the Meetings tab says to) leaves the menu.
   fn meeting_tick(&mut self) {
     self.tick = Instant::now() + TICK;
+    let listed = self.unfinished.iter().map(|u| &u.dir).chain(self.failed.iter().map(|f| &f.dir));
+    for dir in listed.cloned().collect::<Vec<_>>() {
+      self.forget_gone(&dir);
+    }
+
     if let Some(e) = self.meeting.as_ref().and_then(Meeting::error) {
       let _ = self.stop_meeting();
       self.error = Some(t!("the meeting's recording failed: {e}", e));
@@ -1845,6 +1860,18 @@ impl<O: TextOutput> Controller<O> {
     let found = self.unfinished.iter().any(|u| u.dir == dir);
     ensure!(found, "{} is no unfinished meeting", dir.display());
     Ok(())
+  }
+
+  /// Whether a meeting's folder was deleted by hand: then its unfinished or failed entry goes.
+  fn forget_gone(&mut self, dir: &Path) -> bool {
+    if !gone(dir) {
+      return false;
+    }
+
+    info!("meeting: {} is gone", dir.display());
+    self.unfinished.retain(|u| u.dir != dir);
+    self.failed.retain(|f| f.dir != dir);
+    true
   }
 
   /// The model meetings are transcribed with: theirs, else the dictation's `model`, else the first
@@ -1965,12 +1992,18 @@ impl<O: TextOutput> Controller<O> {
     true
   }
 
-  /// The meeting being transcribed failed: it waits for Try Again.
+  /// The meeting being transcribed failed: it waits for Try Again or Delete. One whose folder was
+  /// deleted by hand meanwhile is no more.
   fn meeting_failed(&mut self, error: String) {
     let dir = self.stopped.remove(0);
-    warn!("meeting: {} failed: {error}", dir.display());
     self.transcription = None;
     self.meeting_engine = None;
+    if gone(&dir) {
+      info!("meeting: {} is gone: {error}", dir.display());
+      return;
+    }
+
+    warn!("meeting: {} failed: {error}", dir.display());
     self.failed.push(meeting::fail(&dir, &error));
   }
 
@@ -2263,6 +2296,11 @@ impl<O: TextOutput> Controller<O> {
       },
     }
   }
+}
+
+/// Not there for sure: deleted, not unreadable for a moment.
+fn gone(path: &Path) -> bool {
+  matches!(path.try_exists(), Ok(false))
 }
 
 fn log_history(result: Result<()>) {
@@ -4002,6 +4040,65 @@ mod tests {
     mode(0o755);
     s.handle.request(Request::FinishMeeting(m.dir.clone())).unwrap();
     transcribed(&m.dir);
+  }
+
+  /// A meeting that can't be transcribed (its "Me" no WAV) fails after Finish, and Delete removes
+  /// it: it isn't left with Try Again alone.
+  #[test]
+  fn a_failed_meeting_is_deleted() {
+    let home = TempDir::new("session-meeting-failed");
+    let dir = home.path().join(meeting::FOLDER).join("broken");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(meeting::ME), [7; 100]).unwrap();
+    write_wav(&dir.join(meeting::THEM), &loud(1.0));
+    let state = meeting::State::Interrupted;
+    Manifest { version: 1, state, started_at: 1000, ..Manifest::default() }.save(&dir).unwrap();
+
+    let s = InProcess::start_in(home, &no_preview(), None, FakeModels::new(""), &["parakeet-v3"]);
+    s.handle.request(Request::FinishMeeting(dir.clone())).unwrap();
+    let failed = s.update_where("failed", |u| !u.status.meetings.failed.is_empty());
+    assert_eq!(failed.status.meetings.failed[0].started_at, Some(1000));
+    s.handle.request(Request::DeleteMeeting(dir.clone())).unwrap();
+    assert!(!dir.exists());
+    s.update_where("deleted", |u| u.status.meetings.failed.is_empty());
+  }
+
+  /// A meeting's folder deleted by hand (the Meetings tab says to) leaves the menu: an unfinished
+  /// one and a failed one within a tick, Finish on it failing; one being transcribed leaves no
+  /// failure behind.
+  #[test]
+  fn a_meeting_deleted_by_hand_leaves_the_menu() {
+    let home = TempDir::new("session-meeting-gone");
+    let left = |name: &str, state| {
+      let dir = home.path().join(meeting::FOLDER).join(name);
+      fs::create_dir_all(&dir).unwrap();
+      write_wav(&dir.join(meeting::ME), &loud(1.0));
+      write_wav(&dir.join(meeting::THEM), &loud(1.0));
+      let error = Some("no disk".into());
+      Manifest { version: 1, state, started_at: 1000, error, ..Manifest::default() }
+        .save(&dir)
+        .unwrap();
+      dir
+    };
+    let unfinished = left("unfinished", meeting::State::Interrupted);
+    let failed = left("failed", meeting::State::Failed);
+
+    let fake = FakeModels::new("hello there");
+    let s = InProcess::start_in(home, &no_preview(), Some(&loud(30.0)), fake, &["parakeet-v3"]);
+    let listed = |m: &Meetings| (m.unfinished.len(), m.failed.len());
+    assert_eq!(listed(&s.first.status.meetings), (1, 1));
+    fs::remove_dir_all(&unfinished).unwrap();
+    assert!(s.handle.request(Request::FinishMeeting(unfinished)).is_err());
+    fs::remove_dir_all(&failed).unwrap();
+    s.update_where("none left", |u| listed(&u.status.meetings) == (0, 0));
+
+    let gate = s.models.hold();
+    let dir = record_meeting(&s, 1.5);
+    s.update_where("transcribed", |u| u.status.meetings.transcribing.is_some());
+    fs::remove_dir_all(&dir).unwrap();
+    drop(gate);
+    let done = s.update_where("ended", |u| u.status.meetings.transcribing.is_none());
+    assert_eq!(done.status.meetings.failed, []);
   }
 
   /// Quit while a meeting records (the session dropped) stops it.

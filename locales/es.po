@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 01:47+0200\n"
+"POT-Creation-Date: 2026-12-05 03:19+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Spanish\n"
@@ -56,6 +56,28 @@ msgstr "Eliminar"
 #: src/app.rs
 msgid "Later"
 msgstr "Más tarde"
+
+#: src/app.rs
+#, rust-format
+msgid "Transcript of {when} failed"
+msgstr "Falló la transcripción de {when}"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{error}\n"
+"\n"
+"Try Again goes on from where it stopped; Delete removes the meeting with its "
+"recording."
+msgstr ""
+"{error}\n"
+"\n"
+"“Reintentar” sigue desde donde se detuvo; “Eliminar” borra la reunión con su "
+"grabación."
+
+#: src/app.rs
+msgid "Try Again"
+msgstr "Reintentar"
 
 #: src/app.rs
 msgid "allow the microphone to record"
@@ -453,8 +475,8 @@ msgstr "Reunión sin terminar: {when}…"
 
 #: src/menu.rs
 #, rust-format
-msgid "Try Again: transcript of {when} failed: {e}"
-msgstr "Reintentar: falló la transcripción de {when}: {e}"
+msgid "Transcript of {when} failed…"
+msgstr "Falló la transcripción de {when}…"
 
 #: src/menu.rs
 msgid "unknown error"

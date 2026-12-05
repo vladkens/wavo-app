@@ -13,6 +13,7 @@ use nimbo::{Hotkey, Item, Localized, Menu, Shortcut, t};
 use crate::audio::{Auto, Device, Microphone};
 use crate::engine::Phase as EnginePhase;
 use crate::history::{local_time, now_ms, shorten};
+use crate::meeting::Failed;
 use crate::session::{MeetingStatus, NoModel, Outcome, Phase, Status};
 use crate::updater::{self, State};
 use crate::window::{
@@ -78,7 +79,8 @@ pub enum Warn {
   /// A meeting Wavo died recording, by its place among the unfinished ones: a click asks what to
   /// do with it.
   Unfinished(usize),
-  /// A meeting whose transcription failed, by its place among those: a click tries again.
+  /// A meeting whose transcription failed, by its place among those: a click asks what to do with
+  /// it.
   FailedMeeting(usize),
   /// The engine's, the last dictation's or the meeting's: nothing to click.
   Status,
@@ -231,10 +233,9 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     add(Warn::Unfinished(i), t!("Unfinished meeting from {when}…", when), true);
   }
 
-  // The action and the meeting first: an error too long for the menu is cut at its end.
   for (i, f) in status.meetings.failed.iter().enumerate() {
-    let (when, e) = (started(f.started_at, now_ms()), &f.error);
-    add(Warn::FailedMeeting(i), t!("Try Again: transcript of {when} failed: {e}", when, e), true);
+    let when = failed_when(f, now_ms());
+    add(Warn::FailedMeeting(i), t!("Transcript of {when} failed…", when), true);
   }
 
   let failed = status.last.as_ref().filter(|l| l.outcome == Outcome::Failed);
@@ -262,6 +263,14 @@ pub fn started(at: i64, now: i64) -> String {
   match t.date() == today.date() {
     true => t.hm(),
     false => format!("{} {}", t.short_day_month(), t.hm()),
+  }
+}
+
+/// When a failed meeting started, or its folder's name (the time it started) when that is unknown.
+pub fn failed_when(f: &Failed, now: i64) -> String {
+  match f.started_at {
+    Some(at) => started(at, now),
+    None => f.dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
   }
 }
 
@@ -487,7 +496,7 @@ mod tests {
 
   use super::*;
   use crate::audio::{Choice, Transport};
-  use crate::meeting::{Failed, Unfinished};
+  use crate::meeting::Unfinished;
   use crate::session::Meetings;
 
   /// The microphone's submenu among `items`: its title and its items.
@@ -761,7 +770,8 @@ mod tests {
       "No microphone: “Me” records silence",
       "No sound on the default output for 2 minutes",
       "No system audio: blocked by a policy",
-      "Try Again: transcript of Dec 31 23:59 failed",
+      "Transcript of Dec 31 23:59 failed…",
+      "Transcript of 2026-12-31 23-59-59 failed…",
       "Unfinished meeting from Dec 31 23:59…",
       "Recording the meeting: 10:02:13",
     ];
@@ -784,7 +794,7 @@ mod tests {
     assert_eq!(got, want);
     assert_eq!(icon(&s, &list), Icon::Warning);
 
-    // Transcribed after Stop: a line under Record Meeting; a failed one asks to try again.
+    // Transcribed after Stop: a line under Record Meeting; a failed one asks what to do with it.
     s.meetings = Meetings { transcribing: Some(42), ..Meetings::default() };
     let note = |items: &[Item<Action>]| {
       let note = items.iter().find(|i| i.action() == Some(&Action::MeetingNote));
@@ -797,12 +807,20 @@ mod tests {
     assert!(!open(&items(&s, &[])), "no transcript yet");
     s.meetings.last = Some(PathBuf::from("transcript.md"));
     assert!(open(&items(&s, &[])));
-    let failed = Failed { dir: PathBuf::new(), started_at: now, error: "no disk".into() };
-    s.meetings = Meetings { failed: vec![failed], ..Meetings::default() };
+    // One whose manifest couldn't be read: its folder's name, no date of 1970.
+    let failed = |started_at| Failed {
+      dir: PathBuf::from("meetings/2026-12-05 10-00-00"),
+      started_at,
+      error: "no disk".into(),
+    };
+    s.meetings = Meetings { failed: vec![failed(Some(now)), failed(None)], ..Meetings::default() };
     let list = warnings(&fine, "f5", &s);
-    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
-    let text = format!("Try Again: transcript of {} failed: no disk", today.hm());
-    assert_eq!(got, [(Warn::FailedMeeting(0), text.as_str(), true)]);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
+    let want = [
+      (Warn::FailedMeeting(0), format!("Transcript of {} failed…", today.hm()), true),
+      (Warn::FailedMeeting(1), "Transcript of 2026-12-05 10-00-00 failed…".into(), true),
+    ];
+    assert_eq!(got, want);
     assert_eq!(note(&items(&s, &list)), None);
   }
 
