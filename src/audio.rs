@@ -723,6 +723,37 @@ fn open_stream(
   first: Arc<FirstSound>,
 ) -> Result<(Capture, Outlet)> {
   let supported = device.default_input_config().context("input format")?;
+  let (mut capture, outlet) = start_stream(device, supported, seconds, first)?;
+  // Once it starts, out of its way.
+  let input = Input::new(device.clone());
+  (capture.id, capture.transport) =
+    input.map_or((None, Transport::Unknown), |x| (x.id, x.transport));
+  Ok((capture, outlet))
+}
+
+/// What the output `device` plays, through WASAPI's loopback: cpal makes an input stream on an
+/// output device one (Windows).
+#[cfg(windows)]
+pub(crate) fn open_loopback(
+  device: &cpal::Device,
+  seconds: usize,
+  first: Arc<FirstSound>,
+) -> Result<(Capture, Outlet)> {
+  let supported = device.default_output_config().context("output format")?;
+  let (mut capture, outlet) = start_stream(device, supported, seconds, first)?;
+  capture.device = device.description().map(|d| d.name().to_owned()).unwrap_or_default();
+  let Capture { device, rate, channels, .. } = &capture;
+  info!("system audio: the loopback of {device} at {rate} Hz, {channels} channels");
+  Ok((capture, outlet))
+}
+
+/// An input stream of `device` in the format given, started.
+fn start_stream(
+  device: &cpal::Device,
+  supported: cpal::SupportedStreamConfig,
+  seconds: usize,
+  first: Arc<FirstSound>,
+) -> Result<(Capture, Outlet)> {
   let config = supported.config();
   let (rate, channels) = (config.sample_rate, config.channels as usize);
   let (inlet, outlet) = pipe(rate as usize * seconds, channels);
@@ -730,11 +761,8 @@ fn open_stream(
   let format = supported.sample_format();
   let stream = by_format!(format, build(device, config, inlet, failure.clone(), first.clone()))?;
   stream.play().context("start the input stream")?;
-  // Once it starts, out of its way.
-  let input = Input::new(device.clone());
-  let (id, transport) = input.map_or((None, Transport::Unknown), |x| (x.id, x.transport));
-  let feed = Feed::Mic { _stream: stream };
-  let (device, warning, moved) = (String::new(), None, Arc::default());
+  let (device, id, transport, warning) = (String::new(), None, Transport::Unknown, None);
+  let (moved, feed) = (Arc::default(), Feed::Mic { _stream: stream });
   let capture =
     Capture { rate, channels, device, id, transport, warning, failure, moved, first, _feed: feed };
   Ok((capture, outlet))

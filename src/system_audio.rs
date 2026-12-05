@@ -1,14 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! The system's audio, what the call app plays: a meeting's "Them" track. Linux records the
-//! default output's monitor, macOS a tap of every app but Wavo; Windows comes in a task of its
-//! own, until then only the fake source records there.
+//! default output's monitor, macOS a tap of every app but Wavo, Windows the default output's
+//! loopback.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 use {anyhow::bail, nimbo::t};
 
 use crate::audio::{Capture, FirstSound, Outlet};
@@ -17,6 +17,8 @@ use crate::audio::{Capture, FirstSound, Outlet};
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 /// `WAVO_FAKE_SYSTEM=<wav>`: the file replaces the system's audio, played in real time; its digital
 /// silence is not sent, as the macOS tap and WASAPI loopback send nothing while nothing plays.
@@ -37,7 +39,13 @@ pub(crate) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, O
 }
 
 /// The OS's capture of what plays, its ring `seconds` long.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+pub(crate) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
+  windows::open(seconds, first)
+}
+
+/// The OS's capture of what plays, its ring `seconds` long.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub(crate) fn open(seconds: usize, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
   let _ = (seconds, first);
   bail!("{}", t!("not on this system yet"))

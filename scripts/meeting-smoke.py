@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""A call recorded by the app in a Linux or macOS VM, its tracks and transcript checked: the
-meetings' level 1 smoke (docs/plans/20261204-meetings.md, Tests).
+"""A call recorded by the app in a Linux, macOS or Windows VM, its tracks and transcript checked:
+the meetings' level 1 smoke (docs/plans/20261204-meetings.md, Tests).
 
   scripts/meeting-smoke.py <vm> [--no-build] [--runs main,echo,device] [--out <dir>]
 
-Linux: the working tree (what git lists, uncommitted files too) is built in the guest with its own
-toolchain; a path a local `[patch]` in .cargo/config.toml points to is copied to the same path
-there. macOS: `make bundle` on the host, target/Wavo.app copied to the guest and allowed to record
+Linux and Windows: the working tree (what git lists, uncommitted files too) is built in the guest
+with its own toolchain; a path a local `[patch]` in .cargo/config.toml points to is copied to the
+same path there (Windows: to C:/src/<n>-<its folder's name>, the guest's config pointing there).
+macOS: `make bundle` on the host, target/Wavo.app copied to the guest and allowed to record
 the system's audio (`trivm os grant`, after every copy: macOS ties a grant to the build). The call
 fixtures come from `make fixtures`, the model (gigaam-multilingual-v2: English and a time for each
 word) from the host's Hugging Face cache into the guest's. Each run starts the app on the guest's
 desktop with a home of its own, `wavo-app meeting start`, then plays the call: "Me" into the
 guest's microphone with `trivm mic` (macOS: `WAVO_FAKE_MIC`, as a tap of every app would hear
-trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `afplay`);
-`meeting stop`, and the transcript is waited for.
+trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `afplay`;
+Windows: .NET's SoundPlayer, from one script on the guest's clock, as an exec takes seconds to
+start there, and "Me" as it begins); `meeting stop`, and the transcript is waited for.
 
   main    each track holds its side's fixture whole, as long as the meeting, nothing dropped (in
           a macOS VM "Them" up to 2%: its Core Audio drops I/O cycles of the tap, which the app
@@ -26,6 +28,8 @@ trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `a
           finds it before "Them" speaks again: a seam in "Them", whose second half, played into
           the new sink at the cut, comes from its monitor. macOS: BlackHole made the default
           output, which the tap follows by itself: no seam, the second half heard whole.
+          Windows: VB-CABLE's input made the default output (Core Audio's IPolicyConfig, as no
+          tool in the guest sets it): a seam, the second half from its loopback.
   noserver  the app finds no sound server (PipeWire's guest only: on PulseAudio the microphone
           goes through it too): "Them" is silence, "Me" is whole, the log says why.
 
@@ -36,7 +40,9 @@ either: the exit status is 1 with a FAIL or a KNOWN.
 Each run's meeting folder is copied to --out (target/meeting-smoke/<vm>/<run>). Needs trivm
 ($TRIVM, else on the PATH) and a Linux guest with PipeWire's or PulseAudio's pactl and pw-play or
 paplay, a C compiler, pkg-config, ALSA's headers and rustup, or a macOS guest with BlackHole
-(`trivm mic <vm>` puts it there) and a host with shipo and clang.
+(`trivm mic <vm>` puts it there) and a host with shipo and clang, or a Windows guest with rustup,
+Visual Studio's C++ build tools and LLVM in C:/tools (ring builds with clang there), and VB-CABLE
+for the device run.
 """
 
 from __future__ import annotations
@@ -55,7 +61,7 @@ import threading
 import time
 import tomllib
 import wave
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "target/fixtures"
@@ -63,8 +69,13 @@ TRIVM = os.environ.get("TRIVM", "trivm")
 MODEL = "gigaam-multilingual-v2"
 MODEL_REPO = "models--vladkens--gigaam-multilingual-v2-e2e-rnnt-gguf"
 HF_HUB = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
-# In the guest, Linux's; main() sets macOS's.
+# In the guest, Linux's; main() sets macOS's or Windows'.
 MAC = False
+WIN = False
+# Windows: LLVM's clang for ring, unpacked from its release.
+LLVM = "C:/tools/clang+llvm-23.1.6-aarch64-pc-windows-msvc/bin"
+# Windows' second output: VB-CABLE's stereo input, as Core Audio names it.
+OTHER_WIN = "CABLE Input (VB-Audio Virtual Cable)"
 HOME = "/home/user"
 GUEST = f"{HOME}/wavo-smoke"
 APP = f"{GUEST}/src/target/release/wavo-app"
@@ -89,8 +100,22 @@ def trivm(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 
 def sh(vm: str, line: str, check: bool = True) -> str:
-    """A shell line in the guest, its output."""
+    """A shell line in the guest, its output: sh's, PowerShell's on Windows."""
     return trivm("exec", vm, line, check=check).stdout
+
+
+def q(text: str | Path) -> str:
+    """`text` quoted for PowerShell."""
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+def fresh(vm: str, path: str) -> None:
+    """An empty folder at `path` in the guest."""
+    if WIN:
+        sh(vm, f"Remove-Item -Recurse -Force {q(path)} -ErrorAction SilentlyContinue; "
+               f"New-Item -ItemType Directory -Force {q(path)} | Out-Null")
+    else:
+        sh(vm, f"rm -rf {path} && mkdir -p {path}")
 
 
 def log(text: str) -> None:
@@ -115,10 +140,18 @@ def ship(vm: str, root: Path, dest: str) -> None:
             for f in tree(root):
                 tar.add(root / f, arcname=f)
 
-        sh(vm, f"sudo mkdir -p {dest} && sudo chown user: {dest} && find {dest} -mindepth 1 "
-               f"-maxdepth 1 ! -name target -exec rm -rf {{}} +")
+        if WIN:
+            sh(vm, f"New-Item -ItemType Directory -Force {q(dest)} | Out-Null; Get-ChildItem "
+                   f"{q(dest)} -Exclude target | Remove-Item -Recurse -Force")
+        else:
+            sh(vm, f"sudo mkdir -p {dest} && sudo chown user: {dest} && find {dest} -mindepth 1 "
+                   f"-maxdepth 1 ! -name target -exec rm -rf {{}} +")
         trivm("cp", str(tgz), f"{vm}:{dest}/tree.tgz")
-        sh(vm, f"cd {dest} && tar xzf tree.tgz && rm tree.tgz")
+        if WIN:
+            sh(vm, f"tar -xzf {q(dest + '/tree.tgz')} -C {q(dest)}; "
+                   f"Remove-Item {q(dest + '/tree.tgz')}")
+        else:
+            sh(vm, f"cd {dest} && tar xzf tree.tgz && rm tree.tgz")
 
 
 def patches() -> list[Path]:
@@ -135,6 +168,8 @@ def patches() -> list[Path]:
 def build(vm: str) -> None:
     if MAC:
         return build_mac(vm)
+    if WIN:
+        return build_win(vm)
 
     for path in patches():
         log(f"{path}: copied to the same path in the guest, for the local [patch]")
@@ -147,6 +182,26 @@ def build(vm: str) -> None:
     # A failed build stops the smoke, rather than run the last one.
     out = sh(vm, f"cd {GUEST}/src && PATH=$HOME/.cargo/bin:$PATH cargo build --release --locked "
                  "> build.log 2>&1; built=$?; tail -3 build.log; exit $built")
+    log(out.strip().splitlines()[-1] if out.strip() else "built")
+
+
+def build_win(vm: str) -> None:
+    config = (ROOT / ".cargo/config.toml").read_text()
+    for i, path in enumerate(patches()):
+        dest = f"C:/src/{i}-{path.name}"
+        log(f"{path}: copied to {dest} in the guest, for the local [patch]")
+        ship(vm, path, dest)
+        config = config.replace(f'"{path}"', f'"{dest}"')
+
+    log("the working tree to the guest")
+    ship(vm, ROOT, f"{GUEST}/src")
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "config.toml").write_text(config)
+        trivm("cp", str(Path(tmp) / "config.toml"), f"{vm}:{GUEST}/src/.cargo/config.toml")
+    log("building in the guest (cargo build --release --locked)")
+    out = sh(vm, f"$env:PATH = {q(LLVM)} + ';' + $env:USERPROFILE + '\\.cargo\\bin;' + "
+                 f"$env:PATH; Set-Location {q(GUEST + '/src')}; cargo build --release --locked "
+                 "*> build.log; $built = $LASTEXITCODE; Get-Content build.log -Tail 3; exit $built")
     log(out.strip().splitlines()[-1] if out.strip() else "built")
 
 
@@ -187,6 +242,81 @@ int main(int argc, char **argv) {
 }
 """
 
+# Windows' default output: its name with no argument; with one, the output whose name has it made
+# the default for every role, through Core Audio's undocumented IPolicyConfig, as the sound
+# settings do it and no command in the guest does.
+DEFAULT_OUTPUT_PS1 = r'''
+param([string]$Name)
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+}
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceCollection {
+  int GetCount(out int count);
+  int Item(int index, out IMMDevice device);
+}
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+  int OpenPropertyStore(int access, out IPropertyStore store);
+  int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+}
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPropertyStore {
+  int GetCount(out int count);
+  int GetAt(int index, out PropertyKey key);
+  int GetValue(ref PropertyKey key, out PropVariant value);
+}
+[StructLayout(LayoutKind.Sequential)]
+struct PropertyKey { public Guid fmtid; public int pid; }
+[StructLayout(LayoutKind.Explicit)]
+struct PropVariant { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr pointer; }
+[ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPolicyConfig {
+  int GetMixFormat(); int GetDeviceFormat(); int ResetDeviceFormat(); int SetDeviceFormat();
+  int GetProcessingPeriod(); int SetProcessingPeriod(); int GetShareMode(); int SetShareMode();
+  int GetPropertyValue(); int SetPropertyValue();
+  int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+}
+public static class DefaultOutput {
+  static IMMDeviceEnumerator Enumerator() {
+    return (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+  }
+  static string Name(IMMDevice d) {
+    IPropertyStore store; d.OpenPropertyStore(0, out store);
+    var key = new PropertyKey { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+    PropVariant v; store.GetValue(ref key, out v);
+    return Marshal.PtrToStringUni(v.pointer);
+  }
+  public static string Get() {
+    IMMDevice d; Enumerator().GetDefaultAudioEndpoint(0, 0, out d);
+    return Name(d);
+  }
+  public static string Set(string part) {
+    IMMDeviceCollection all; Enumerator().EnumAudioEndpoints(0, 1, out all);
+    int n; all.GetCount(out n);
+    for (int i = 0; i < n; i++) {
+      IMMDevice d; all.Item(i, out d);
+      var name = Name(d);
+      if (name.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+      string id; d.GetId(out id);
+      var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")));
+      for (int role = 0; role < 3; role++) Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(id, role));
+      return name;
+    }
+    throw new Exception("no output named " + part);
+  }
+}
+"@
+if ($Name) { "the default output: " + [DefaultOutput]::Set($Name) } else { [DefaultOutput]::Get() }
+'''
+
 
 def build_mac(vm: str) -> None:
     log("building target/Wavo.app on the host (make bundle)")
@@ -221,12 +351,20 @@ def model(vm: str) -> None:
     rev = file.parent.name
     dest = f".cache/huggingface/hub/{MODEL_REPO}"
     size = file.stat().st_size
-    if sh(vm, f"wc -c < ~/{dest}/snapshots/{rev}/{file.name} 2>/dev/null", False).strip() \
-            == str(size):
+    there = f"{HOME}/{dest}/snapshots/{rev}/{file.name}"
+    have = (f"(Get-Item {q(there)} -ErrorAction SilentlyContinue).Length" if WIN
+            else f"wc -c < {there} 2>/dev/null")
+    if sh(vm, have, False).strip() == str(size):
         return
 
     log(f"{MODEL} to the guest's Hugging Face cache")
-    sh(vm, f"mkdir -p ~/{dest}/snapshots/{rev} ~/{dest}/refs && echo -n {rev} > ~/{dest}/refs/main")
+    if WIN:
+        sh(vm, f"New-Item -ItemType Directory -Force {q(f'{HOME}/{dest}/snapshots/{rev}')}, "
+               f"{q(f'{HOME}/{dest}/refs')} | Out-Null; "
+               f"Set-Content -NoNewline {q(f'{HOME}/{dest}/refs/main')} {q(rev)}")
+    else:
+        sh(vm, f"mkdir -p ~/{dest}/snapshots/{rev} ~/{dest}/refs && "
+               f"echo -n {rev} > ~/{dest}/refs/main")
     trivm("cp", str(file.resolve()), f"{vm}:{HOME}/{dest}/snapshots/{rev}/{file.name}")
 
 
@@ -243,7 +381,7 @@ def fixtures(vm: str) -> dict:
     cut_ms = (turns[2]["end_ms"] + turns[3]["start_ms"]) // 2
     pcm = read(FIXTURES / "call-them.wav")
     cut = cut_ms * 16
-    sh(vm, f"mkdir -p {GUEST}/fixtures")
+    fresh(vm, f"{GUEST}/fixtures")
     with tempfile.TemporaryDirectory() as tmp:
         for name, part in [("them-a.wav", pcm[:cut]), ("them-b.wav", pcm[cut:])]:
             write(Path(tmp) / name, part)
@@ -258,10 +396,27 @@ def fixtures(vm: str) -> dict:
 # MARK: A run
 
 
-def player(vm: str) -> str:
+def play(vm: str, file: str) -> str:
+    """The guest's line that plays `file` into the default output."""
     if MAC:
-        return "afplay"
-    return "pw-play" if sh(vm, "command -v pw-play", False).strip() else "paplay"
+        return f"afplay {file}"
+    return f"{'pw-play' if sh(vm, 'command -v pw-play', False).strip() else 'paplay'} {file}"
+
+
+def cli(home: str, args: str) -> str:
+    """The guest's line that runs the app's command line in `home`."""
+    if WIN:
+        # PowerShell doesn't wait for a GUI program such as this one, nor take its exit code.
+        return (f"$env:WAVO_HOME = {q(home)}; $p = Start-Process -FilePath {q(APP)} -ArgumentList "
+                f"{q(args)} -Wait -PassThru -NoNewWindow; exit $p.ExitCode")
+    return f"WAVO_HOME={home} {APP} {args}"
+
+
+def tail(vm: str, home: str, n: int) -> str:
+    """The end of the app's logs in `home`."""
+    if WIN:
+        return sh(vm, f"Get-Content {q(home + '/wavo.log')} -Tail {n}", False)
+    return sh(vm, f"tail -{n} {home}/*.log", False)
 
 
 def start(vm: str, home: str, env: tuple[str, ...]) -> None:
@@ -273,41 +428,35 @@ def start(vm: str, home: str, env: tuple[str, ...]) -> None:
                f"{GUEST}/Wavo.app")
         return
 
+    if WIN:
+        lines = ["@echo off", *(f'set "{e}"' for e in (f"WAVO_HOME={home}", *env)), f'"{APP}"']
+        sh(vm, f"Set-Content -Encoding ascii {q(home + '/app.cmd')} "
+               f"@({', '.join(q(line) for line in lines)})")
+        sh(vm, f"desktop {home}/app.cmd")
+        return
+
     sh(vm, f"printf '#!/bin/sh\\nexport WAVO_HOME=\"$1\"\\nshift\\n"
            f"exec env \"$@\" {APP}\\n' > {GUEST}/app.sh && chmod +x {GUEST}/app.sh")
     sh(vm, f"desktop {GUEST}/app.sh {home} {' '.join(env)}")
 
 
-def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
-        during: list[tuple[float, str]] = (), env: tuple[str, ...] = ()) -> tuple[Path, dict]:
-    """One meeting: the app started with `settings` in a home of its own (and `env`'s `K=V`), "Me"
-    played into the microphone from the host, `them`'s files played in the guest at their seconds
-    after the start, `during`'s shell lines run at theirs; the meeting's folder copied back, with
-    the guest times of what played."""
-    home = f"{GUEST}/runs/{name}"
-    sh(vm, f"rm -rf {home} && mkdir -p {home} && echo {shlex.quote(json.dumps(settings))} > "
-           f"{home}/settings.json")
-    start(vm, home, env)
-    cli = f"WAVO_HOME={home} {APP}"
-    for _ in range(60):
-        if trivm("exec", vm, f"{cli} meeting start", check=False).returncode == 0:
-            break
-        time.sleep(1)
-    else:
-        sys.exit(f"{name}: the app didn't start: {sh(vm, f'tail -5 {home}/*.log', False)}")
-
-    play = player(vm)
+def schedule(vm: str, them: list[tuple[float, str]], during: list[tuple[float, str]]) -> dict:
+    """"Me" into the microphone from the host, `them`'s files played in the guest and `during`'s
+    lines run there at their seconds from now, each by an exec of its own; the guest times of
+    what ran, in seconds."""
     times: dict[str, float] = {}
 
-    # macOS's date has no %N.
-    now = "perl -MTime::HiRes=time -e 'printf \"%.6f\\n\", time'" if MAC else "date +%s.%N"
+    # The guest's time in seconds; macOS's date has no %N.
+    now = "date +%s.%N"
+    if MAC:
+        now = "perl -MTime::HiRes=time -e 'printf \"%.6f\\n\", time'"
 
     def guest(at: float, line: str, key: str) -> None:
         time.sleep(at)
         out = sh(vm, f"{now}; {line}")
         times[key] = float(out.split()[0])
 
-    threads = [threading.Thread(target=guest, args=(at, f"{play} {GUEST}/fixtures/{f}", f))
+    threads = [threading.Thread(target=guest, args=(at, play(vm, f"{GUEST}/fixtures/{f}"), f))
                for at, f in them]
     threads += [threading.Thread(target=guest, args=(at, line, line)) for at, line in during]
     for t in threads:
@@ -320,23 +469,93 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
         trivm("mic", vm, str(FIXTURES / "call-me.wav"))
     for t in threads:
         t.join()
+    return times
+
+
+def schedule_win(vm: str, them: list[tuple[float, str]],
+                 during: list[tuple[float, str]]) -> dict:
+    """`schedule` on Windows, where an exec takes seconds to start: one script plays `them`'s
+    files (loaded first) and runs `during`'s lines on the guest's own clock, and "Me" starts from
+    the host as the script says it began."""
+    items = sorted([(at, f, True) for at, f in them] + [(at, line, False) for at, line in during])
+    last = max((i for i, it in enumerate(items) if it[2]), default=-1)
+    now = "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()"
+    lines = [f"$p{i} = New-Object Media.SoundPlayer {q(f'{GUEST}/fixtures/{what}')}; $p{i}.Load()"
+             for i, (_, what, sound) in enumerate(items) if sound]
+    lines.append(f"$t0 = {now}; \"go $t0\"")
+    for i, (at, what, sound) in enumerate(items):
+        lines.append(f"$wait = $t0 + {round(at * 1000)} - {now}; "
+                     "if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }")
+        lines.append(f"\"{i} $({now})\"")
+        if sound:
+            # Play returns at once; a script that ends stops it.
+            lines.append(f"$p{i}.{'PlaySync' if i == last else 'Play'}()")
+        else:
+            lines.append(f"{what}; if ($LASTEXITCODE) {{ throw 'exit ' + $LASTEXITCODE }}")
+
+    times: dict[str, float] = {}
+    p = subprocess.Popen([TRIVM, "exec", vm, "\n".join(lines)], stdout=subprocess.PIPE,
+                         text=True)
+    mic = threading.Thread(target=trivm, args=("mic", vm, str(FIXTURES / "call-me.wav")))
+    for line in p.stdout:
+        key, _, ms = line.strip().partition(" ")
+        if key == "go":
+            mic.start()
+        elif key.isdigit() and ms.isdigit():
+            times[items[int(key)][1]] = int(ms) / 1000
+        elif line.strip():
+            print(f"       {line.strip()}")
+    if p.wait():
+        sys.exit(f"the guest's schedule failed: {p.returncode}")
+    mic.join()
+    return times
+
+
+def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
+        during: list[tuple[float, str]] = (), env: tuple[str, ...] = ()) -> tuple[Path, dict]:
+    """One meeting: the app started with `settings` in a home of its own (and `env`'s `K=V`), "Me"
+    played into the microphone from the host, `them`'s files played in the guest at their seconds
+    after the start, `during`'s shell lines run at theirs; the meeting's folder copied back, with
+    the guest times of what played."""
+    home = f"{GUEST}/runs/{name}"
+    fresh(vm, home)
+    if WIN:
+        sh(vm, f"Set-Content -Encoding ascii {q(home + '/settings.json')} "
+               f"{q(json.dumps(settings))}")
+    else:
+        sh(vm, f"echo {shlex.quote(json.dumps(settings))} > {home}/settings.json")
+    start(vm, home, env)
+    for _ in range(60):
+        if trivm("exec", vm, cli(home, "meeting start"), check=False).returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        sys.exit(f"{name}: the app didn't start: {tail(vm, home, 5)}")
+
+    if WIN:
+        times = schedule_win(vm, them, during)
+    else:
+        times = schedule(vm, them, during)
 
     time.sleep(1.0)
-    sh(vm, f"{cli} meeting stop")
+    sh(vm, cli(home, "meeting stop"))
     found = ""
+    ls = (f"Get-ChildItem {q(home + '/meetings')} -Recurse -Filter transcript.md | "
+          "ForEach-Object FullName" if WIN else f"ls {home}/meetings/*/transcript.md 2>/dev/null")
     for _ in range(180):
-        found = sh(vm, f"ls {home}/meetings/*/transcript.md 2>/dev/null", False).strip()
+        found = sh(vm, ls, False).strip()
         if found:
             break
         time.sleep(1)
     else:
-        sys.exit(f"{name}: no transcript: {sh(vm, f'tail -20 {home}/*.log', False)}")
+        sys.exit(f"{name}: no transcript: {tail(vm, home, 20)}")
 
-    sh(vm, f"{cli} quit", False)
+    sh(vm, cli(home, "quit"), False)
     out = OUT / name
     subprocess.run(["rm", "-rf", out], check=True)
     out.parent.mkdir(parents=True, exist_ok=True)
-    trivm("cp", f"{vm}:{Path(found).parent}", str(out))
+    folder = PureWindowsPath(found).parent.as_posix() if WIN else Path(found).parent
+    trivm("cp", f"{vm}:{folder}", str(out))
     trivm("cp", f"{vm}:{home}/wavo.log", str(out / "wavo.log"), check=False)
     return out, times
 
@@ -604,8 +823,9 @@ def main_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 
 def echo_run(vm: str, setup: dict, checks: list[Checks]) -> None:
-    if MAC:
-        log("echo: skipped, as on macOS the microphone is a file")
+    if MAC or WIN:
+        log("echo: skipped, Linux only (macOS' microphone is a file, Windows has no loopback "
+            "module)")
         return
 
     module = sh(vm, f"pactl load-module module-loopback source={SPEAKER}.monitor sink={MIC_IN} "
@@ -644,6 +864,18 @@ def device_run(vm: str, setup: dict, checks: list[Checks]) -> None:
                              [(at, f"{GUEST}/default-output BlackHole")])
         finally:
             sh(vm, f"{GUEST}/default-output 'Apple Virtual'", False)
+    elif WIN:
+        helper = f"{GUEST}/default-output.ps1"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "default-output.ps1").write_text(DEFAULT_OUTPUT_PS1)
+            trivm("cp", str(Path(tmp) / "default-output.ps1"), f"{vm}:{helper}")
+        output = f"powershell -NoProfile -ExecutionPolicy Bypass -File {q(helper)}"
+        speakers = sh(vm, output).strip()
+        try:
+            out, times = run(vm, "device", {"meetings_language": "en"}, halves,
+                             [(at, f"{output} {q(OTHER_WIN)}")])
+        finally:
+            sh(vm, f"{output} {q(speakers)}", False)
     else:
         module = sh(vm, "pactl load-module module-null-sink sink_name=smoke-other "
                         "sink_properties=device.description=Smoke-Other").strip()
@@ -659,7 +891,8 @@ def device_run(vm: str, setup: dict, checks: list[Checks]) -> None:
     if MAC:
         c.check(not seams, f"no seam in \"Them\", as the tap follows the output: {seams}")
     else:
-        c.check(len(seams) == 1 and "Smoke-Other" in (seams[0].get("device") or ""),
+        other = OTHER_WIN if WIN else "Smoke-Other"
+        c.check(len(seams) == 1 and other in (seams[0].get("device") or ""),
                 f"a seam in \"Them\": {seams}")
     me, them = tracks(c, out, manifest)
     b = located(c, "them's second half", them, Path(OUT / "them-b.wav"), 0.8)
@@ -671,7 +904,7 @@ def device_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 
 def noserver_run(vm: str, setup: dict, checks: list[Checks]) -> None:
-    if MAC:
+    if MAC or WIN:
         log("noserver: skipped, Linux only")
         return
 
@@ -698,17 +931,23 @@ def noserver_run(vm: str, setup: dict, checks: list[Checks]) -> None:
 
 
 def main() -> None:
-    global OUT, MAC, HOME, GUEST, APP
+    global OUT, MAC, WIN, HOME, GUEST, APP
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("vm")
     p.add_argument("--no-build", action="store_true", help="use the guest's last build")
     p.add_argument("--runs", default="main,echo,device")
     p.add_argument("--out", type=Path)
     a = p.parse_args()
-    if sh(a.vm, "uname").strip() == "Darwin":
+    listed = [line.split() for line in trivm("list").stdout.splitlines()[1:]]
+    system = next((row[1] for row in listed if row and row[0] == a.vm), "")
+    if system.startswith("macos"):
         MAC, HOME = True, "/Users/user"
         GUEST = f"{HOME}/wavo-smoke"
         APP = f"{GUEST}/Wavo.app/Contents/MacOS/wavo-app"
+    elif system.startswith("windows"):
+        WIN, HOME = True, "C:/Users/user"
+        GUEST = "C:/wavo-smoke"
+        APP = f"{GUEST}/src/target/release/wavo-app.exe"
     OUT = a.out or ROOT / "target/meeting-smoke" / a.vm
     OUT.mkdir(parents=True, exist_ok=True)
 
