@@ -466,11 +466,40 @@ fn interrupt(dir: &Path, manifest: &mut Manifest) {
   }
 
   manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
+  // A source lost at the last save may have come back before Wavo died.
+  for (file, info) in [(ME, &mut manifest.tracks.me), (THEM, &mut manifest.tracks.them)] {
+    let Some(from_ms) = info.lost_ms else { continue };
+    match sound_after(&dir.join(file), from_ms) {
+      Ok(true) => info.lost_ms = None,
+      Ok(false) => {}
+      Err(e) => warn!("meeting: {e:#}"),
+    }
+  }
+
   if let Some(from) = manifest.mic_paused_since.take() {
     manifest.mic_paused.push([from, manifest.duration_ms.max(from)]);
   }
 
   manifest.state = State::Interrupted;
+}
+
+/// Whether a track's file has a sample past `from_ms` that isn't silence. While its source is lost
+/// the track writes nothing, then zeros for the gap before the next block, or to the clock at the
+/// stop: a file longer than where it was lost may be that silence alone.
+fn sound_after(path: &Path, from_ms: u64) -> Result<bool> {
+  // From the next ms: `from_ms` is where its last block ended, rounded down.
+  let mut at = (from_ms + 1) * 16;
+  loop {
+    let (pcm, len) = audio::read_part(path, at, CHUNK_MS as usize * 16)?;
+    if pcm.iter().any(|&s| s != 0.0) {
+      return Ok(true);
+    }
+
+    at += pcm.len() as u64;
+    if pcm.is_empty() || at >= len {
+      return Ok(false);
+    }
+  }
 }
 
 /// The meetings in `home` with their manifests, oldest first; a folder without a readable manifest
@@ -832,7 +861,9 @@ mod tests {
   use crate::audio::read_wav;
   use crate::engine::{Loader, Wavo};
   use crate::meeting_text::Part;
-  use crate::testing::{TempDir, bursts, fixture, model_call, model_en, sounds, wer, write_wav};
+  use crate::testing::{
+    TempDir, bursts, fixture, model_call, model_en, poll, sounds, wer, write_wav,
+  };
 
   /// `seconds` of a quiet floor, a click at `click` s.
   fn clicked(seconds: f64, click: f64) -> Vec<f32> {
@@ -1044,24 +1075,46 @@ mod tests {
   }
 
   /// A microphone lost and not back (unplugged): the manifest says from when at each sync and at
-  /// the stop, so the transcript's "no microphone" runs to the end, also after a recovery.
+  /// the stop, so the transcript's "no microphone" runs to the end, also after a recovery or the
+  /// Finish of a stop that wasn't saved, its tail silence to the stop. One back after that sync,
+  /// before Wavo died, has sound in "Me" past it: the recovery drops it.
   #[test]
-  fn a_lost_microphone_is_kept() {
-    let home = TempDir::new("meeting-mic-lost");
-    let mic = home.path().join("mic.wav");
-    write_wav(&mic, &clicked(30.0, 10.0));
-    let system = Source::System(Some("/nonexistent/system.wav".into()));
-    let meeting = Meeting::start(home.path(), Some(Source::File(mic.clone())), system).unwrap();
-    thread::sleep(Duration::from_millis(500));
-    fs::remove_file(&mic).unwrap();
-    meeting.mic().unwrap().fail("unplugged");
-    thread::sleep(Duration::from_millis(1_000));
-    meeting.shared.save(Instant::now()).unwrap();
-    let lost = Manifest::load(meeting.dir()).unwrap().tracks.me.lost_ms.unwrap();
-    // The sleeps run late under a loaded test run.
-    assert!(lost.abs_diff(500) <= 150, "lost at {lost} ms");
-    let (_, stopped) = meeting.stop().unwrap();
-    assert_eq!(stopped.tracks.me.lost_ms, Some(lost));
+  fn a_lost_microphone_is_kept_until_it_is_back() {
+    for back in [false, true] {
+      let home = TempDir::new("meeting-mic-lost");
+      let mic = home.path().join("mic.wav");
+      let pcm = clicked(30.0, 10.0);
+      write_wav(&mic, &pcm);
+      let system = Source::System(Some("/nonexistent/system.wav".into()));
+      let meeting = Meeting::start(home.path(), Some(Source::File(mic.clone())), system).unwrap();
+      thread::sleep(Duration::from_millis(500));
+      fs::remove_file(&mic).unwrap();
+      meeting.mic().unwrap().fail("unplugged");
+      thread::sleep(Duration::from_millis(1_000));
+      meeting.shared.save(Instant::now()).unwrap();
+      let dir = meeting.dir().to_owned();
+      let synced = Manifest::load(&dir).unwrap();
+      let lost = synced.tracks.me.lost_ms.unwrap();
+      // The sleeps run late under a loaded test run.
+      assert!(lost.abs_diff(500) <= 150, "lost at {lost} ms");
+      if back {
+        // Whole at once: the Tee tries it again every second.
+        let tmp = home.path().join("mic.tmp.wav");
+        write_wav(&tmp, &pcm);
+        fs::rename(&tmp, &mic).unwrap();
+        let tee = meeting.mic().unwrap();
+        poll("back", Duration::from_secs(5), || (tee.opened().streams == 2).then_some(()));
+        thread::sleep(Duration::from_millis(300));
+      }
+
+      let (_, stopped) = meeting.stop().unwrap();
+      let want = (!back).then_some(lost);
+      assert_eq!(stopped.tracks.me.lost_ms, want, "back: {back}");
+      // Wavo died after that sync, or the stop wasn't saved.
+      synced.save(&dir).unwrap();
+      assert_eq!(recover(home.path()).len(), 1);
+      assert_eq!(Manifest::load(&dir).unwrap().tracks.me.lost_ms, want, "back: {back}");
+    }
   }
 
   /// Delete takes an unfinished or a failed meeting, also one whose manifest can't be read (its
