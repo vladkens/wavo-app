@@ -119,10 +119,14 @@ pub fn parts(manifest: &Manifest, me: &[Word], them: &[Word], options: Options) 
     from: s.from,
     to: s.to,
   }));
-  let first = manifest.tracks.me.first_ms.unwrap_or(manifest.duration_ms);
+  // Before its first sound, in its seams' gaps, and from where it was lost to the end.
+  let me = &manifest.tracks.me;
+  let first = me.first_ms.unwrap_or(manifest.duration_ms);
   let gaps = manifest.seams.iter().filter(|s| s.track == "me");
-  let no_mic = [(0, first)].into_iter().chain(gaps.map(|s| (s.at_ms, s.at_ms + s.gap_ms)));
-  let no_mic = no_mic.filter(|(from, to)| to - from > NO_MIC_MS);
+  let gaps = gaps.map(|s| (s.at_ms, s.at_ms + s.gap_ms));
+  let lost = me.lost_ms.map(|from| (from, manifest.duration_ms));
+  let no_mic = [(0, first)].into_iter().chain(gaps).chain(lost);
+  let no_mic = no_mic.filter(|(from, to)| to.saturating_sub(*from) > NO_MIC_MS);
   parts.extend(no_mic.map(|(from_ms, to_ms)| Part::NoMic { from_ms, to_ms }));
   parts.sort_by_key(Part::start_ms);
   parts
@@ -245,7 +249,7 @@ fn hms(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::meeting::{Sleep, TrackInfo, Tracks};
+  use crate::meeting::{Seam, Sleep, TrackInfo, Tracks};
 
   const ON: Options = Options { echo: true, dictations: true };
 
@@ -362,6 +366,26 @@ mod tests {
     let me = texts(&got, Side::Me);
     assert_eq!(me[..2], ["hello there", "after a pause"]);
     assert!(me[2].ends_with("w129 end.") && me[3].starts_with("w131"), "{me:?}");
+  }
+
+  /// A microphone lost and not back is "no microphone" to the end, as a seam's gap is in its
+  /// place; 5 s or less is no line.
+  #[test]
+  fn a_lost_microphone_is_a_line_to_the_end() {
+    let mut m = manifest();
+    let device = "AirPods".into();
+    m.seams = vec![Seam { track: "me".into(), at_ms: 100_000, gap_ms: 8_000, device }];
+    m.tracks.me.lost_ms = Some(500_000);
+    let no_mic = |m: &Manifest| -> Vec<(u64, u64)> {
+      let no_mic = |p: &Part| match p {
+        Part::NoMic { from_ms, to_ms } => Some((*from_ms, *to_ms)),
+        _ => None,
+      };
+      parts(m, &[], &[], ON).iter().filter_map(no_mic).collect()
+    };
+    assert_eq!(no_mic(&m), [(100_000, 108_000), (500_000, 600_000)]);
+    m.tracks.me.lost_ms = Some(595_000);
+    assert_eq!(no_mic(&m), [(100_000, 108_000)]);
   }
 
   /// A small meeting in Markdown: its title, its length, model and devices, the utterances with

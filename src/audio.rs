@@ -1120,7 +1120,7 @@ impl Tee {
 
   /// A test's device failing.
   #[cfg(test)]
-  fn fail(&self, error: &str) {
+  pub(crate) fn fail(&self, error: &str) {
     let _ = self.0.shared.failure.lock().unwrap().set(error.into());
   }
 

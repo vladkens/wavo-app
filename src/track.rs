@@ -95,6 +95,8 @@ pub struct Track {
   clock: Clock,
   paused: bool,
   written: u64,
+  /// Where the last block ended in the file.
+  came: u64,
   /// The last block's stream and end.
   last: Option<(u64, Instant)>,
   stats: Stats,
@@ -113,6 +115,7 @@ impl Track {
       clock,
       paused: false,
       written: 0,
+      came: 0,
       last: None,
       stats: Stats::default(),
       seams: Vec::new(),
@@ -168,7 +171,17 @@ impl Track {
       self.stats.device = block.device.to_owned();
     }
 
+    self.came = self.written;
     self.last = Some((block.stream, block.end));
+  }
+
+  /// Where nothing has come since, once the last block ended over [GAP] before `now` on the clock:
+  /// the source lost and not back (yet). `None` while it comes, and before its first block, which
+  /// `first_ms` tells.
+  pub fn lost(&self, now: Instant) -> Option<u64> {
+    self.stats.first_ms?;
+    let came = ms(self.came);
+    (self.clock.ms(now) > came + GAP.as_millis() as u64).then_some(came)
   }
 
   /// Zeros in the microphone's place from now on, or its audio again.
@@ -464,6 +477,27 @@ mod tests {
     let seam = Seam { at_ms: 5_000, gap_ms: 820, device: "mic".into() };
     assert_eq!(track.seams(), [seam]);
     assert_eq!(read_wav(&path).unwrap().len(), 16_000 * 6 + 13_120);
+  }
+
+  /// A source lost and not back: where nothing came since, once that is over the gap's 400 ms ago,
+  /// also at the stop; nothing while it comes, before its first block, or once a new stream comes.
+  #[test]
+  fn a_lost_source_is_where_nothing_came_since() {
+    let dir = TempDir::new("track-lost");
+    let start = Instant::now();
+    let mut track = Track::create(&dir.path().join("me.wav"), Clock::new(start)).unwrap();
+    assert_eq!(track.lost(ms_after(start, 5_000)), None, "nothing came yet");
+    let mut source = Source::new(start);
+    source.send(&mut track, 2.0);
+    assert_eq!(track.lost(ms_after(start, 2_300)), None);
+    assert_eq!(track.lost(ms_after(start, 3_000)), Some(2_000));
+    source.skip(3.0);
+    source.stream = 2;
+    source.send(&mut track, 1.0);
+    assert_eq!(track.lost(source.at), None, "back");
+    let stop = ms_after(start, 20_000);
+    track.finish(stop).unwrap();
+    assert_eq!(track.lost(stop), Some(6_000), "to the stop");
   }
 
   /// A backlog after a stall comes at once: written as it is, never trimmed.

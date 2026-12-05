@@ -92,6 +92,10 @@ pub struct TrackInfo {
   pub dropped_ms: u64,
   /// To 0.1 ppm, so that it reads back as it was written.
   pub drift_ppm: Option<f64>,
+  /// Nothing came from here on, as of the save: its device lost and not back, to the end once the
+  /// meeting stopped or was recovered. "Them" gets nothing while nothing plays on Windows and
+  /// macOS.
+  pub lost_ms: Option<u64>,
   /// Transcribed up to here.
   pub done_ms: u64,
 }
@@ -396,6 +400,7 @@ impl Shared {
       let track::Stats { device, first_ms, filled_ms, drift_ppm, .. } = track.stats();
       let drift_ppm = drift_ppm.map(|d| (d * 10.0).round() / 10.0);
       (info.first_ms, info.filled_ms, info.drift_ppm) = (first_ms, filled_ms, drift_ppm);
+      info.lost_ms = track.lost(now);
       if let Some(opened) = tee.map(|t| t.opened()) {
         info.device = if device.is_empty() { opened.device } else { device };
         (info.rate, info.dropped_ms) = (opened.rate, opened.dropped.as_millis() as u64);
@@ -1036,6 +1041,27 @@ mod tests {
     finish(&dir).unwrap();
     let finished = Manifest::load(&dir).unwrap();
     assert_eq!((finished.state, finished.mic_paused), (State::Stopped, recovered.mic_paused));
+  }
+
+  /// A microphone lost and not back (unplugged): the manifest says from when at each sync and at
+  /// the stop, so the transcript's "no microphone" runs to the end, also after a recovery.
+  #[test]
+  fn a_lost_microphone_is_kept() {
+    let home = TempDir::new("meeting-mic-lost");
+    let mic = home.path().join("mic.wav");
+    write_wav(&mic, &clicked(30.0, 10.0));
+    let system = Source::System(Some("/nonexistent/system.wav".into()));
+    let meeting = Meeting::start(home.path(), Some(Source::File(mic.clone())), system).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    fs::remove_file(&mic).unwrap();
+    meeting.mic().unwrap().fail("unplugged");
+    thread::sleep(Duration::from_millis(1_000));
+    meeting.shared.save(Instant::now()).unwrap();
+    let lost = Manifest::load(meeting.dir()).unwrap().tracks.me.lost_ms.unwrap();
+    // The sleeps run late under a loaded test run.
+    assert!(lost.abs_diff(500) <= 150, "lost at {lost} ms");
+    let (_, stopped) = meeting.stop().unwrap();
+    assert_eq!(stopped.tracks.me.lost_ms, Some(lost));
   }
 
   /// Delete takes an unfinished or a failed meeting, also one whose manifest can't be read (its
