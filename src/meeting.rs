@@ -470,7 +470,8 @@ fn interrupt(dir: &Path, manifest: &mut Manifest) {
   manifest.duration_ms = duration_ms;
   // The last save's mark is a hint: it holds while its file has no sound past it (none came back
   // after that save; a stop that wasn't saved padded the file with silence). Else a track that
-  // ends short of the meeting was lost there, as a lost source writes nothing.
+  // ends short of the meeting was lost there, as a lost source writes nothing; one that never had
+  // a block isn't (its `first_ms` tells that), as live.
   let tracks = [(ME, &mut manifest.tracks.me), (THEM, &mut manifest.tracks.them)];
   for ((file, info), end) in tracks.into_iter().zip(ends) {
     let saved = info.lost_ms.filter(|&from_ms| match sound_after(&dir.join(file), from_ms) {
@@ -481,7 +482,7 @@ fn interrupt(dir: &Path, manifest: &mut Manifest) {
       }
     });
     let gap = track::GAP.as_millis() as u64;
-    let short = end.filter(|end| end + gap < duration_ms);
+    let short = end.filter(|end| info.first_ms.is_some() && end + gap < duration_ms);
     info.lost_ms = saved.or(short);
   }
 
@@ -1128,31 +1129,43 @@ mod tests {
 
   /// Where a recovery finds "Me" lost, against a "Them" of 10 s: the last save's mark while "Me"
   /// has no sound past it (lost at the crash, or padded by a stop that wasn't saved); else where
-  /// "Me" ends short (lost after that save; back and lost again); none when it runs to the end.
+  /// "Me" ends short (lost after that save; back and lost again); none when it runs to the end, or
+  /// when it never started, which the transcript's "no microphone" from the start tells, once.
   #[test]
   fn a_recovery_finds_where_the_microphone_was_lost() {
     let home = TempDir::new("meeting-lost-recovery");
     let s = |seconds: f64| vec![0.01; (seconds * 16_000.0) as usize];
     let z = |seconds: f64| vec![0.0; (seconds * 16_000.0) as usize];
     let cases = [
-      ("at the crash", s(1.0), Some(1_000), Some(1_000)),
-      ("padded by the stop", [s(1.0), z(9.0)].concat(), Some(1_000), Some(1_000)),
-      ("after the save", s(4.0), None, Some(4_000)),
-      ("back", [s(1.0), z(2.0), s(7.0)].concat(), Some(1_000), None),
-      ("back and lost again", [s(1.0), z(2.0), s(1.0)].concat(), Some(1_000), Some(4_000)),
-      ("never", s(10.0), None, None),
+      ("at the crash", s(1.0), Some(0), Some(1_000), Some(1_000)),
+      ("padded by the stop", [s(1.0), z(9.0)].concat(), Some(0), Some(1_000), Some(1_000)),
+      ("after the save", s(4.0), Some(0), None, Some(4_000)),
+      ("back", [s(1.0), z(2.0), s(7.0)].concat(), Some(0), Some(1_000), None),
+      ("back and lost again", [s(1.0), z(2.0), s(1.0)].concat(), Some(0), Some(1_000), Some(4_000)),
+      ("never lost", s(10.0), Some(0), None, None),
+      ("never started", Vec::new(), None, None, None),
     ];
-    for (name, me, saved, want) in cases {
+    for (name, me, first_ms, saved, want) in cases {
       let dir = home.path().join(FOLDER).join(name);
       fs::create_dir_all(&dir).unwrap();
       write_wav(&dir.join(ME), &me);
       write_wav(&dir.join(THEM), &s(10.0));
       let mut manifest = Manifest { state: State::Recording, ..Manifest::default() };
-      manifest.tracks.me = TrackInfo { first_ms: Some(0), lost_ms: saved, ..TrackInfo::default() };
+      manifest.tracks.me = TrackInfo { first_ms, lost_ms: saved, ..TrackInfo::default() };
       manifest.save(&dir).unwrap();
       recover(home.path());
       let recovered = Manifest::load(&dir).unwrap();
       assert_eq!((recovered.tracks.me.lost_ms, recovered.duration_ms), (want, 10_000), "{name}");
+
+      let no_mic = |p: &Part| match p {
+        Part::NoMic { from_ms, to_ms } => Some((*from_ms, *to_ms)),
+        _ => None,
+      };
+      let options = Options { echo: true, dictations: true };
+      let parts = meeting_text::parts(&recovered, &[], &[], options);
+      let got: Vec<_> = parts.iter().filter_map(no_mic).collect();
+      let from = if first_ms.is_none() { Some(0) } else { want };
+      assert_eq!(got, Vec::from_iter(from.map(|from| (from, 10_000))), "{name}");
     }
   }
 
