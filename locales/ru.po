@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 12:39+0200\n"
+"POT-Creation-Date: 2026-12-05 01:47+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -17,12 +17,58 @@ msgstr ""
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
 #: src/app.rs
+msgid "Stop recording the meeting and quit?"
+msgstr "Остановить запись встречи и завершить работу?"
+
+#: src/app.rs
+msgid "What was recorded is kept."
+msgstr "Записанное сохранится."
+
+#: src/app.rs
+msgid "Stop and Quit"
+msgstr "Остановить и завершить"
+
+#: src/app.rs src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "Отменить"
+
+#: src/app.rs
+#, rust-format
+msgid "Unfinished meeting from {when}"
+msgstr "Незавершённая встреча от {when}"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{name} quit while recording it. Finish transcribes what was recorded; Delete "
+"removes it."
+msgstr ""
+"{name} завершил работу во время записи встречи. «Завершить» распознает "
+"записанное, «Удалить» удалит его."
+
+#: src/app.rs
+msgid "Finish"
+msgstr "Завершить"
+
+#: src/app.rs src/window.rs
+msgid "Delete"
+msgstr "Удалить"
+
+#: src/app.rs
+msgid "Later"
+msgstr "Позже"
+
+#: src/app.rs
 msgid "allow the microphone to record"
 msgstr "разрешите доступ к микрофону для записи"
 
 #: src/app.rs
 msgid "allow Accessibility to paste"
 msgstr "разрешите универсальный доступ для вставки"
+
+#: src/app.rs
+msgid "a meeting is being recorded"
+msgstr "идёт запись встречи"
 
 #: src/audio.rs
 msgid "no microphone: the lid is closed"
@@ -250,7 +296,7 @@ msgstr "ни одна модель не загружена"
 msgid "no microphone: lid closed"
 msgstr "нет микрофона: крышка закрыта"
 
-#: src/hud.rs
+#: src/hud.rs src/meeting_text.rs
 msgid "no microphone"
 msgstr "нет микрофона"
 
@@ -283,6 +329,57 @@ msgstr "движок не ответил"
 msgid "no sound from {device}"
 msgstr "нет звука: {device}"
 
+#: src/meeting.rs
+msgid "no microphone: “Me” records silence"
+msgstr "нет микрофона: «Я» записывает тишину"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no system audio: {e}"
+msgstr "нет системного звука: {e}"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound from other apps for {minutes} minutes"
+msgstr "нет звука от других приложений уже {minutes} мин"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound on the default output for {minutes} minutes"
+msgstr "нет звука на выходе по умолчанию уже {minutes} мин"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "Meeting {date}"
+msgstr "Встреча {date}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "Я"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "Собеседники"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time} → {app}"
+msgstr "диктовка {time} → {app}"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time}"
+msgstr "диктовка {time}"
+
+#: src/meeting_text.rs
+msgid "microphone paused"
+msgstr "микрофон на паузе"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "the computer slept {from}–{to}"
+msgstr "компьютер спал {from}–{to}"
+
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
 msgstr "Распознавание идёт медленно: установите драйвер видеокарты"
@@ -301,6 +398,11 @@ msgstr "{name} — распознавание"
 #, rust-format
 msgid "{name} — needs attention"
 msgstr "{name} — требует внимания"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording a meeting"
+msgstr "{name} — запись встречи"
 
 #: src/menu.rs
 msgid "Allow Accessibility…"
@@ -324,6 +426,10 @@ msgid "Allow Microphone…"
 msgstr "Разрешить доступ к микрофону…"
 
 #: src/menu.rs
+msgid "Allow System Audio…"
+msgstr "Разрешить системный звук…"
+
+#: src/menu.rs
 msgid "Secure Input is on…"
 msgstr "Включён защищённый ввод…"
 
@@ -340,6 +446,16 @@ msgstr "{model} нет на диске…"
 #, rust-format
 msgid "{model} does not load…"
 msgstr "{model} не загружается…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Unfinished meeting from {when}…"
+msgstr "Незавершённая встреча от {when}…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Try Again: transcript of {when} failed: {e}"
+msgstr "Повторить: расшифровка от {when} не удалась: {e}"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -370,6 +486,27 @@ msgstr "Модель по раскладке клавиатуры"
 #: src/menu.rs
 msgid "Unload Model"
 msgstr "Выгрузить модель"
+
+#: src/menu.rs
+msgid "Record Meeting"
+msgstr "Записать встречу"
+
+#: src/menu.rs
+msgid "Stop Recording"
+msgstr "Остановить запись"
+
+#: src/menu.rs
+msgid "Pause My Microphone"
+msgstr "Приостановить мой микрофон"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcribing the meeting: {percent}%"
+msgstr "Расшифровка встречи: {percent} %"
+
+#: src/menu.rs
+msgid "Open Last Meeting"
+msgstr "Открыть последнюю встречу"
 
 #: src/menu.rs
 msgid "History…"
@@ -458,6 +595,12 @@ msgstr "Распознавание…"
 msgid "Error"
 msgstr "Ошибка"
 
+#. Translators: the menu's line while a meeting records, with its time so far.
+#: src/menu.rs
+#, rust-format
+msgid "Recording the meeting: {time}"
+msgstr "Запись встречи: {time}"
+
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
 msgstr "Микрофон медленно запускается: переподключите его"
@@ -496,6 +639,21 @@ msgstr "{chosen} нет на диске, распознаёт {model}"
 #: src/session.rs
 msgid "the model"
 msgstr "модель"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the meeting: {e}"
+msgstr "не удалось записать встречу: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "the meeting's recording failed: {e}"
+msgstr "сбой записи встречи: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the microphone: {e}"
+msgstr "не удалось записать микрофон: {e}"
 
 #: src/session.rs
 #, rust-format
@@ -945,6 +1103,47 @@ msgstr "Кантонский"
 msgid "Chinese"
 msgstr "Китайский"
 
+#: src/system_audio.rs
+msgid "not on this system yet"
+msgstr "в этой системе пока нет"
+
+#: src/system_audio/linux.rs
+msgid "no sound server"
+msgstr "нет звукового сервера"
+
+#: src/system_audio/linux.rs src/system_audio/windows.rs
+msgid "no output"
+msgstr "нет устройства вывода"
+
+#: src/system_audio/linux.rs
+#, rust-format
+msgid "{name} has no monitor"
+msgstr "у {name} нет монитора"
+
+#: src/system_audio/linux.rs
+msgid "the sound server stopped it"
+msgstr "звуковой сервер его остановил"
+
+#: src/system_audio/macos.rs
+msgid "needs macOS 14.4"
+msgstr "нужна macOS 14.4"
+
+#: src/system_audio/macos.rs
+msgid "not allowed"
+msgstr "не разрешено"
+
+#: src/system_audio/macos.rs
+msgid "blocked by a policy"
+msgstr "заблокировано политикой"
+
+#: src/system_audio/macos.rs
+msgid "not allowed yet"
+msgstr "ещё не разрешено"
+
+#: src/system_audio/macos.rs
+msgid "All apps but Wavo"
+msgstr "Все приложения, кроме Wavo"
+
 #: src/transfer.rs
 #, rust-format
 msgid "no history in {folder}"
@@ -1051,10 +1250,6 @@ msgstr "Повторить"
 msgid "OK"
 msgstr "ОК"
 
-#: src/updater.rs src/window.rs
-msgid "Cancel"
-msgstr "Отменить"
-
 #: src/updater.rs
 msgid "Hide"
 msgstr "Скрыть"
@@ -1062,6 +1257,10 @@ msgstr "Скрыть"
 #: src/window.rs
 msgid "General"
 msgstr "Основные"
+
+#: src/window.rs
+msgid "Meetings"
+msgstr "Встречи"
 
 #: src/window.rs
 msgid "Models"
@@ -1090,10 +1289,6 @@ msgid "{chosen} is not on disk: download it again in Models, or pick another."
 msgstr ""
 "{chosen} нет на диске: загрузите её снова на вкладке «Модели» или выберите "
 "другую."
-
-#: src/window.rs
-msgid "Delete"
-msgstr "Удалить"
 
 #: src/window.rs
 msgid ""
@@ -1169,6 +1364,31 @@ msgstr "Включите Wavo в Диспетчере задач › Автоз�
 #: src/window.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "Разрешите Wavo в Системных настройках › Основные › Объекты входа."
+
+#: src/window.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"Включено: диктовка во время встречи попадает в её расшифровку строкой «Я» со "
+"своим временем и приложением, куда она ушла, а текст — таким, каким был "
+"вставлен. Выключено: надиктованное в расшифровку не попадает. В записи оно "
+"остаётся в любом случае."
+
+#: src/window.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"It needs a model that times each word, Parakeet or GigaAM: Whisper and "
+"Moonshine time whole phrases, so with them most of the echo stays and some "
+"of your own words may go."
+msgstr ""
+"Без наушников микрофон слышит и звонок из динамиков: слова собеседников, "
+"которые мгновение спустя возвращаются в дорожку «Я», из неё убираются. Для "
+"этого нужна модель, которая знает время каждого слова, — Parakeet или "
+"GigaAM: Whisper и Moonshine знают время только целых фраз, поэтому с ними "
+"большая часть эха остаётся, а часть ваших собственных слов может пропасть."
 
 #: src/window.rs
 msgid ""
@@ -1256,6 +1476,15 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"Wavo records the call's side of a meeting through it, the sound other apps "
+"play, only while the meeting records; the recording stays on this Mac."
+msgstr ""
+"Через него Wavo записывает сторону собеседников — звук, который "
+"воспроизводят другие приложения, — и только пока идёт запись встречи; запись "
+"остаётся на этом Mac."
+
+#: src/window.rs
+msgid ""
 "You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
 "can turn on Keep the text on the clipboard and paste with ⌘V."
 msgstr ""
@@ -1319,12 +1548,83 @@ msgid "Startup"
 msgstr "Запуск"
 
 #: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavo нужны два разрешения"
+msgid "Transcript"
+msgstr "Расшифровка"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "Записи"
+
+#: src/window.rs
+msgid "Model"
+msgstr "Модель"
+
+#: src/window.rs
+msgid "Language"
+msgstr "Язык"
+
+#: src/window.rs
+msgid "Include dictations in the transcript"
+msgstr "Включать диктовки в расшифровку"
+
+#: src/window.rs
+msgid "Remove echo from my track"
+msgstr "Убирать эхо из моей дорожки"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
+"transcript. They stay on disk also while the history is kept until Wavo "
+"quits; delete a folder to remove its meeting.\n"
+"{dir}"
+msgstr ""
+"Папка для каждой встречи: две её дорожки, «Я» и «Собеседники», и "
+"расшифровка. Они остаются на диске, даже когда история хранится только до "
+"выхода из Wavo; удалите папку, чтобы удалить её встречу.\n"
+"{dir}"
+
+#: src/window.rs
+msgid "Folder"
+msgstr "Папка"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "Показать в {app}"
+
+#: src/window.rs
+msgid "Same as Dictation"
+msgstr "Как для диктовки"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "Загрузить ещё…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "Автоопределение"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (модель не рассчитана на этот язык)"
 
 #: src/window.rs
 msgid "Wavo needs a permission"
 msgstr "Wavo нужно разрешение"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavo нужны два разрешения"
+
+#: src/window.rs
+msgid "Wavo needs three permissions"
+msgstr "Wavo нужны три разрешения"
+
+#: src/window.rs
+msgid "System Audio"
+msgstr "Системный звук"
 
 #: src/window.rs
 msgid "Accessibility"
@@ -1343,37 +1643,16 @@ msgid "Back to the default shortcut"
 msgstr "Вернуть сочетание по умолчанию"
 
 #: src/window.rs
-msgid "Download more…"
-msgstr "Загрузить ещё…"
-
-#: src/window.rs
-msgid "Auto-detect"
-msgstr "Автоопределение"
-
-#: src/window.rs
 msgid "Keyboard layout"
 msgstr "Раскладка клавиатуры"
-
-#: src/window.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (модель не рассчитана на этот язык)"
 
 #: src/window.rs
 msgid "Default model"
 msgstr "Модель по умолчанию"
 
 #: src/window.rs
-msgid "Model"
-msgstr "Модель"
-
-#: src/window.rs
 msgid "Download a Model…"
 msgstr "Загрузить модель…"
-
-#: src/window.rs
-msgid "Language"
-msgstr "Язык"
 
 #: src/window.rs
 #, rust-format
@@ -1629,11 +1908,6 @@ msgstr "Хранить историю"
 
 #: src/window.rs
 #, rust-format
-msgid "Show in {app}"
-msgstr "Показать в {app}"
-
-#: src/window.rs
-#, rust-format
 msgid "Exported · {size}"
 msgstr "Экспортировано · {size}"
 
@@ -1707,10 +1981,6 @@ msgstr ""
 "Записи: звук каждой диктовки из истории, по папке на день. Диктовка, "
 "удалённая из истории, удаляется вместе с записью.\n"
 "{recordings}"
-
-#: src/window.rs
-msgid "Recordings"
-msgstr "Записи"
 
 #: src/window.rs
 msgid "Launch at login"

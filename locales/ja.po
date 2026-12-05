@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 12:39+0200\n"
+"POT-Creation-Date: 2026-12-05 01:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -16,12 +16,58 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: src/app.rs
+msgid "Stop recording the meeting and quit?"
+msgstr "会議の録音を停止して終了しますか？"
+
+#: src/app.rs
+msgid "What was recorded is kept."
+msgstr "録音した内容は保持されます。"
+
+#: src/app.rs
+msgid "Stop and Quit"
+msgstr "停止して終了"
+
+#: src/app.rs src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "キャンセル"
+
+#: src/app.rs
+#, rust-format
+msgid "Unfinished meeting from {when}"
+msgstr "{when}の未完了の会議"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{name} quit while recording it. Finish transcribes what was recorded; Delete "
+"removes it."
+msgstr ""
+"{name}は会議の録音中に終了しました。「完了」は録音された内容を文字起こしし、"
+"「削除」は削除します。"
+
+#: src/app.rs
+msgid "Finish"
+msgstr "完了"
+
+#: src/app.rs src/window.rs
+msgid "Delete"
+msgstr "削除"
+
+#: src/app.rs
+msgid "Later"
+msgstr "後で"
+
+#: src/app.rs
 msgid "allow the microphone to record"
 msgstr "録音するにはマイクを許可してください"
 
 #: src/app.rs
 msgid "allow Accessibility to paste"
 msgstr "ペーストするにはアクセシビリティを許可してください"
+
+#: src/app.rs
+msgid "a meeting is being recorded"
+msgstr "会議を録音中です"
 
 #: src/audio.rs
 msgid "no microphone: the lid is closed"
@@ -249,7 +295,7 @@ msgstr "モデルがダウンロードされていません"
 msgid "no microphone: lid closed"
 msgstr "マイクなし：蓋が閉じています"
 
-#: src/hud.rs
+#: src/hud.rs src/meeting_text.rs
 msgid "no microphone"
 msgstr "マイクがありません"
 
@@ -282,6 +328,57 @@ msgstr "エンジンがタイムアウトしました"
 msgid "no sound from {device}"
 msgstr "{device}から音声なし"
 
+#: src/meeting.rs
+msgid "no microphone: “Me” records silence"
+msgstr "マイクがありません：「自分」は無音を録音します"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no system audio: {e}"
+msgstr "システムオーディオなし：{e}"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound from other apps for {minutes} minutes"
+msgstr "{minutes}分間ほかのアプリから音がありません"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound on the default output for {minutes} minutes"
+msgstr "{minutes}分間デフォルトの出力に音がありません"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "Meeting {date}"
+msgstr "会議 {date}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "自分"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "相手"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time} → {app}"
+msgstr "音声入力 {time} → {app}"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time}"
+msgstr "音声入力 {time}"
+
+#: src/meeting_text.rs
+msgid "microphone paused"
+msgstr "マイク一時停止"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "the computer slept {from}–{to}"
+msgstr "コンピュータはスリープ中 {from}–{to}"
+
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
 msgstr "文字起こしが遅い：GPUのドライバをインストールしてください"
@@ -300,6 +397,11 @@ msgstr "{name} — 文字起こし中"
 #, rust-format
 msgid "{name} — needs attention"
 msgstr "{name} — 要確認"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording a meeting"
+msgstr "{name} — 会議を録音中"
 
 #: src/menu.rs
 msgid "Allow Accessibility…"
@@ -323,6 +425,10 @@ msgid "Allow Microphone…"
 msgstr "マイクを許可…"
 
 #: src/menu.rs
+msgid "Allow System Audio…"
+msgstr "システムオーディオを許可…"
+
+#: src/menu.rs
 msgid "Secure Input is on…"
 msgstr "セキュア入力がオンです…"
 
@@ -339,6 +445,16 @@ msgstr "{model}がディスクにありません…"
 #, rust-format
 msgid "{model} does not load…"
 msgstr "{model}を読み込めません…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Unfinished meeting from {when}…"
+msgstr "{when}の未完了の会議…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Try Again: transcript of {when} failed: {e}"
+msgstr "再試行：{when}の文字起こしに失敗：{e}"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -369,6 +485,27 @@ msgstr "入力ソースごとのモデル"
 #: src/menu.rs
 msgid "Unload Model"
 msgstr "モデルを解放"
+
+#: src/menu.rs
+msgid "Record Meeting"
+msgstr "会議を録音"
+
+#: src/menu.rs
+msgid "Stop Recording"
+msgstr "録音を停止"
+
+#: src/menu.rs
+msgid "Pause My Microphone"
+msgstr "自分のマイクを一時停止"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcribing the meeting: {percent}%"
+msgstr "会議を文字起こし中：{percent}%"
+
+#: src/menu.rs
+msgid "Open Last Meeting"
+msgstr "前回の会議を開く"
 
 #: src/menu.rs
 msgid "History…"
@@ -457,6 +594,12 @@ msgstr "文字起こし中…"
 msgid "Error"
 msgstr "エラー"
 
+#. Translators: the menu's line while a meeting records, with its time so far.
+#: src/menu.rs
+#, rust-format
+msgid "Recording the meeting: {time}"
+msgstr "会議を録音中：{time}"
+
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
 msgstr "マイクの起動が遅い：接続し直してください"
@@ -493,6 +636,21 @@ msgstr "{chosen}がディスクにないため、{model}で文字起こししま
 #: src/session.rs
 msgid "the model"
 msgstr "モデル"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the meeting: {e}"
+msgstr "会議を録音できませんでした：{e}"
+
+#: src/session.rs
+#, rust-format
+msgid "the meeting's recording failed: {e}"
+msgstr "会議の録音に失敗しました：{e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the microphone: {e}"
+msgstr "マイクを録音できませんでした：{e}"
 
 #: src/session.rs
 #, rust-format
@@ -943,6 +1101,47 @@ msgstr "広東語"
 msgid "Chinese"
 msgstr "中国語"
 
+#: src/system_audio.rs
+msgid "not on this system yet"
+msgstr "このシステムではまだ使えません"
+
+#: src/system_audio/linux.rs
+msgid "no sound server"
+msgstr "サウンドサーバがありません"
+
+#: src/system_audio/linux.rs src/system_audio/windows.rs
+msgid "no output"
+msgstr "出力がありません"
+
+#: src/system_audio/linux.rs
+#, rust-format
+msgid "{name} has no monitor"
+msgstr "{name}にモニタがありません"
+
+#: src/system_audio/linux.rs
+msgid "the sound server stopped it"
+msgstr "サウンドサーバが停止しました"
+
+#: src/system_audio/macos.rs
+msgid "needs macOS 14.4"
+msgstr "macOS 14.4が必要です"
+
+#: src/system_audio/macos.rs
+msgid "not allowed"
+msgstr "許可されていません"
+
+#: src/system_audio/macos.rs
+msgid "blocked by a policy"
+msgstr "ポリシーでブロックされています"
+
+#: src/system_audio/macos.rs
+msgid "not allowed yet"
+msgstr "まだ許可されていません"
+
+#: src/system_audio/macos.rs
+msgid "All apps but Wavo"
+msgstr "Wavo以外のすべてのアプリ"
+
 #: src/transfer.rs
 #, rust-format
 msgid "no history in {folder}"
@@ -1052,10 +1251,6 @@ msgstr "再試行"
 msgid "OK"
 msgstr "OK"
 
-#: src/updater.rs src/window.rs
-msgid "Cancel"
-msgstr "キャンセル"
-
 #: src/updater.rs
 msgid "Hide"
 msgstr "隠す"
@@ -1063,6 +1258,10 @@ msgstr "隠す"
 #: src/window.rs
 msgid "General"
 msgstr "一般"
+
+#: src/window.rs
+msgid "Meetings"
+msgstr "会議"
 
 #: src/window.rs
 msgid "Models"
@@ -1091,10 +1290,6 @@ msgid "{chosen} is not on disk: download it again in Models, or pick another."
 msgstr ""
 "{chosen}がディスクにありません。「モデル」で再ダウンロードするか、別のモデル"
 "を選んでください。"
-
-#: src/window.rs
-msgid "Delete"
-msgstr "削除"
 
 #: src/window.rs
 msgid ""
@@ -1170,6 +1365,30 @@ msgstr ""
 #: src/window.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "システム設定 › 一般 › ログイン項目でWavoを許可してください。"
+
+#: src/window.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"オン：会議中の音声入力は、その時刻と入力先のアプリ、ペーストされたとおりのテ"
+"キストとともに、「自分」の行として文字起こしに入ります。オフ：音声入力した内"
+"容は文字起こしから除かれます。どちらの場合も録音には残ります。"
+
+#: src/window.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"It needs a model that times each word, Parakeet or GigaAM: Whisper and "
+"Moonshine time whole phrases, so with them most of the echo stays and some "
+"of your own words may go."
+msgstr ""
+"ヘッドフォンを使わないと、マイクはスピーカーからの通話音声も拾います。少し遅"
+"れて「自分」に戻ってきた「相手」の言葉は「自分」から除かれます。単語ごとの時"
+"刻がわかるモデル（ParakeetかGigaAM）が必要です。WhisperとMoonshineはフレーズ"
+"単位の時刻しかないため、エコーの大半が残り、自分の言葉の一部が消えることがあ"
+"ります。"
 
 #: src/window.rs
 msgid ""
@@ -1255,6 +1474,14 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"Wavo records the call's side of a meeting through it, the sound other apps "
+"play, only while the meeting records; the recording stays on this Mac."
+msgstr ""
+"会議の録音中に限り、Wavoはこれを使って通話相手側の音声（ほかのアプリが再生す"
+"る音）を録音します。録音はこのMacの外に出ません。"
+
+#: src/window.rs
+msgid ""
 "You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
 "can turn on Keep the text on the clipboard and paste with ⌘V."
 msgstr ""
@@ -1318,12 +1545,83 @@ msgid "Startup"
 msgstr "起動"
 
 #: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavoには2つの許可が必要です"
+msgid "Transcript"
+msgstr "文字起こし"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "録音"
+
+#: src/window.rs
+msgid "Model"
+msgstr "モデル"
+
+#: src/window.rs
+msgid "Language"
+msgstr "言語"
+
+#: src/window.rs
+msgid "Include dictations in the transcript"
+msgstr "音声入力を文字起こしに含める"
+
+#: src/window.rs
+msgid "Remove echo from my track"
+msgstr "自分のトラックからエコーを除去"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
+"transcript. They stay on disk also while the history is kept until Wavo "
+"quits; delete a folder to remove its meeting.\n"
+"{dir}"
+msgstr ""
+"会議ごとのフォルダ：2つのトラック（「自分」と「相手」）と文字起こし。履歴を"
+"Wavoの終了までしか保持しない場合もディスクに残ります。会議を削除するにはフォ"
+"ルダを削除してください。\n"
+"{dir}"
+
+#: src/window.rs
+msgid "Folder"
+msgstr "フォルダ"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}で表示"
+
+#: src/window.rs
+msgid "Same as Dictation"
+msgstr "音声入力と同じ"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "さらにダウンロード…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "自動検出"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang}（このモデルの対象外）"
 
 #: src/window.rs
 msgid "Wavo needs a permission"
 msgstr "Wavoには許可が必要です"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavoには2つの許可が必要です"
+
+#: src/window.rs
+msgid "Wavo needs three permissions"
+msgstr "Wavoには3つの許可が必要です"
+
+#: src/window.rs
+msgid "System Audio"
+msgstr "システムオーディオ"
 
 #: src/window.rs
 msgid "Accessibility"
@@ -1342,37 +1640,16 @@ msgid "Back to the default shortcut"
 msgstr "デフォルトのショートカットに戻す"
 
 #: src/window.rs
-msgid "Download more…"
-msgstr "さらにダウンロード…"
-
-#: src/window.rs
-msgid "Auto-detect"
-msgstr "自動検出"
-
-#: src/window.rs
 msgid "Keyboard layout"
 msgstr "入力ソース"
-
-#: src/window.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang}（このモデルの対象外）"
 
 #: src/window.rs
 msgid "Default model"
 msgstr "デフォルトのモデル"
 
 #: src/window.rs
-msgid "Model"
-msgstr "モデル"
-
-#: src/window.rs
 msgid "Download a Model…"
 msgstr "モデルをダウンロード…"
-
-#: src/window.rs
-msgid "Language"
-msgstr "言語"
 
 #: src/window.rs
 #, rust-format
@@ -1618,11 +1895,6 @@ msgstr "履歴の保持"
 
 #: src/window.rs
 #, rust-format
-msgid "Show in {app}"
-msgstr "{app}で表示"
-
-#: src/window.rs
-#, rust-format
 msgid "Exported · {size}"
 msgstr "書き出し済み · {size}"
 
@@ -1694,10 +1966,6 @@ msgstr ""
 "録音：履歴にあるすべての音声入力の音声。1日ごとに1つのフォルダに保存されま"
 "す。履歴から削除した音声入力は、録音も一緒に削除されます。\n"
 "{recordings}"
-
-#: src/window.rs
-msgid "Recordings"
-msgstr "録音"
 
 #: src/window.rs
 msgid "Launch at login"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 12:39+0200\n"
+"POT-Creation-Date: 2026-12-05 01:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -16,12 +16,57 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: src/app.rs
+msgid "Stop recording the meeting and quit?"
+msgstr "停止录制会议并退出？"
+
+#: src/app.rs
+msgid "What was recorded is kept."
+msgstr "已录制的内容会保留。"
+
+#: src/app.rs
+msgid "Stop and Quit"
+msgstr "停止并退出"
+
+#: src/app.rs src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "取消"
+
+#: src/app.rs
+#, rust-format
+msgid "Unfinished meeting from {when}"
+msgstr "{when} 的未完成会议"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{name} quit while recording it. Finish transcribes what was recorded; Delete "
+"removes it."
+msgstr ""
+"{name} 在录制会议时退出了。“完成”会转写已录制的内容；“删除”会将其移除。"
+
+#: src/app.rs
+msgid "Finish"
+msgstr "完成"
+
+#: src/app.rs src/window.rs
+msgid "Delete"
+msgstr "删除"
+
+#: src/app.rs
+msgid "Later"
+msgstr "稍后"
+
+#: src/app.rs
 msgid "allow the microphone to record"
 msgstr "请允许使用麦克风以录音"
 
 #: src/app.rs
 msgid "allow Accessibility to paste"
 msgstr "请允许辅助功能以粘贴"
+
+#: src/app.rs
+msgid "a meeting is being recorded"
+msgstr "正在录制会议"
 
 #: src/audio.rs
 msgid "no microphone: the lid is closed"
@@ -249,7 +294,7 @@ msgstr "未下载任何模型"
 msgid "no microphone: lid closed"
 msgstr "无麦克风：机盖已合上"
 
-#: src/hud.rs
+#: src/hud.rs src/meeting_text.rs
 msgid "no microphone"
 msgstr "无麦克风"
 
@@ -282,6 +327,57 @@ msgstr "引擎超时"
 msgid "no sound from {device}"
 msgstr "{device} 无声音"
 
+#: src/meeting.rs
+msgid "no microphone: “Me” records silence"
+msgstr "无麦克风：“我”录到的是静音"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no system audio: {e}"
+msgstr "无系统音频：{e}"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound from other apps for {minutes} minutes"
+msgstr "已 {minutes} 分钟没有来自其他应用的声音"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound on the default output for {minutes} minutes"
+msgstr "默认输出已 {minutes} 分钟没有声音"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "Meeting {date}"
+msgstr "会议 {date}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "我"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "对方"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time} → {app}"
+msgstr "听写 {time} → {app}"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time}"
+msgstr "听写 {time}"
+
+#: src/meeting_text.rs
+msgid "microphone paused"
+msgstr "麦克风已暂停"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "the computer slept {from}–{to}"
+msgstr "电脑睡眠 {from}–{to}"
+
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
 msgstr "识别速度慢：请安装 GPU 驱动程序"
@@ -300,6 +396,11 @@ msgstr "{name} — 正在识别"
 #, rust-format
 msgid "{name} — needs attention"
 msgstr "{name} — 需要注意"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording a meeting"
+msgstr "{name} — 正在录制会议"
 
 #: src/menu.rs
 msgid "Allow Accessibility…"
@@ -323,6 +424,10 @@ msgid "Allow Microphone…"
 msgstr "允许麦克风…"
 
 #: src/menu.rs
+msgid "Allow System Audio…"
+msgstr "允许系统音频…"
+
+#: src/menu.rs
 msgid "Secure Input is on…"
 msgstr "安全输入已打开…"
 
@@ -339,6 +444,16 @@ msgstr "{model} 不在磁盘上…"
 #, rust-format
 msgid "{model} does not load…"
 msgstr "{model} 无法加载…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Unfinished meeting from {when}…"
+msgstr "{when} 的未完成会议…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Try Again: transcript of {when} failed: {e}"
+msgstr "重试：{when} 的转写失败：{e}"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -369,6 +484,27 @@ msgstr "按输入法选择模型"
 #: src/menu.rs
 msgid "Unload Model"
 msgstr "释放模型"
+
+#: src/menu.rs
+msgid "Record Meeting"
+msgstr "录制会议"
+
+#: src/menu.rs
+msgid "Stop Recording"
+msgstr "停止录制"
+
+#: src/menu.rs
+msgid "Pause My Microphone"
+msgstr "暂停我的麦克风"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcribing the meeting: {percent}%"
+msgstr "正在转写会议：{percent}%"
+
+#: src/menu.rs
+msgid "Open Last Meeting"
+msgstr "打开上次会议"
 
 #: src/menu.rs
 msgid "History…"
@@ -457,6 +593,12 @@ msgstr "正在识别…"
 msgid "Error"
 msgstr "错误"
 
+#. Translators: the menu's line while a meeting records, with its time so far.
+#: src/menu.rs
+#, rust-format
+msgid "Recording the meeting: {time}"
+msgstr "正在录制会议：{time}"
+
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
 msgstr "麦克风启动缓慢：请重新连接"
@@ -491,6 +633,21 @@ msgstr "{chosen} 不在磁盘上，改用 {model} 识别"
 #: src/session.rs
 msgid "the model"
 msgstr "模型"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the meeting: {e}"
+msgstr "无法录制会议：{e}"
+
+#: src/session.rs
+#, rust-format
+msgid "the meeting's recording failed: {e}"
+msgstr "会议录制失败：{e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the microphone: {e}"
+msgstr "无法录制麦克风：{e}"
 
 #: src/session.rs
 #, rust-format
@@ -937,6 +1094,47 @@ msgstr "粤语"
 msgid "Chinese"
 msgstr "中文"
 
+#: src/system_audio.rs
+msgid "not on this system yet"
+msgstr "此系统暂不支持"
+
+#: src/system_audio/linux.rs
+msgid "no sound server"
+msgstr "无声音服务器"
+
+#: src/system_audio/linux.rs src/system_audio/windows.rs
+msgid "no output"
+msgstr "无输出设备"
+
+#: src/system_audio/linux.rs
+#, rust-format
+msgid "{name} has no monitor"
+msgstr "{name} 没有监听源"
+
+#: src/system_audio/linux.rs
+msgid "the sound server stopped it"
+msgstr "声音服务器已将其停止"
+
+#: src/system_audio/macos.rs
+msgid "needs macOS 14.4"
+msgstr "需要 macOS 14.4"
+
+#: src/system_audio/macos.rs
+msgid "not allowed"
+msgstr "未允许"
+
+#: src/system_audio/macos.rs
+msgid "blocked by a policy"
+msgstr "已被策略阻止"
+
+#: src/system_audio/macos.rs
+msgid "not allowed yet"
+msgstr "尚未允许"
+
+#: src/system_audio/macos.rs
+msgid "All apps but Wavo"
+msgstr "除 Wavo 外的所有应用"
+
 #: src/transfer.rs
 #, rust-format
 msgid "no history in {folder}"
@@ -1042,10 +1240,6 @@ msgstr "重试"
 msgid "OK"
 msgstr "好"
 
-#: src/updater.rs src/window.rs
-msgid "Cancel"
-msgstr "取消"
-
 #: src/updater.rs
 msgid "Hide"
 msgstr "隐藏"
@@ -1053,6 +1247,10 @@ msgstr "隐藏"
 #: src/window.rs
 msgid "General"
 msgstr "通用"
+
+#: src/window.rs
+msgid "Meetings"
+msgstr "会议"
 
 #: src/window.rs
 msgid "Models"
@@ -1079,10 +1277,6 @@ msgstr "{chosen} 不在磁盘上，改用 {model} 识别。"
 #, rust-format
 msgid "{chosen} is not on disk: download it again in Models, or pick another."
 msgstr "{chosen} 不在磁盘上：请在“模型”中重新下载，或选择其他模型。"
-
-#: src/window.rs
-msgid "Delete"
-msgstr "删除"
 
 #: src/window.rs
 msgid ""
@@ -1151,6 +1345,29 @@ msgstr "请在任务管理器 › 启动应用中启用 Wavo。"
 #: src/window.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "请在系统设置 › 通用 › 登录项中允许 Wavo。"
+
+#: src/window.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"打开：会议期间的听写会作为一行“我”写入会议的转写稿，附带时间和它所进入的应"
+"用，文本与粘贴的一致。关闭：你听写的内容不写入转写稿。两种情况下录音都会保留"
+"它。"
+
+#: src/window.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"It needs a model that times each word, Parakeet or GigaAM: Whisper and "
+"Moonshine time whole phrases, so with them most of the echo stays and some "
+"of your own words may go."
+msgstr ""
+"不戴耳机时，麦克风也会听到扬声器里的通话：稍后回到“我”中的“对方”的词语会从"
+"“我”中去掉。这需要能给每个词标时间的模型，即 Parakeet 或 GigaAM：Whisper 和 "
+"Moonshine 只给整句标时间，因此用它们时大部分回声会留下，你自己的一些词也可能"
+"丢失。"
 
 #: src/window.rs
 msgid ""
@@ -1225,6 +1442,14 @@ msgstr "借此 Wavo 可在任何 App 中响应快捷键，并将文本粘贴到�
 
 #: src/window.rs
 msgid ""
+"Wavo records the call's side of a meeting through it, the sound other apps "
+"play, only while the meeting records; the recording stays on this Mac."
+msgstr ""
+"仅在录制会议时，Wavo 会通过它录下会议中通话一方的声音，即其他应用播放的声音；"
+"录音只保留在这台 Mac 上。"
+
+#: src/window.rs
+msgid ""
 "You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
 "can turn on Keep the text on the clipboard and paste with ⌘V."
 msgstr ""
@@ -1288,12 +1513,82 @@ msgid "Startup"
 msgstr "启动"
 
 #: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavo 需要两项权限"
+msgid "Transcript"
+msgstr "转写稿"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "录音"
+
+#: src/window.rs
+msgid "Model"
+msgstr "模型"
+
+#: src/window.rs
+msgid "Language"
+msgstr "语言"
+
+#: src/window.rs
+msgid "Include dictations in the transcript"
+msgstr "在转写稿中包含听写"
+
+#: src/window.rs
+msgid "Remove echo from my track"
+msgstr "去除我的音轨中的回声"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
+"transcript. They stay on disk also while the history is kept until Wavo "
+"quits; delete a folder to remove its meeting.\n"
+"{dir}"
+msgstr ""
+"每次会议一个文件夹：其中有两条音轨（“我”和“对方”）以及转写稿。即使历史记录只"
+"保留到 Wavo 退出，它们也会留在磁盘上；删除文件夹即可移除该会议。\n"
+"{dir}"
+
+#: src/window.rs
+msgid "Folder"
+msgstr "文件夹"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "在 {app} 中显示"
+
+#: src/window.rs
+msgid "Same as Dictation"
+msgstr "与听写相同"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "下载更多…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "自动检测"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang}（此模型不适用）"
 
 #: src/window.rs
 msgid "Wavo needs a permission"
 msgstr "Wavo 需要一项权限"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavo 需要两项权限"
+
+#: src/window.rs
+msgid "Wavo needs three permissions"
+msgstr "Wavo 需要三项权限"
+
+#: src/window.rs
+msgid "System Audio"
+msgstr "系统音频"
 
 #: src/window.rs
 msgid "Accessibility"
@@ -1312,37 +1607,16 @@ msgid "Back to the default shortcut"
 msgstr "恢复默认快捷键"
 
 #: src/window.rs
-msgid "Download more…"
-msgstr "下载更多…"
-
-#: src/window.rs
-msgid "Auto-detect"
-msgstr "自动检测"
-
-#: src/window.rs
 msgid "Keyboard layout"
 msgstr "输入法"
-
-#: src/window.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang}（此模型不适用）"
 
 #: src/window.rs
 msgid "Default model"
 msgstr "默认模型"
 
 #: src/window.rs
-msgid "Model"
-msgstr "模型"
-
-#: src/window.rs
 msgid "Download a Model…"
 msgstr "下载模型…"
-
-#: src/window.rs
-msgid "Language"
-msgstr "语言"
 
 #: src/window.rs
 #, rust-format
@@ -1580,11 +1854,6 @@ msgstr "保留历史记录"
 
 #: src/window.rs
 #, rust-format
-msgid "Show in {app}"
-msgstr "在 {app} 中显示"
-
-#: src/window.rs
-#, rust-format
 msgid "Exported · {size}"
 msgstr "已导出 · {size}"
 
@@ -1655,10 +1924,6 @@ msgstr ""
 "录音：历史记录中每条听写的音频，每天一个文件夹。从历史记录中删除听写时，其录"
 "音也会一并删除。\n"
 "{recordings}"
-
-#: src/window.rs
-msgid "Recordings"
-msgstr "录音"
 
 #: src/window.rs
 msgid "Launch at login"
