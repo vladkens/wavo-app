@@ -12,7 +12,7 @@ use tracing::warn;
 use crate::audio::{Block, SAMPLE_RATE, WavSink};
 
 /// A block that starts this long after the last one ended is a gap: silence fills it.
-const GAP: Duration = Duration::from_millis(400);
+pub const GAP: Duration = Duration::from_millis(400);
 /// Drift past this, in ppm, is logged: half a second an hour.
 const DRIFT_WARN: f64 = 140.0;
 /// Drift is measured over unbroken stretches this long: the blocks' times are off by ~10 ms.

@@ -454,26 +454,35 @@ fn recovered(dir: &Path, mut manifest: Manifest) -> Option<Unfinished> {
 }
 
 /// A meeting left `recording` (Wavo died, or its stop wasn't saved) as its files are: their headers
-/// from their sizes, the longer one's length, a pause still on closed there, and `interrupted`.
+/// from their sizes, the longer one's length, where a source was lost, a pause still on closed at
+/// the end, and `interrupted`.
 fn interrupt(dir: &Path, manifest: &mut Manifest) {
   // Its own files' names, not the manifest's.
-  let mut samples = 0;
-  for file in [ME, THEM] {
-    match WavSink::repair(&dir.join(file)) {
-      Ok(n) => samples = samples.max(n),
-      Err(e) => warn!("meeting: {e:#}"),
+  let ms = |samples: u64| samples * 1000 / u64::from(SAMPLE_RATE);
+  let ends = [ME, THEM].map(|file| match WavSink::repair(&dir.join(file)) {
+    Ok(n) => Some(ms(n)),
+    Err(e) => {
+      warn!("meeting: {e:#}");
+      None
     }
-  }
-
-  manifest.duration_ms = samples * 1000 / u64::from(SAMPLE_RATE);
-  // A source lost at the last save may have come back before Wavo died.
-  for (file, info) in [(ME, &mut manifest.tracks.me), (THEM, &mut manifest.tracks.them)] {
-    let Some(from_ms) = info.lost_ms else { continue };
-    match sound_after(&dir.join(file), from_ms) {
-      Ok(true) => info.lost_ms = None,
-      Ok(false) => {}
-      Err(e) => warn!("meeting: {e:#}"),
-    }
+  });
+  let duration_ms = ends.into_iter().flatten().max().unwrap_or(0);
+  manifest.duration_ms = duration_ms;
+  // The last save's mark is a hint: it holds while its file has no sound past it (none came back
+  // after that save; a stop that wasn't saved padded the file with silence). Else a track that
+  // ends short of the meeting was lost there, as a lost source writes nothing.
+  let tracks = [(ME, &mut manifest.tracks.me), (THEM, &mut manifest.tracks.them)];
+  for ((file, info), end) in tracks.into_iter().zip(ends) {
+    let saved = info.lost_ms.filter(|&from_ms| match sound_after(&dir.join(file), from_ms) {
+      Ok(sound) => !sound,
+      Err(e) => {
+        warn!("meeting: {e:#}");
+        true
+      }
+    });
+    let gap = track::GAP.as_millis() as u64;
+    let short = end.filter(|end| end + gap < duration_ms);
+    info.lost_ms = saved.or(short);
   }
 
   if let Some(from) = manifest.mic_paused_since.take() {
@@ -1114,6 +1123,36 @@ mod tests {
       synced.save(&dir).unwrap();
       assert_eq!(recover(home.path()).len(), 1);
       assert_eq!(Manifest::load(&dir).unwrap().tracks.me.lost_ms, want, "back: {back}");
+    }
+  }
+
+  /// Where a recovery finds "Me" lost, against a "Them" of 10 s: the last save's mark while "Me"
+  /// has no sound past it (lost at the crash, or padded by a stop that wasn't saved); else where
+  /// "Me" ends short (lost after that save; back and lost again); none when it runs to the end.
+  #[test]
+  fn a_recovery_finds_where_the_microphone_was_lost() {
+    let home = TempDir::new("meeting-lost-recovery");
+    let s = |seconds: f64| vec![0.01; (seconds * 16_000.0) as usize];
+    let z = |seconds: f64| vec![0.0; (seconds * 16_000.0) as usize];
+    let cases = [
+      ("at the crash", s(1.0), Some(1_000), Some(1_000)),
+      ("padded by the stop", [s(1.0), z(9.0)].concat(), Some(1_000), Some(1_000)),
+      ("after the save", s(4.0), None, Some(4_000)),
+      ("back", [s(1.0), z(2.0), s(7.0)].concat(), Some(1_000), None),
+      ("back and lost again", [s(1.0), z(2.0), s(1.0)].concat(), Some(1_000), Some(4_000)),
+      ("never", s(10.0), None, None),
+    ];
+    for (name, me, saved, want) in cases {
+      let dir = home.path().join(FOLDER).join(name);
+      fs::create_dir_all(&dir).unwrap();
+      write_wav(&dir.join(ME), &me);
+      write_wav(&dir.join(THEM), &s(10.0));
+      let mut manifest = Manifest { state: State::Recording, ..Manifest::default() };
+      manifest.tracks.me = TrackInfo { first_ms: Some(0), lost_ms: saved, ..TrackInfo::default() };
+      manifest.save(&dir).unwrap();
+      recover(home.path());
+      let recovered = Manifest::load(&dir).unwrap();
+      assert_eq!((recovered.tracks.me.lost_ms, recovered.duration_ms), (want, 10_000), "{name}");
     }
   }
 
