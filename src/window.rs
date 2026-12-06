@@ -650,9 +650,8 @@ const DICTATIONS_HELP: Localized = t!(
 );
 const ECHO_HELP: Localized = t!(
   "Without headphones the microphone also hears the call from the speakers: words of “Them” that \
-  come back in “Me” a moment later are left out of “Me”. It needs a model that times each word, \
-  Parakeet or GigaAM: Whisper and Moonshine time whole phrases, so with them most of the echo \
-  stays and some of your own words may go."
+  come back in “Me” a moment later are left out of “Me”. Moonshine doesn’t time words, so with it \
+  most of the echo stays and some of your own words may go."
 );
 const KEEP_HELP: Localized = t!(
   "On: the dictated text stays on the clipboard, pasted or not. Off: after \
