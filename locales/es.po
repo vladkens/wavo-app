@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Spanish\n"
@@ -477,6 +477,10 @@ msgstr "Reunión sin terminar: {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "Falló la transcripción de {when}…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "La transcripción espera al detector de voz…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1598,6 +1602,35 @@ msgstr "Quitar el eco de mi pista"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "Descargado · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "No se pudo descargar: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "Se descarga con la primera reunión"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD encuentra la voz en las pistas de una reunión, para que el modelo "
+"transcriba solo eso: el silencio y el ruido no dan palabras inventadas. Se "
+"descarga ({size}) con la primera reunión, y la transcripción lo espera."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Detector de voz"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2299,11 +2332,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Preparando para el Neural Engine…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "No se pudo descargar: {e}"
 
 #: src/window.rs
 msgid "Download"

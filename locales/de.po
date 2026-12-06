@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: German\n"
@@ -477,6 +477,10 @@ msgstr "Unvollständiges Meeting von {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "Transkript von {when} fehlgeschlagen…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "Transkript wartet auf den Sprachdetektor…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1599,6 +1603,36 @@ msgstr "Echo aus meiner Spur entfernen"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "Geladen · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "Download fehlgeschlagen: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "Wird mit dem ersten Meeting geladen"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD findet die Sprache in den Spuren eines Meetings, damit das Modell "
+"nur sie transkribiert: Stille und Rauschen ergeben keine erfundenen Wörter. "
+"Er wird ({size}) mit dem ersten Meeting geladen, und ein Transkript wartet "
+"auf ihn."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Sprachdetektor"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2300,11 +2334,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Wird für die Neural Engine vorbereitet…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "Download fehlgeschlagen: {e}"
 
 #: src/window.rs
 msgid "Download"

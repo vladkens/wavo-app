@@ -397,7 +397,12 @@ fn chosen(main: &mut Main, action: Action) {
     }
     Action::CopyLast => _ = with_app(App::copy_last),
     Action::Unload => _ = with_app(App::unload),
-    Action::RecordMeeting => _ = with_app(|app| app.request(Request::StartMeeting)),
+    Action::RecordMeeting => {
+      _ = with_app(|app| {
+        app.pull_vad();
+        app.request(Request::StartMeeting);
+      })
+    }
     Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
@@ -413,6 +418,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
+    Action::Warning(Warn::Vad) => open_window(main, Some(Page::Meetings)),
     Action::History => open_window(main, Some(Page::History)),
     Action::Settings => open_window(main, None),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
@@ -622,6 +628,24 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 
 /// Redraws the settings window if it is open, for progress: not retried while the window is busy,
 /// where it piles up.
+/// Downloads `model` into `hub`, as the Models page shows it; the voice activity detector's end
+/// tells the session too, whose meetings may wait for it.
+fn pull(downloads: &Downloads, hub: Hub, handle: &Handle, model: &'static ModelInfo) {
+  let handle = handle.clone();
+  downloads.pull(hub, model, move |ended| {
+    if !ended {
+      return redraw();
+    }
+
+    if model.vad() {
+      handle.check_model();
+    }
+
+    proxy().post(|_| _ = with_app(App::read_models));
+    with_window(Prefs::models_changed);
+  });
+}
+
 fn redraw() {
   proxy().post(|_| {
     if let Some(w) = with_app(|app| app.window.clone()).flatten() {
@@ -688,6 +712,12 @@ impl App {
     if status.meeting.is_some() && before.is_none() {
       self.ask_microphone();
       self.ask_system_audio();
+    }
+
+    // A meeting that waits for the voice activity detector gets its download again after a
+    // restart; a failed one waits for Retry or the next Record Meeting.
+    if status.meetings.waits_for_vad && self.downloads.get(engine::detector().name).is_none() {
+      self.pull_vad();
     }
 
     // No idle sleep nor App Nap while a meeting records or is transcribed.
@@ -815,6 +845,14 @@ impl App {
   }
 
   /// `request` to the session on a thread: a meeting opens its sources meanwhile.
+  /// Downloads the voice activity detector meetings are cut by, unless it is on disk.
+  fn pull_vad(&self) {
+    let vad = engine::detector();
+    if self.hub.find(vad.name).is_none() {
+      pull(&self.downloads, self.hub.clone(), &self.handle, vad);
+    }
+  }
+
   fn request(&self, request: Request) {
     let handle = self.handle.clone();
     spawn("request", move || {
@@ -1341,14 +1379,7 @@ impl window::Shell for AppShell {
   fn download(&self, model: &'static ModelInfo) {
     // A model for the Neural Engine is prepared for it right after the download, unless it is off.
     let ane = Settings::load(&self.home.join(settings::FILE)).0.neural_engine;
-    self.downloads.pull(self.hub.clone().prepare(ane), model, |ended| {
-      if !ended {
-        return redraw();
-      }
-
-      proxy().post(|_| _ = with_app(App::read_models));
-      with_window(Prefs::models_changed);
-    });
+    pull(&self.downloads, self.hub.clone().prepare(ane), &self.handle, model);
   }
 
   fn cancel_download(&self, name: &str) {

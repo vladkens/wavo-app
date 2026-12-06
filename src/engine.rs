@@ -29,21 +29,41 @@ use wavo::hub::{self, Hub, ModelInfo};
 
 // MARK: Models
 
-/// wavo's speech-to-text models: [hub::MODELS] without its speaker diarization model, which
-/// writes no text.
+/// wavo's speech-to-text models: [hub::MODELS] without its speaker diarization model and its
+/// voice activity detector, which write no text.
 pub fn models() -> impl Iterator<Item = &'static ModelInfo> {
-  hub::MODELS.iter().filter(|m| !m.diarization())
+  hub::MODELS.iter().filter(|m| !m.diarization() && !m.vad())
 }
 
 /// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order, with their files.
 pub fn downloaded(hub: &Hub) -> Vec<(&'static ModelInfo, PathBuf)> {
-  hub.downloaded().into_iter().filter(|(m, _)| !m.diarization()).collect()
+  hub.downloaded().into_iter().filter(|(m, _)| !m.diarization() && !m.vad()).collect()
+}
+
+/// wavo's voice activity detector, `gigaam-vad`, which meetings' tracks are cut by: it downloads
+/// with the first meeting.
+pub fn detector() -> &'static ModelInfo {
+  hub::MODELS.iter().find(|m| m.vad()).expect("wavo's voice activity detector")
+}
+
+/// A voice activity detector long audio is cut by, loaded by a [Loader]: wavo's, or the tests'
+/// stand-in.
+#[derive(Clone)]
+pub enum Vad {
+  Wavo(Arc<wavo::Vad>),
+  #[cfg(test)]
+  Fake,
 }
 
 pub trait Loader: Send + Sync {
   /// `backend`: [Backend::Auto] takes the Neural Engine when the file is prepared for it, else the
   /// GPU; [Backend::NeuralEngine] fails without it.
   fn load(&self, path: &Path, backend: Backend) -> Result<Model>;
+
+  /// The voice activity detector in `path`, on the GPU or the CPU as a model's.
+  fn load_vad(&self, path: &Path) -> Result<Vad> {
+    Ok(Vad::Wavo(Arc::new(wavo::Vad::load(path)?)))
+  }
 
   /// The file is prepared for the Neural Engine of this Mac: its load goes on a thread of its own.
   fn ane_ready(&self, _path: &Path) -> bool {
@@ -64,12 +84,14 @@ pub trait SpeechModel {
     None
   }
 
-  /// Text of 16 kHz mono audio, cut at pauses into pieces of the model's window. `on_piece(index,
-  /// count)` follows each piece; a break stops the run there with an error.
+  /// Text of 16 kHz mono audio, cut at pauses into pieces of the model's window, or with `vad` into
+  /// the speech it finds: no speech, no piece and no text. `on_piece(index, count)` follows each
+  /// piece; a break stops the run there with an error.
   fn transcribe(
     &self,
     pcm: &[f32],
     language: Option<&str>,
+    vad: Option<&Vad>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
   ) -> Result<Heard>;
 }
@@ -179,9 +201,16 @@ impl SpeechModel for wavo::Model {
     &self,
     pcm: &[f32],
     language: Option<&str>,
+    vad: Option<&Vad>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
   ) -> Result<Heard> {
     let mut options = wavo::Options::default();
+    options.vad = match vad {
+      Some(Vad::Wavo(vad)) => Some(vad.clone()),
+      #[cfg(test)]
+      Some(Vad::Fake) => None,
+      None => None,
+    };
     let listed = language.and_then(|c| self.languages().iter().find(|l| l.eq_ignore_ascii_case(c)));
     match (language, listed) {
       (_, Some(code)) if self.takes_language() => options.language = Some(code.clone()),
@@ -284,6 +313,8 @@ struct Job {
   id: u64,
   pcm: Vec<f32>,
   language: Option<String>,
+  /// The voice activity detector's file the audio is cut by, else at pauses.
+  vad: Option<PathBuf>,
   background: bool,
   /// A live preview's: after dictations, before the background, and silent in the status.
   preview: bool,
@@ -320,6 +351,7 @@ impl Engine {
         events,
         status: shared,
         model: None,
+        vad: None,
         loads: 0,
         stand_in: false,
         pending: None,
@@ -354,14 +386,21 @@ impl Engine {
 
   /// `background` jobs go after dictations, and yield to one after their piece in progress.
   pub fn transcribe(&self, id: u64, pcm: Vec<f32>, language: Option<String>, background: bool) {
-    self.send(Msg::Job(Job { id, pcm, language, background, preview: false }));
+    self.send(Msg::Job(Job { id, pcm, language, vad: None, background, preview: false }));
+  }
+
+  /// A background job cut by the voice activity detector in `vad` rather than at pauses: a
+  /// meeting's chunk. The detector loads with its first job and goes with the model.
+  pub fn transcribe_speech(&self, id: u64, pcm: Vec<f32>, language: Option<String>, vad: PathBuf) {
+    let vad = Some(vad);
+    self.send(Msg::Job(Job { id, pcm, language, vad, background: true, preview: false }));
   }
 
   /// The text of a recording so far, for its live preview: it goes after dictations and before
   /// background jobs, a newer one takes the place of one still queued (told cancelled), and it
   /// moves neither the status's phase nor its progress.
   pub fn preview(&self, id: u64, pcm: Vec<f32>, language: Option<String>) {
-    self.send(Msg::Job(Job { id, pcm, language, background: false, preview: true }));
+    self.send(Msg::Job(Job { id, pcm, language, vad: None, background: false, preview: true }));
   }
 
   /// A running job stops after its piece in progress.
@@ -393,6 +432,8 @@ struct Worker {
   events: Sender<Event>,
   status: Arc<Mutex<Status>>,
   model: Option<Model>,
+  /// The voice activity detector jobs asked for, and its file.
+  vad: Option<(PathBuf, Vad)>,
   /// Models installed so far, the model's [Ran::load].
   loads: u64,
   /// The model is the GPU's, standing in while the Neural Engine's loads.
@@ -606,6 +647,16 @@ impl Worker {
       return self.done(job.id, Err(EngineError::Load(e)), None);
     }
 
+    if let Some(path) = job.vad.as_ref().filter(|p| self.vad.as_ref().is_none_or(|v| v.0 != **p)) {
+      match self.loader.load_vad(path) {
+        Ok(vad) => self.vad = Some((path.clone(), vad)),
+        Err(e) => {
+          let e = format!("{}: {e:#}", path.display());
+          return self.done(job.id, Err(EngineError::Load(e)), None);
+        }
+      }
+    }
+
     let model = self.model.take().unwrap();
     let ran = Ran { device: model.device(), load: self.loads };
     if !job.preview {
@@ -614,8 +665,9 @@ impl Worker {
 
     let started = Instant::now();
     let mut yielded = false;
+    let vad = job.vad.as_ref().and(self.vad.as_ref()).map(|v| v.1.clone());
     let run = panic::catch_unwind(AssertUnwindSafe(|| {
-      model.transcribe(&job.pcm, job.language.as_deref(), &mut |index, count| {
+      model.transcribe(&job.pcm, job.language.as_deref(), vad.as_ref(), &mut |index, count| {
         if !job.preview {
           self.set(|s| s.progress = Some((index + 1, count)));
         }
@@ -685,7 +737,7 @@ impl Worker {
 
   /// The model goes, and a Neural Engine load still going on ends with its thread.
   fn drop_model(&mut self) {
-    (self.pending, self.stand_in) = (None, false);
+    (self.pending, self.stand_in, self.vad) = (None, false, None);
     if let Some(model) = self.model.take() {
       discard(model);
     }
@@ -738,7 +790,7 @@ mod tests {
 
   use super::*;
   use crate::audio::SAMPLE_RATE;
-  use crate::testing::{FakeModels, TempDir, fixture, model_en, model_ru, poll, wer};
+  use crate::testing::{FakeModels, TempDir, bursts, fixture, model_en, model_ru, poll, wer};
 
   const SECOND: usize = SAMPLE_RATE as usize;
 
@@ -801,6 +853,39 @@ mod tests {
     assert!(runs.iter().all(|&n| n <= 10 * SECOND), "{runs:?}");
     let idle = Status { phase: Phase::Idle, device: Some("fake".into()), ..Status::default() };
     assert_eq!(f.engine.status(), idle);
+  }
+
+  /// A meeting's chunk is cut by the voice activity detector, loaded with its first job and gone
+  /// with the model: a piece per stretch of speech, none and no text without speech. A dictation's
+  /// is cut at pauses. A detector that does not load fails its job as a model would.
+  #[test]
+  fn speech_jobs_are_cut_by_the_detector() {
+    let models = FakeModels::new("text").window_ms(10_000);
+    let f = Fake::start("engine-vad", &models, None);
+    let vad = f.dir.path().join("vad.gguf");
+    fs::write(&vad, b"GGUF").unwrap();
+    let speech = |id, pcm| {
+      f.engine.transcribe_speech(id, pcm, None, vad.clone());
+      f.done()
+    };
+    assert_eq!(speech(1, bursts(25.0, &[1.0, 12.0])), (1, Ok("text text".into())));
+    let runs = models.runs();
+    assert!(runs.len() == 2 && runs.iter().all(|r| r.abs_diff(SECOND / 2) < 32), "{runs:?}");
+    assert_eq!(speech(2, vec![0.0; 25 * SECOND]), (2, Ok(String::new())));
+    assert_eq!(models.runs().len(), 2, "no piece without speech");
+    assert_eq!(f.run(3, 25 * SECOND).unwrap(), "text text text");
+    assert_eq!(models.vad_jobs(), [true, true, false]);
+    assert_eq!(models.vad_loads(), 1);
+
+    f.engine.unload();
+    f.wait(Phase::Stopped);
+    assert_eq!(speech(4, bursts(2.0, &[1.0])), (4, Ok("text".into())));
+    assert_eq!(models.vad_loads(), 2, "loaded again with the model");
+
+    f.engine.unload();
+    f.wait(Phase::Stopped);
+    fs::write(&vad, b"BROKEN").unwrap();
+    assert!(matches!(speech(5, bursts(2.0, &[1.0])), (5, Err(EngineError::Load(_)))));
   }
 
   /// Each model loaded counts as the next load; a job that never ran tells none.

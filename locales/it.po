@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -477,6 +477,10 @@ msgstr "Riunione incompleta: {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "Trascrizione di {when} non riuscita…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "La trascrizione attende il rilevatore vocale…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1595,6 +1599,35 @@ msgstr "Rimuovi l’eco dalla mia traccia"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "Scaricato · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "Download non riuscito: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "Si scarica con la prima riunione"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD trova il parlato nelle tracce di una riunione, così il modello "
+"trascrive solo quello: silenzio e rumore non danno parole inventate. Si "
+"scarica ({size}) con la prima riunione, e la trascrizione lo attende."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Rilevatore vocale"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2300,11 +2333,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Preparazione per il Neural Engine…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "Download non riuscito: {e}"
 
 #: src/window.rs
 msgid "Download"

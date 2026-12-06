@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -477,6 +477,10 @@ msgstr "{when}의 완료되지 않은 회의…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "{when} 녹취록을 만들지 못했습니다…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "녹취록이 음성 감지기를 기다리는 중…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1581,6 +1585,34 @@ msgstr "내 트랙에서 에코 제거"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "다운로드됨 · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "다운로드할 수 없음: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "첫 회의 때 다운로드됩니다"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD는 회의 트랙에서 음성을 찾아 모델이 그 부분만 받아 적게 합니다. 무음과 잡음에서 지어낸 단어가 나오지 않습니다. 첫 "
+"회의 때 다운로드되며({size}), 녹취록은 이를 기다립니다."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "음성 감지기"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2270,11 +2302,6 @@ msgstr " · {rate}MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine용으로 준비 중…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "다운로드할 수 없음: {e}"
 
 #: src/window.rs
 msgid "Download"

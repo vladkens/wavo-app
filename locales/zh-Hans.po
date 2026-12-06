@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -475,6 +475,10 @@ msgstr "{when} 的未完成会议…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "{when} 的转写失败…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "转写正在等待语音检测器…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1559,6 +1563,33 @@ msgstr "去除我的音轨中的回声"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "已下载 · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "无法下载：{e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "将随第一次会议下载"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD 会找出会议音轨中的语音，模型只转写这些部分：静音和噪声不会产生编造的词。它（{size}）随第一次会议下载，转写会等待它。"
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "语音检测器"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2235,11 +2266,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "正在为 Neural Engine 准备…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "无法下载：{e}"
 
 #: src/window.rs
 msgid "Download"

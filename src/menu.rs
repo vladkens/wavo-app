@@ -82,6 +82,8 @@ pub enum Warn {
   /// A meeting whose transcription failed, by its place among those: a click asks what to do with
   /// it.
   FailedMeeting(usize),
+  /// A stopped meeting waits for the voice activity detector: a click shows its download.
+  Vad,
   /// The engine's, the last dictation's or the meeting's: nothing to click.
   Status,
 }
@@ -236,6 +238,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
   for (i, f) in status.meetings.failed.iter().enumerate() {
     let when = failed_when(f, now_ms());
     add(Warn::FailedMeeting(i), t!("Transcript of {when} failed…", when), true);
+  }
+
+  if status.meetings.waits_for_vad {
+    add(Warn::Vad, t!("Transcript waits for the speech detector…").to_string(), true);
   }
 
   let failed = status.last.as_ref().filter(|l| l.outcome == Outcome::Failed);
@@ -774,6 +780,7 @@ mod tests {
       "Transcript of 2026-12-31 23-59-59 failed…",
       "Unfinished meeting from Dec 31 23:59…",
       "Recording the meeting: 10:02:13",
+      "Transcript waits for the speech detector…",
     ];
     for text in longest {
       assert!(format!("⚠︎ {text}").chars().count() <= LABEL, "{text}");
@@ -822,6 +829,12 @@ mod tests {
     ];
     assert_eq!(got, want);
     assert_eq!(note(&items(&s, &list)), None);
+
+    // One waiting for the voice activity detector: a click shows its download.
+    s.meetings = Meetings { waits_for_vad: true, ..Meetings::default() };
+    let list = warnings(&fine, "f5", &s);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
+    assert_eq!(got, [(Warn::Vad, "Transcript waits for the speech detector…".into(), true)]);
   }
 
   /// With the keyboard layout's language, its model is no switch in the menu.

@@ -120,8 +120,8 @@ $(FIXTURES): scripts/fixtures.py $(wildcard scripts/fixtures/*.txt)
 	touch $@
 
 # The ignored tests that need real models from the Hugging Face cache or the fixtures, by module
-# (not those that need a microphone); WAVO_TEST_MODEL_RU, WAVO_TEST_MODEL_EN and WAVO_TEST_MODEL_CALL
-# pick the models by path.
+# (not those that need a microphone); WAVO_TEST_MODEL_RU, WAVO_TEST_MODEL_EN, WAVO_TEST_MODEL_CALL
+# and WAVO_TEST_VAD pick the models by path.
 MODEL_TESTS := engine::tests:: audio::tests::fixtures session::tests::the_tail_after_speech \
   live::tests::on_a_real_model meeting::tests::on_a_real_model
 

@@ -202,6 +202,8 @@ pub struct Prefs {
   /// [Shell::keyboard_layouts].
   layouts: Vec<(String, String)>,
   found: Vec<Found>,
+  /// The voice activity detector meetings are cut by is on disk.
+  vad: bool,
   pick: Pick,
   access: Access,
   login: Login,
@@ -244,6 +246,7 @@ impl Prefs {
       lid_closed: false,
       layouts: Vec::new(),
       found: Vec::new(),
+      vad: false,
       pick: Pick::default(),
       access,
       login: Login { state: Err(String::new()), busy: None, error: None },
@@ -296,6 +299,7 @@ impl Prefs {
 
   pub fn models_changed(&mut self) {
     self.found = ready(engine::downloaded(&self.hub), |name| self.shell.download_state(name));
+    self.vad = self.hub.find(engine::detector().name).is_some();
     self.repick();
   }
 
@@ -839,6 +843,8 @@ impl Prefs {
       self.edit(move |s| s.meetings_language = code.clone());
     }
 
+    self.meetings_vad(ui, fs);
+
     let toggles = [
       ("meetings-dictations", t!("Include dictations in the transcript"), DICTATIONS_HELP),
       ("meetings-echo", t!("Remove echo from my track"), ECHO_HELP),
@@ -857,6 +863,37 @@ impl Prefs {
         }
       });
     }
+  }
+
+  /// The voice activity detector meetings are cut by: on disk, downloading, failed with Retry, or
+  /// to come with the first meeting.
+  fn meetings_vad(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let vad = engine::detector();
+    let state = if self.vad { None } else { self.shell.download_state(vad.name) };
+    let (caption, progress) = match &state {
+      _ if self.vad => (Some(t!("Downloaded · {size}", size = size_text(vad.size))), None),
+      Some(Download::Running { done, total, .. }) => (None, Some(share(*done, *total))),
+      Some(Download::Failed(e)) => (Some(t!("Could not download: {e}", e)), None),
+      Some(Download::Preparing) | None => {
+        (Some(t!("Downloads with the first meeting").to_string()), None)
+      }
+    };
+
+    let failed = matches!(state, Some(Download::Failed(_)));
+    let progress = progress.map(|(k, text)| (Some(k), text));
+    let shown = Shown { caption, progress, failed };
+    let help = t!(
+      "GigaAM VAD finds the speech in a meeting’s tracks, so that the model transcribes only that: \
+      silence and noise give no made-up words. Its {size} download comes with the first meeting, \
+      and a transcript waits for it.",
+      size = size_text(vad.size)
+    );
+    let row = FormRow::new(marked(t!("Speech detector"), Mark::Info(&help), None));
+    data_row(ui, fs, Id::of("meetings-vad"), row, &shown, |ui| {
+      if failed && ui.id("meetings-vad-retry").button(t!("Retry").as_str()).clicked {
+        self.shell.download(vad);
+      }
+    });
   }
 
   /// The meetings' folder, in the file manager once there is one.
@@ -5483,6 +5520,40 @@ mod tests {
     assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "off"]);
     click(&mut h, Id::of("meetings-reveal"));
     assert_eq!(fake.log().revealed, [dir]);
+  }
+
+  /// The Meetings tab's speech detector: to come with the first meeting, its download, Retry after
+  /// a failure, and on disk.
+  #[test]
+  fn the_meetings_page_shows_the_detector() {
+    let home = Home::new("window-meetings-vad", &TWO);
+    let fake = Fake::default();
+    let vad = engine::detector().name;
+    let open = || {
+      let mut h = home.harness(&fake, Settings::default());
+      tab(&mut h, Page::Meetings);
+      h
+    };
+    let shows = |h: &Harness<Prefs>, text: &str| h.a11y().contains(&format!("\"{text}"));
+    let h = open();
+    assert!(shows(&h, "Downloads with the first meeting"), "{}", h.a11y());
+    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
+
+    let running = Download::Running { done: 1_000_000, total: 2_914_848, rate: None };
+    fake.log().states.insert(vad, running);
+    let h = open();
+    assert!(shows(&h, "34% · "), "{}", h.a11y());
+
+    fake.log().states.insert(vad, Download::Failed("offline".into()));
+    let mut h = open();
+    assert!(shows(&h, "Could not download: offline"), "{}", h.a11y());
+    click(&mut h, Id::of("meetings-vad-retry"));
+    assert_eq!(fake.log().downloads, [vad]);
+
+    crate::testing::download(&home.hub, vad);
+    let h = open();
+    assert!(shows(&h, "Downloaded · 3 MB"), "{}", h.a11y());
+    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
   }
 
   /// The Output switches show what is stored and take a click; where only an administrator can

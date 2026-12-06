@@ -393,6 +393,8 @@ pub struct Meetings {
   pub unfinished: Vec<Unfinished>,
   /// How much of the meeting being transcribed is done, in percent.
   pub transcribing: Option<u8>,
+  /// A stopped meeting waits for the voice activity detector ([engine::detector]) to download.
+  pub waits_for_vad: bool,
   /// Their transcription failed: each waits for the person's Try Again or Delete.
   pub failed: Vec<Failed>,
   /// The last one's transcript.
@@ -605,6 +607,7 @@ impl Session {
       stopped: Vec::new(),
       transcription: None,
       meeting_next: false,
+      waits_for_vad: false,
       meeting_engine: None,
       failed: Vec::new(),
       last_meeting: None,
@@ -837,6 +840,8 @@ struct Controller<O: TextOutput> {
   transcription: Option<MeetingText>,
   /// A chunk without speech was done: the loop comes back at once for the next, after what waits.
   meeting_next: bool,
+  /// [Meetings::waits_for_vad]
+  waits_for_vad: bool,
   /// The engine of the meetings' model when it is another than the dictation's.
   meeting_engine: Option<Loaded>,
   failed: Vec<Failed>,
@@ -1888,14 +1893,21 @@ impl<O: TextOutput> Controller<O> {
     engine::downloaded(hub).into_iter().next().map(|(info, path)| (path, Some(info)))
   }
 
-  /// The oldest stopped meeting's next chunk goes to the engine as a background job, one at a
-  /// time: the dictation's engine when it has the meetings' model, else their own, which gets none
-  /// while a dictation runs and ends with the meeting's text. A chunk without speech is done as it
-  /// is, one a turn of the loop. Without a model it waits.
+  /// The oldest stopped meeting's next chunk goes to the engine as a background job cut by the
+  /// voice activity detector, one at a time: the dictation's engine when it has the meetings'
+  /// model, else their own, which gets none while a dictation runs and ends with the meeting's
+  /// text. A chunk without speech is done as it is, one a turn of the loop. Without a model or the
+  /// detector it waits.
   fn transcribe_meetings(&mut self) {
+    self.waits_for_vad = false;
     while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) && !self.meeting_next {
       let Some(dir) = self.stopped.first().cloned() else { return };
       let Some((path, info)) = self.meeting_model() else { return };
+      let Some(vad) = self.config.hub.find(engine::detector().name) else {
+        self.waits_for_vad = true;
+        return;
+      };
+
       let shared = self.engine().is_ok_and(|l| l.path == path);
       if !shared && self.dictation.is_some() {
         return;
@@ -1943,7 +1955,7 @@ impl<O: TextOutput> Controller<O> {
       let language = self.settings.meetings_engine_language();
       let (model, engine) = (name.clone(), engine.clone());
       let job = Job { id: self.next_job, model, info: *info, language, engine };
-      job.engine.transcribe(job.id, chunk.pcm.clone(), job.language.clone(), true);
+      job.engine.transcribe_speech(job.id, chunk.pcm.clone(), job.language.clone(), vad);
       self.transcription.as_mut().unwrap().chunk = Some((chunk, job));
       return;
     }
@@ -2291,6 +2303,7 @@ impl<O: TextOutput> Controller<O> {
       meetings: Meetings {
         unfinished: self.unfinished.clone(),
         transcribing: self.transcription.as_ref().map(|t| t.files.percent()),
+        waits_for_vad: self.waits_for_vad,
         failed: self.failed.clone(),
         last: self.last_meeting.clone(),
       },
@@ -2588,7 +2601,8 @@ mod tests {
     }
   }
 
-  /// A session in a temp home recording `mic`, with `models` of wavo's in its Hugging Face cache.
+  /// A session in a temp home recording `mic`, with `models` of wavo's and its voice activity
+  /// detector in its Hugging Face cache.
   struct InProcess {
     home: TempDir,
     hub: Hub,
@@ -2622,7 +2636,7 @@ mod tests {
       models: &[&str],
     ) -> Self {
       let hub = Hub::at(home.path().join("hub"));
-      for name in models {
+      for name in models.iter().chain(&[engine::detector().name]) {
         download(&hub, name);
       }
 
@@ -3811,7 +3825,8 @@ mod tests {
     assert_eq!(word_starts(&dir, Side::Me).len(), 2);
     assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
     assert!(word_starts(&dir, Side::Them).is_empty());
-    assert_eq!(s.models.runs().len(), 1, "\"Me\" alone, in one piece");
+    assert_eq!(s.models.runs().len(), 2, "\"Me\" alone, a piece per sound");
+    assert_eq!(s.models.vad_jobs(), [true], "cut by the voice activity detector");
     let duration = manifest.duration_ms;
     let done = [manifest.tracks.me.done_ms, manifest.tracks.them.done_ms];
     assert!(done.iter().all(|d| d.abs_diff(duration) <= 20), "{done:?} of {duration}");
@@ -3844,6 +3859,7 @@ mod tests {
     transcribed(&dir);
     let runs = s.models.runs();
     assert!(runs.len() == 4 && runs[0] == runs[2] && runs[1] < runs[0] / 2, "{runs:?}");
+    assert_eq!(s.models.vad_jobs(), [true, false, true], "the dictation's without the detector");
   }
 
   /// With the meetings' own model a dictation goes first too: the chunk on their engine stops after
@@ -3882,7 +3898,8 @@ mod tests {
     write_wav(&s.home.path().join("system.wav"), &bursts(10.0, &[1.0]));
     let gate = s.models.hold();
     let dir = record_meeting(&s, 2.5);
-    // "Me" through, "Them" held.
+    // "Me" through, a piece per sound, "Them" held.
+    gate.send(()).unwrap();
     gate.send(()).unwrap();
     poll("\"Me\" done", Duration::from_secs(10), || {
       (Manifest::load(&dir).unwrap().tracks.me.done_ms > 0).then_some(())
@@ -3925,6 +3942,25 @@ mod tests {
     s.handle.check_model();
     transcribed(&dir);
     assert_eq!(word_starts(&dir, Side::Me).len(), 1);
+  }
+
+  /// Without the voice activity detector a stopped meeting waits, and says so, until it is there.
+  #[test]
+  fn a_meeting_waits_for_the_detector() {
+    let mic = bursts(10.0, &[0.5]);
+    let s =
+      InProcess::start("session-meeting-no-vad", &no_preview(), Some(&mic), "", &["gigaam-v3"]);
+    fs::remove_file(s.hub.find(engine::detector().name).unwrap()).unwrap();
+    let dir = record_meeting(&s, 1.5);
+    s.update_where("the wait", |u| u.status.meetings.waits_for_vad);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
+    assert_eq!(s.models.runs().len(), 0);
+    download(&s.hub, engine::detector().name);
+    s.handle.check_model();
+    transcribed(&dir);
+    assert_eq!(word_starts(&dir, Side::Me).len(), 1);
+    s.update_where("no wait", |u| !u.status.meetings.waits_for_vad);
   }
 
   /// Dictations during a meeting go through its microphone: their spans, apps and texts go into

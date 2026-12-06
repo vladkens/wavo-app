@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -477,6 +477,10 @@ msgstr "Reunião Inacabada: {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "A transcrição de {when} falhou…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "A transcrição aguarda o detector de fala…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1592,6 +1596,35 @@ msgstr "Remover eco da minha faixa"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "Baixado · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "Não foi possível baixar: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "É baixado com a primeira reunião"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"O GigaAM VAD encontra a fala nas faixas de uma reunião, para que o modelo "
+"transcreva só ela: silêncio e ruído não geram palavras inventadas. Ele é "
+"baixado ({size}) com a primeira reunião, e a transcrição espera por ele."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Detector de fala"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2291,11 +2324,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Preparando para o Neural Engine…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "Não foi possível baixar: {e}"
 
 #: src/window.rs
 msgid "Download"

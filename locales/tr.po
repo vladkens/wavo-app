@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -477,6 +477,10 @@ msgstr "Tamamlanmamış toplantı: {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "{when} dökümü başarısız oldu…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "Döküm konuşma algılayıcısını bekliyor…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1586,6 +1590,35 @@ msgstr "Kaydımdaki yankıyı kaldır"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "İndirildi · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "İndirilemedi: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "İlk toplantıyla birlikte indirilir"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD, toplantının kayıtlarındaki konuşmayı bulur, böylece model "
+"yalnızca onu yazıya döker: sessizlik ve gürültü uydurma sözcükler vermez. "
+"İlk toplantıyla birlikte indirilir ({size}) ve döküm onu bekler."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Konuşma algılayıcı"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2285,11 +2318,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine için hazırlanıyor…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "İndirilemedi: {e}"
 
 #: src/window.rs
 msgid "Download"

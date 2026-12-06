@@ -4,7 +4,7 @@
 //! fake ones in a cache, a fake engine, WER, and the language a harness draws in.
 
 use std::f32::consts::TAU;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use wavo::Backend;
 
 use crate::audio::{Clip, SAMPLE_RATE, WavSink, read_wav};
-use crate::engine::{Heard, Loader, Model, SpeechModel, Word};
+use crate::engine::{Heard, Loader, Model, SpeechModel, Vad, Word};
 use crate::history::DB_FILE;
 
 /// A fresh directory under the system temp dir, removed on drop.
@@ -146,6 +146,12 @@ pub fn model_call() -> PathBuf {
   test_model("WAVO_TEST_MODEL_CALL", "gigaam-multilingual-v2")
 }
 
+/// The voice activity detector meetings are cut by: `$WAVO_TEST_VAD`, else gigaam-vad from the
+/// Hugging Face cache.
+pub fn model_vad() -> PathBuf {
+  test_model("WAVO_TEST_VAD", "gigaam-vad")
+}
+
 fn test_model(var: &str, name: &str) -> PathBuf {
   if let Some(path) = env::var_os(var) {
     return path.into();
@@ -170,7 +176,8 @@ pub fn download(hub: &wavo::hub::Hub, name: &str) -> PathBuf {
 }
 
 /// A stand-in for wavo: it loads any file but one that is gone or starts with `BROKEN`, cuts the
-/// audio with [`wavo::split`] at its window and answers each piece with its text. Clones share the
+/// audio with [`wavo::split`] at its window, or with a voice activity detector into its stretches
+/// of sound ([sounds]) cut at its window, and answers each piece with its text. Clones share the
 /// counters.
 #[derive(Clone)]
 pub struct FakeModels {
@@ -180,6 +187,9 @@ pub struct FakeModels {
   live: Arc<AtomicUsize>,
   /// The samples of each piece run, in order.
   runs: Arc<Mutex<Vec<usize>>>,
+  /// Whether each job was cut by a voice activity detector, in order.
+  vad_jobs: Arc<Mutex<Vec<bool>>>,
+  vad_loads: Arc<AtomicUsize>,
   panic_next: Arc<AtomicBool>,
   /// Runs of a model loaded for the Neural Engine fail, as Core ML may.
   ane_fails: Arc<AtomicBool>,
@@ -208,6 +218,8 @@ impl FakeModels {
       loads: Arc::default(),
       live: Arc::default(),
       runs: Arc::default(),
+      vad_jobs: Arc::default(),
+      vad_loads: Arc::default(),
       panic_next: Arc::default(),
       ane_fails: Arc::default(),
       ane_load_fails: Arc::default(),
@@ -247,6 +259,14 @@ impl FakeModels {
 
   pub fn runs(&self) -> Vec<usize> {
     self.runs.lock().unwrap().clone()
+  }
+
+  pub fn vad_jobs(&self) -> Vec<bool> {
+    self.vad_jobs.lock().unwrap().clone()
+  }
+
+  pub fn vad_loads(&self) -> usize {
+    self.vad_loads.load(Ordering::SeqCst)
   }
 
   /// The next run panics, as a bug in wavo would.
@@ -310,6 +330,15 @@ impl Loader for FakeModels {
     Ok(Box::new(FakeModel(self.clone(), ane)))
   }
 
+  fn load_vad(&self, path: &Path) -> anyhow::Result<Vad> {
+    if fs::read(path)?.starts_with(b"BROKEN") {
+      anyhow::bail!("not a voice activity detector");
+    }
+
+    self.vad_loads.fetch_add(1, Ordering::SeqCst);
+    Ok(Vad::Fake)
+  }
+
   fn ane_ready(&self, _path: &Path) -> bool {
     self.ane_ready
   }
@@ -337,16 +366,29 @@ impl SpeechModel for FakeModel {
     &self,
     pcm: &[f32],
     _language: Option<&str>,
+    vad: Option<&Vad>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
   ) -> anyhow::Result<Heard> {
     let m = &self.0;
     m.jobs_on_ane.lock().unwrap().push(self.1);
+    m.vad_jobs.lock().unwrap().push(vad.is_some());
     assert!(!m.panic_next.swap(false, Ordering::SeqCst), "injected panic in a run");
     if self.1 && m.ane_fails.load(Ordering::SeqCst) {
       return Err(wavo::Error::NeuralEngine("injected".into()).into());
     }
 
-    let pieces = wavo::split(pcm, m.window_ms);
+    let window = m.window_ms as usize * 16;
+    let pieces: Vec<Range<usize>> = match vad {
+      Some(_) => {
+        let stretches = sounds(pcm, "").into_iter();
+        let stretches = stretches.map(|w| (w.start_ms as usize * 16, w.end_ms as usize * 16));
+        let cut = |(from, to): (usize, usize)| {
+          (from..to).step_by(window).map(move |at| at..to.min(at.saturating_add(window)))
+        };
+        stretches.flat_map(cut).collect()
+      }
+      None => wavo::split(pcm, m.window_ms),
+    };
     let count = pieces.len();
     for (index, range) in pieces.into_iter().enumerate() {
       let gate = m.gate.lock().unwrap().clone();

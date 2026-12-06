@@ -872,7 +872,7 @@ mod tests {
   use crate::engine::{Loader, Wavo};
   use crate::meeting_text::Part;
   use crate::testing::{
-    TempDir, bursts, fixture, model_call, model_en, poll, sounds, wer, write_wav,
+    TempDir, bursts, fixture, model_call, model_en, model_vad, poll, sounds, wer, write_wav,
   };
 
   /// `seconds` of a quiet floor, a click at `click` s.
@@ -1330,8 +1330,9 @@ mod tests {
     start_ms: u64,
   }
 
-  /// The call of `make fixtures` through `model`, "Them" also in "Me" at ×0.4 and 60 ms later as a
-  /// microphone hears the speakers: each track's WER alone and in the transcript with the echo
+  /// The call of `make fixtures` through `model` cut by the voice activity detector, as the app's
+  /// meetings are, "Them" also in "Me" at ×0.4 and 60 ms later as a microphone hears the speakers:
+  /// each track's WER alone and in the transcript with the echo
   /// dropped and kept, and the utterances' starts against the turns'. `strict`: with the echo
   /// dropped "Me" is within 5 points of its WER alone, and kept it is far worse; "Them" too; the
   /// utterances are the turns, in order and within ±0.5 s.
@@ -1354,8 +1355,10 @@ mod tests {
     manifest.save(&dir).unwrap();
 
     let model = Wavo.load(model, Backend::Auto).unwrap();
+    let vad = Wavo.load_vad(&model_vad()).unwrap();
     let run = |pcm: &[f32]| {
-      model.transcribe(pcm, Some("en"), &mut |_, _| ControlFlow::Continue(())).unwrap()
+      let on_piece = &mut |_, _| ControlFlow::Continue(());
+      model.transcribe(pcm, Some("en"), Some(&vad), on_piece).unwrap()
     };
     let mut t = Transcribing::open(&dir).unwrap();
     while let Some(chunk) = t.next().unwrap() {

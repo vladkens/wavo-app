@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 03:19+0200\n"
+"POT-Creation-Date: 2026-12-06 08:33+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Polish\n"
@@ -478,6 +478,10 @@ msgstr "Niedokończone spotkanie z {when}…"
 #, rust-format
 msgid "Transcript of {when} failed…"
 msgstr "Transkrypcja z {when} nieudana…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "Transkrypcja czeka na detektor mowy…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1600,6 +1604,35 @@ msgstr "Usuwaj echo z mojej ścieżki"
 
 #: src/window.rs
 #, rust-format
+msgid "Downloaded · {size}"
+msgstr "Pobrano · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "Nie udało się pobrać: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "Pobierze się przy pierwszym spotkaniu"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD znajduje mowę w ścieżkach spotkania, aby model transkrybował "
+"tylko ją: cisza i szum nie dają zmyślonych słów. Pobiera się ({size}) przy "
+"pierwszym spotkaniu, a transkrypcja na niego czeka."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "Detektor mowy"
+
+#: src/window.rs
+#, rust-format
 msgid ""
 "A folder for each meeting: its two tracks, “Me” and “Them”, and its "
 "transcript. They stay on disk also while the history is kept until Wavo "
@@ -2314,11 +2347,6 @@ msgstr " · {rate} MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Przygotowywanie dla Neural Engine…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "Nie udało się pobrać: {e}"
 
 #: src/window.rs
 msgid "Download"
