@@ -10,7 +10,8 @@ same path there (Windows: to C:/src/<n>-<its folder's name>, the guest's config 
 macOS: `make bundle` on the host, target/Wavo.app copied to the guest and allowed to record
 the system's audio (`trivm os grant`, after every copy: macOS ties a grant to the build). The call
 fixtures come from `make fixtures`, the model (gigaam-multilingual-v2: English and a time for each
-word) from the host's Hugging Face cache into the guest's. Each run starts the app on the guest's
+word) from the host's Hugging Face cache into the guest's, the voice activity detector taken out of
+it, so the first meeting downloads it. Each run starts the app on the guest's
 desktop with a home of its own, `wavo-app meeting start`, then plays the call: "Me" into the
 guest's microphone with `trivm mic` (macOS: `WAVO_FAKE_MIC`, as a tap of every app would hear
 trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `afplay`;
@@ -24,6 +25,9 @@ start there, and "Me" as it begins); `meeting stop`, and the transcript is waite
           "Them" in "Me" about the loopback's latency later; with the echo setting on no words of
           "Them" in "Me", with it off they are there (two meetings). Linux only: on macOS the
           microphone is a file.
+  offline the guest without its default route as the meeting records, so the detector's download
+          fails: no transcript after Stop, the log says why; the route back, the app quit and
+          started again, the transcript then. Linux only.
   device  a new null sink made the default as "Me" speaks before the cut, so the app's 2 s check
           finds it before "Them" speaks again: a seam in "Them", whose second half, played into
           the new sink at the cut, comes from its monitor. macOS: BlackHole made the default
@@ -68,6 +72,8 @@ FIXTURES = ROOT / "target/fixtures"
 TRIVM = os.environ.get("TRIVM", "trivm")
 MODEL = "gigaam-multilingual-v2"
 MODEL_REPO = "models--vladkens--gigaam-multilingual-v2-e2e-rnnt-gguf"
+VAD = "gigaam-vad"
+VAD_REPO = "models--vladkens--gigaam-vad-gguf"
 HF_HUB = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
 # In the guest, Linux's; main() sets macOS's or Windows'.
 MAC = False
@@ -368,6 +374,25 @@ def model(vm: str) -> None:
     trivm("cp", str(file.resolve()), f"{vm}:{HOME}/{dest}/snapshots/{rev}/{file.name}")
 
 
+def no_detector(vm: str) -> None:
+    """The voice activity detector out of the guest's Hugging Face cache."""
+    there = f"{HOME}/.cache/huggingface/hub/{VAD_REPO}"
+    if WIN:
+        sh(vm, f"if (Test-Path {q(there)}) {{ Remove-Item -Recurse -Force {q(there)} }}")
+    else:
+        sh(vm, f"rm -rf {there}")
+
+
+def reaches(vm: str) -> bool:
+    """Whether the guest reaches the Hugging Face hub: a real outage isn't the offline run's."""
+    if WIN:
+        line = ("(Invoke-WebRequest -Method Head -UseBasicParsing -TimeoutSec 10 "
+                "https://huggingface.co).StatusCode")
+    else:
+        line = "curl -sI -m 10 -o /dev/null -w '%{http_code}' https://huggingface.co"
+    return sh(vm, line, False).strip() == "200"
+
+
 def fixtures(vm: str) -> dict:
     """The call's fixtures to the guest, and "Them" in two halves at the turn the device run
     switches at."""
@@ -512,11 +537,12 @@ def schedule_win(vm: str, them: list[tuple[float, str]],
 
 
 def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
-        during: list[tuple[float, str]] = (), env: tuple[str, ...] = ()) -> tuple[Path, dict]:
+        during: list[tuple[float, str]] = (), env: tuple[str, ...] = (),
+        stopped=None) -> tuple[Path, dict]:
     """One meeting: the app started with `settings` in a home of its own (and `env`'s `K=V`), "Me"
     played into the microphone from the host, `them`'s files played in the guest at their seconds
-    after the start, `during`'s shell lines run at theirs; the meeting's folder copied back, with
-    the guest times of what played."""
+    after the start, `during`'s shell lines run at theirs, `stopped(home, ls)` after Stop; the
+    meeting's folder copied back, with the guest times of what played."""
     home = f"{GUEST}/runs/{name}"
     fresh(vm, home)
     if WIN:
@@ -542,6 +568,8 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
     found = ""
     ls = (f"Get-ChildItem {q(home + '/meetings')} -Recurse -Filter transcript.md | "
           "ForEach-Object FullName" if WIN else f"ls {home}/meetings/*/transcript.md 2>/dev/null")
+    if stopped:
+        stopped(home, ls)
     for _ in range(180):
         found = sh(vm, ls, False).strip()
         if found:
@@ -552,6 +580,7 @@ def run(vm: str, name: str, settings: dict, them: list[tuple[float, str]],
 
     sh(vm, cli(home, "quit"), False)
     out = OUT / name
+    RUNS.append(out)
     subprocess.run(["rm", "-rf", out], check=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     folder = PureWindowsPath(found).parent.as_posix() if WIN else Path(found).parent
@@ -930,6 +959,50 @@ def noserver_run(vm: str, setup: dict, checks: list[Checks]) -> None:
     checks.append(c)
 
 
+def offline_run(vm: str, setup: dict, checks: list[Checks]) -> None:
+    if MAC or WIN:
+        log("offline: skipped, Linux only")
+        return
+
+    log(f"offline: no default route as the meeting records, no {VAD} in the cache")
+    no_detector(vm)
+    route = sh(vm, "ip route show default").strip()
+    c = Checks("offline")
+    c.check(reaches(vm), "the guest reaches huggingface.co with its route: no real outage")
+    if c.failed:
+        return checks.append(c)
+
+    def back(home: str, ls: str) -> None:
+        time.sleep(30)
+        c.check(not sh(vm, ls, False).strip(), f"no transcript 30 s after Stop, without {VAD}")
+        said_log = sh(vm, f"cat {home}/wavo.log", False)
+        c.check(f"download {VAD}" in said_log, f"the log says {VAD}'s download failed")
+        log("offline: the route back, the app quit and started again")
+        sh(vm, f"sudo ip route replace {route}")
+        c.check(reaches(vm), "the guest reaches huggingface.co with its route back")
+        sh(vm, cli(home, "quit"), False)
+        for _ in range(30):
+            if not sh(vm, "pgrep -x wavo-app", False).strip():
+                break
+            time.sleep(1)
+        start(vm, home, ())
+
+    sh(vm, "sudo ip route del default")
+    try:
+        out, _ = run(vm, "offline", {"meetings_language": "en"}, [(0.0, "call-them.wav")],
+                     stopped=back)
+    finally:
+        sh(vm, f"sudo ip route replace {route}", False)
+
+    manifest = json.loads((out / "meeting.json").read_text())
+    c.check(manifest["state"] == "done", f"the meeting {manifest['state']}")
+    me, them = tracks(c, out, manifest)
+    at = {"me": where(me, FIXTURES / "call-me.wav")[0],
+          "them": where(them, FIXTURES / "call-them.wav")[0]}
+    transcript(c, out, setup["turns"], None, at)
+    checks.append(c)
+
+
 def main() -> None:
     global OUT, MAC, WIN, HOME, GUEST, APP
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -954,12 +1027,23 @@ def main() -> None:
     if not a.no_build:
         build(a.vm)
     model(a.vm)
+    no_detector(a.vm)
+    log(f"the guest {'reaches' if reaches(a.vm) else 'does not reach'} huggingface.co")
     setup = fixtures(a.vm)
     write(OUT / "them-b.wav", read(FIXTURES / "call-them.wav")[setup["cut_ms"] * 16:])
     checks: list[Checks] = []
-    runs = {"main": main_run, "echo": echo_run, "device": device_run, "noserver": noserver_run}
+    runs = {"main": main_run, "echo": echo_run, "device": device_run, "noserver": noserver_run,
+            "offline": offline_run}
     for name in a.runs.split(","):
         runs[name](a.vm, setup, checks)
+
+    if RUNS:
+        c = Checks("detector")
+        first = RUNS[0] / "wavo.log"
+        said_log = first.read_text(errors="replace") if first.is_file() else ""
+        c.check(f"model {VAD} downloaded" in said_log,
+                f"the first meeting downloaded {VAD} ({first})")
+        checks.append(c)
 
     failed = [f for c in checks for f in c.failed]
     known_ = [f for c in checks for f in c.known]
@@ -969,6 +1053,7 @@ def main() -> None:
 
 
 OUT = Path()
+RUNS: list[Path] = []
 
 if __name__ == "__main__":
     main()
