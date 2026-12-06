@@ -920,9 +920,9 @@ dependencies = [
 
 [[package]]
 name = "nimbo"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50c22c422d6cd05aef6a342d7cb348cec8e5f481e443510250e53d4f17f4f27e"
+checksum = "ac4aae570591981d9816cfc5cfaa5c0023391a77a053b91fcfaf0fd640c15473"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2087,9 +2087,9 @@ dependencies = [
 
 [[package]]
 name = "wavo"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8ad1d76d2e069f70cf3b914a55a1dfcb7bfa9b1f9fbeccb209ef6fccbe3c37b"
+checksum = "862dbc9b4a10d08d6394724836cfdb0919b15ef53788d6284efb14f00aadfc24"
 dependencies = [
  "bytemuck",
  "half",

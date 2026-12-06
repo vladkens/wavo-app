@@ -61,7 +61,7 @@ earshot = "1.2.2"
 hound = "3.5.1"
 isolang = "2.4.0"
 libc = "0.2.191"
-nimbo = "0.1.0"
+nimbo = "0.1.1"
 rtrb = "0.4.1"
 rubato = "5.1.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
@@ -71,7 +71,7 @@ shipo = { version = "0.2.2", default-features = false }
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
-wavo = { version = "0.7.1", default-features = false, features = ["hub"] }
+wavo = { version = "0.7.2", default-features = false, features = ["hub"] }
 zip = { version = "9.9.0", default-features = false }
 
 # Everything built here, once: no LTO and incremental, a change rebuilds the app's crate and links
