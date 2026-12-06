@@ -181,6 +181,18 @@ impl Meeting {
   pub fn start(home: &Path, mic: Option<Source>, system: Source) -> Result<Self> {
     let (started, wall) = (Instant::now(), now_ms());
     let dir = create_dir(&home.join(FOLDER), wall)?;
+    // A start that fails leaves no folder: one without a manifest, or an unfinished meeting.
+    Self::open(dir.clone(), started, wall, mic, system)
+      .inspect_err(|_| _ = fs::remove_dir_all(&dir))
+  }
+
+  fn open(
+    dir: PathBuf,
+    started: Instant,
+    wall: i64,
+    mic: Option<Source>,
+    system: Source,
+  ) -> Result<Self> {
     let clock = Clock::new(started);
     let me = Arc::new(Mutex::new(Track::create(&dir.join(ME), clock)?));
     let them = Arc::new(Mutex::new(Track::create(&dir.join(THEM), clock)?));
