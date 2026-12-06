@@ -22,6 +22,7 @@ use crossbeam_channel::{
   Receiver, RecvTimeoutError, Sender, after, bounded, never, select, unbounded,
 };
 use nimbo::t;
+use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 use wavo::Backend;
 use wavo::hub::{self, Hub, ModelInfo};
@@ -70,7 +71,28 @@ pub trait SpeechModel {
     pcm: &[f32],
     language: Option<&str>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
-  ) -> Result<String>;
+  ) -> Result<Heard>;
+}
+
+/// What a model heard in a recording: its text, and its words with their times.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heard {
+  pub text: String,
+  pub words: Vec<Word>,
+}
+
+/// A word and its span, in ms from the start of the audio ([wavo::Word]'s).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Word {
+  pub start_ms: u64,
+  pub end_ms: u64,
+  pub text: String,
+}
+
+impl From<wavo::Word> for Word {
+  fn from(w: wavo::Word) -> Self {
+    Self { start_ms: w.start_ms.into(), end_ms: w.end_ms.into(), text: w.text }
+  }
 }
 
 pub type Model = Box<dyn SpeechModel + Send>;
@@ -158,7 +180,7 @@ impl SpeechModel for wavo::Model {
     pcm: &[f32],
     language: Option<&str>,
     on_piece: &mut dyn FnMut(usize, usize) -> ControlFlow<()>,
-  ) -> Result<String> {
+  ) -> Result<Heard> {
     let mut options = wavo::Options::default();
     let listed = language.and_then(|c| self.languages().iter().find(|l| l.eq_ignore_ascii_case(c)));
     match (language, listed) {
@@ -175,7 +197,8 @@ impl SpeechModel for wavo::Model {
     }
 
     let transcript = self.transcribe_long(pcm, &options, |p| on_piece(p.index, p.count))?;
-    Ok(transcript.text.trim().to_owned())
+    let words = transcript.words().into_iter().map(Word::from).collect();
+    Ok(Heard { text: transcript.text.trim().to_owned(), words })
   }
 }
 
@@ -228,8 +251,8 @@ pub struct Status {
 pub enum Event {
   /// [`Engine::status`] changed.
   Changed,
-  /// The text of job `id`, and the model it ran on, unless it never ran.
-  Done(u64, Result<String, EngineError>, Option<Ran>),
+  /// What job `id` heard, and the model it ran on, unless it never ran.
+  Done(u64, Result<Heard, EngineError>, Option<Ran>),
 }
 
 /// The model a job ran on.
@@ -652,7 +675,7 @@ impl Worker {
         debug!(id = job.id, "a dictation goes first: the background job starts over after it");
         return self.queue.push_front(job);
       }
-      Ok(Ok(text)) => Ok(text),
+      Ok(Ok(heard)) => Ok(heard),
       Ok(Err(e)) => Err(EngineError::Failed(format!("{e:#}"))),
       Err(panic) => Err(EngineError::Failed(format!("panicked: {}", panic_message(&*panic)))),
     };
@@ -670,7 +693,7 @@ impl Worker {
     self.set(|s| (s.phase, s.device, s.software_gpu) = (Phase::Stopped, None, false));
   }
 
-  fn done(&self, id: u64, result: Result<String, EngineError>, ran: Option<Ran>) {
+  fn done(&self, id: u64, result: Result<Heard, EngineError>, ran: Option<Ran>) {
     let _ = self.events.send(Event::Done(id, result, ran));
   }
 
@@ -748,7 +771,7 @@ mod tests {
     fn done_on(&self) -> (u64, Result<String, EngineError>, Option<Ran>) {
       loop {
         match self.events.recv_timeout(Duration::from_secs(10)).expect("a job done") {
-          Event::Done(id, result, ran) => return (id, result, ran),
+          Event::Done(id, result, ran) => return (id, result.map(|h| h.text), ran),
           Event::Changed => {}
         }
       }
@@ -997,13 +1020,19 @@ mod tests {
       let f = fixture(fixture_name);
       let started = Instant::now();
       engine.transcribe(id as u64, f.input().pcm, lang.map(str::to_owned), false);
-      let text = loop {
+      let heard = loop {
         if let Event::Done(_, result, _) = events.recv().unwrap() {
           break result.unwrap();
         }
       };
 
-      let w = wer(&f.text, &text);
+      // Its words read as its text, within the audio.
+      let (text, words) = (&heard.text, &heard.words);
+      let joined: Vec<_> = words.iter().map(|w| w.text.as_str()).collect();
+      assert_eq!(wer(text, &joined.join(" ")), 0.0, "{text:?}: {joined:?}");
+      let ms = f.input().pcm.len() as u64 / 16;
+      assert!(words.iter().all(|w| w.start_ms < w.end_ms && w.end_ms <= ms + 1000), "{words:?}");
+      let w = wer(&f.text, text);
       let took = started.elapsed();
       eprintln!("{name} {fixture_name}: WER {:.1}% in {took:.2?}\n  {text}", w * 100.0);
       if id > 0 && w > MAX_WER {

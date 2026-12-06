@@ -48,6 +48,8 @@ pub struct Start<'a> {
   gave_way: bool,
   /// Cancelled or aborted (a chord): it may stop before the sound could come.
   cancelled: bool,
+  /// Through a meeting's open microphone: no start of its own.
+  shared: bool,
 }
 
 impl<'a> Start<'a> {
@@ -60,6 +62,7 @@ impl<'a> Start<'a> {
       open: recorder.opened().elapsed(),
       gave_way: recorder.warning().is_some(),
       cancelled,
+      shared: recorder.shared(),
     }
   }
 }
@@ -77,7 +80,7 @@ impl SlowStart {
 
   /// Counts a kept USB recording's start; `true` when it raises the warning.
   fn record(&mut self, take: Take, start: Start) -> bool {
-    if start.cancelled {
+    if start.cancelled || start.shared {
       return false;
     }
 
@@ -199,7 +202,7 @@ mod tests {
   fn start(device: &str, transport: Transport, ms: u64) -> Start<'_> {
     let after = Duration::from_millis(ms);
     let (heard, open, gave_way, cancelled) = (Some(after), after, false, false);
-    Start { device, id: None, transport, heard, open, gave_way, cancelled }
+    Start { device, id: None, transport, heard, open, gave_way, cancelled, shared: false }
   }
 
   /// `ms` starts on the USB `device`: how many raised the warning.
@@ -315,14 +318,16 @@ mod tests {
   }
 
   /// Only a kept recording's start counts: not a cancelled or aborted one, nor one after the chosen
-  /// device failed. One stopped before any sound counts only once its time is past the normal's
-  /// limit, never in the calibration. Each device calibrates on its own 20 starts.
+  /// device failed, nor one through a meeting's open microphone. One stopped before any sound
+  /// counts only once its time is past the normal's limit, never in the calibration. Each device
+  /// calibrates on its own 20 starts.
   #[test]
   fn only_a_kept_start_counts() {
     let mut s = SlowStart::default();
     let count = |s: &SlowStart| s.devices.get(RODE).map_or(0, |d| d.last.len());
     s.record(1, Start { cancelled: true, ..start(RODE, Transport::Usb, 20) });
     s.record(1, Start { gave_way: true, ..start(RODE, Transport::Usb, 900) });
+    s.record(1, Start { shared: true, ..start(RODE, Transport::Usb, 10) });
     assert_eq!(count(&s), 0);
 
     let silent = |ms| Start { heard: None, ..start(RODE, Transport::Usb, ms) };

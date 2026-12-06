@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 12:39+0200\n"
+"POT-Creation-Date: 2026-12-05 03:19+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -16,12 +16,80 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: src/app.rs
+msgid "Stop recording the meeting and quit?"
+msgstr "Toplantı kaydı durdurulup çıkılsın mı?"
+
+#: src/app.rs
+msgid "What was recorded is kept."
+msgstr "Kaydedilenler saklanır."
+
+#: src/app.rs
+msgid "Stop and Quit"
+msgstr "Durdur ve çık"
+
+#: src/app.rs src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "Vazgeç"
+
+#: src/app.rs
+#, rust-format
+msgid "Unfinished meeting from {when}"
+msgstr "Tamamlanmamış toplantı: {when}"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{name} quit while recording it. Finish transcribes what was recorded; Delete "
+"removes it."
+msgstr ""
+"{name} toplantıyı kaydederken kapandı. “Tamamla” kaydedileni yazıya döker; "
+"“Sil” onu siler."
+
+#: src/app.rs
+msgid "Finish"
+msgstr "Tamamla"
+
+#: src/app.rs src/window.rs
+msgid "Delete"
+msgstr "Sil"
+
+#: src/app.rs
+msgid "Later"
+msgstr "Daha sonra"
+
+#: src/app.rs
+#, rust-format
+msgid "Transcript of {when} failed"
+msgstr "{when} dökümü başarısız oldu"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{error}\n"
+"\n"
+"Try Again goes on from where it stopped; Delete removes the meeting with its "
+"recording."
+msgstr ""
+"{error}\n"
+"\n"
+"“Yeniden dene” kaldığı yerden devam eder; “Sil” toplantıyı kaydıyla birlikte "
+"siler."
+
+#: src/app.rs
+msgid "Try Again"
+msgstr "Yeniden dene"
+
+#: src/app.rs
 msgid "allow the microphone to record"
 msgstr "kayıt için mikrofona izin verin"
 
 #: src/app.rs
 msgid "allow Accessibility to paste"
 msgstr "yapıştırmak için Erişilebilirlik izni verin"
+
+#: src/app.rs
+msgid "a meeting is being recorded"
+msgstr "bir toplantı kaydediliyor"
 
 #: src/audio.rs
 msgid "no microphone: the lid is closed"
@@ -249,7 +317,7 @@ msgstr "hiçbir model indirilmedi"
 msgid "no microphone: lid closed"
 msgstr "mikrofon yok: kapak kapalı"
 
-#: src/hud.rs
+#: src/hud.rs src/meeting_text.rs
 msgid "no microphone"
 msgstr "mikrofon yok"
 
@@ -282,6 +350,57 @@ msgstr "motor zaman aşımına uğradı"
 msgid "no sound from {device}"
 msgstr "ses yok: {device}"
 
+#: src/meeting.rs
+msgid "no microphone: “Me” records silence"
+msgstr "mikrofon yok: “Ben” sessizlik kaydediyor"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no system audio: {e}"
+msgstr "sistem sesi yok: {e}"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound from other apps for {minutes} minutes"
+msgstr "{minutes} dakikadır diğer uygulamalardan ses yok"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound on the default output for {minutes} minutes"
+msgstr "{minutes} dakikadır varsayılan çıkışta ses yok"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "Meeting {date}"
+msgstr "Toplantı {date}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "Ben"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "Onlar"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time} → {app}"
+msgstr "dikte {time} → {app}"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time}"
+msgstr "dikte {time}"
+
+#: src/meeting_text.rs
+msgid "microphone paused"
+msgstr "mikrofon duraklatıldı"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "the computer slept {from}–{to}"
+msgstr "bilgisayar uykudaydı {from}–{to}"
+
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
 msgstr "Yazıya dökme yavaş: GPU sürücüsünü yükleyin"
@@ -300,6 +419,11 @@ msgstr "{name} — yazıya dökülüyor"
 #, rust-format
 msgid "{name} — needs attention"
 msgstr "{name} — dikkat gerektiriyor"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording a meeting"
+msgstr "{name} — toplantı kaydediliyor"
 
 #: src/menu.rs
 msgid "Allow Accessibility…"
@@ -323,6 +447,10 @@ msgid "Allow Microphone…"
 msgstr "Mikrofona izin ver…"
 
 #: src/menu.rs
+msgid "Allow System Audio…"
+msgstr "Sistem sesine izin ver…"
+
+#: src/menu.rs
 msgid "Secure Input is on…"
 msgstr "Güvenli Giriş açık…"
 
@@ -339,6 +467,16 @@ msgstr "{model} diskte yok…"
 #, rust-format
 msgid "{model} does not load…"
 msgstr "{model} yüklenmiyor…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Unfinished meeting from {when}…"
+msgstr "Tamamlanmamış toplantı: {when}…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcript of {when} failed…"
+msgstr "{when} dökümü başarısız oldu…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -369,6 +507,27 @@ msgstr "Klavye düzenine göre model"
 #: src/menu.rs
 msgid "Unload Model"
 msgstr "Modeli boşalt"
+
+#: src/menu.rs
+msgid "Record Meeting"
+msgstr "Toplantıyı kaydet"
+
+#: src/menu.rs
+msgid "Stop Recording"
+msgstr "Kaydı durdur"
+
+#: src/menu.rs
+msgid "Pause My Microphone"
+msgstr "Mikrofonumu duraklat"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcribing the meeting: {percent}%"
+msgstr "Toplantı yazıya dökülüyor: %{percent}"
+
+#: src/menu.rs
+msgid "Open Last Meeting"
+msgstr "Son toplantıyı aç"
 
 #: src/menu.rs
 msgid "History…"
@@ -457,6 +616,12 @@ msgstr "Yazıya dökülüyor…"
 msgid "Error"
 msgstr "Hata"
 
+#. Translators: the menu's line while a meeting records, with its time so far.
+#: src/menu.rs
+#, rust-format
+msgid "Recording the meeting: {time}"
+msgstr "Toplantı kaydediliyor: {time}"
+
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
 msgstr "Mikrofon geç başlıyor: yeniden bağlayın"
@@ -493,6 +658,21 @@ msgstr "{chosen} diskte yok: yerine {model} yazıya döküyor"
 #: src/session.rs
 msgid "the model"
 msgstr "model"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the meeting: {e}"
+msgstr "toplantı kaydedilemedi: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "the meeting's recording failed: {e}"
+msgstr "toplantının kaydı başarısız oldu: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the microphone: {e}"
+msgstr "mikrofon kaydedilemedi: {e}"
 
 #: src/session.rs
 #, rust-format
@@ -941,6 +1121,47 @@ msgstr "Kantonca"
 msgid "Chinese"
 msgstr "Çince"
 
+#: src/system_audio.rs
+msgid "not on this system yet"
+msgstr "bu sistemde henüz yok"
+
+#: src/system_audio/linux.rs
+msgid "no sound server"
+msgstr "ses sunucusu yok"
+
+#: src/system_audio/linux.rs src/system_audio/windows.rs
+msgid "no output"
+msgstr "çıkış yok"
+
+#: src/system_audio/linux.rs
+#, rust-format
+msgid "{name} has no monitor"
+msgstr "{name} için monitör yok"
+
+#: src/system_audio/linux.rs
+msgid "the sound server stopped it"
+msgstr "ses sunucusu durdurdu"
+
+#: src/system_audio/macos.rs
+msgid "needs macOS 14.4"
+msgstr "macOS 14.4 gerekli"
+
+#: src/system_audio/macos.rs
+msgid "not allowed"
+msgstr "izin verilmedi"
+
+#: src/system_audio/macos.rs
+msgid "blocked by a policy"
+msgstr "bir ilke tarafından engellendi"
+
+#: src/system_audio/macos.rs
+msgid "not allowed yet"
+msgstr "henüz izin verilmedi"
+
+#: src/system_audio/macos.rs
+msgid "All apps but Wavo"
+msgstr "Wavo dışındaki tüm uygulamalar"
+
 #: src/transfer.rs
 #, rust-format
 msgid "no history in {folder}"
@@ -1047,10 +1268,6 @@ msgstr "Yeniden dene"
 msgid "OK"
 msgstr "Tamam"
 
-#: src/updater.rs src/window.rs
-msgid "Cancel"
-msgstr "Vazgeç"
-
 #: src/updater.rs
 msgid "Hide"
 msgstr "Gizle"
@@ -1058,6 +1275,10 @@ msgstr "Gizle"
 #: src/window.rs
 msgid "General"
 msgstr "Genel"
+
+#: src/window.rs
+msgid "Meetings"
+msgstr "Toplantılar"
 
 #: src/window.rs
 msgid "Models"
@@ -1086,10 +1307,6 @@ msgid "{chosen} is not on disk: download it again in Models, or pick another."
 msgstr ""
 "{chosen} diskte yok: Modeller sekmesinden yeniden indirin ya da başka birini "
 "seçin."
-
-#: src/window.rs
-msgid "Delete"
-msgstr "Sil"
 
 #: src/window.rs
 msgid ""
@@ -1163,6 +1380,31 @@ msgstr "Görev Yöneticisi › Başlangıç uygulamaları’nda Wavo’yu açın
 #: src/window.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "Sistem Ayarları › Genel › Giriş Öğeleri’nde Wavo’ya izin verin."
+
+#: src/window.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"Açık: toplantı sırasındaki bir dikte, toplantının dökümünde zamanı ve "
+"gittiği uygulamayla birlikte “Ben” satırı olarak, metni yapıştırıldığı gibi "
+"yer alır. Kapalı: dikte ettikleriniz dökümün dışında kalır. Kayıt her iki "
+"durumda da onu saklar."
+
+#: src/window.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"It needs a model that times each word, Parakeet or GigaAM: Whisper and "
+"Moonshine time whole phrases, so with them most of the echo stays and some "
+"of your own words may go."
+msgstr ""
+"Kulaklık olmadan mikrofon görüşmeyi hoparlörlerden de duyar: “Onlar”ın bir "
+"an sonra “Ben”e geri gelen sözcükleri “Ben”den çıkarılır. Bunun için her "
+"sözcüğün zamanını veren bir model gerekir, Parakeet ya da GigaAM: Whisper ve "
+"Moonshine yalnızca tüm ifadelerin zamanını verir, bu yüzden onlarla yankının "
+"çoğu kalır ve kendi sözcüklerinizin bazıları kaybolabilir."
 
 #: src/window.rs
 msgid ""
@@ -1248,6 +1490,14 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"Wavo records the call's side of a meeting through it, the sound other apps "
+"play, only while the meeting records; the recording stays on this Mac."
+msgstr ""
+"Wavo bununla toplantının görüşme tarafını, yani diğer uygulamaların çaldığı "
+"sesi, yalnızca toplantı kaydedilirken kaydeder; kayıt bu Mac’te kalır."
+
+#: src/window.rs
+msgid ""
 "You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
 "can turn on Keep the text on the clipboard and paste with ⌘V."
 msgstr ""
@@ -1311,12 +1561,83 @@ msgid "Startup"
 msgstr "Başlangıç"
 
 #: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavo’nun iki izne ihtiyacı var"
+msgid "Transcript"
+msgstr "Döküm"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "Kayıtlar"
+
+#: src/window.rs
+msgid "Model"
+msgstr "Model"
+
+#: src/window.rs
+msgid "Language"
+msgstr "Dil"
+
+#: src/window.rs
+msgid "Include dictations in the transcript"
+msgstr "Dikteleri döküme dahil et"
+
+#: src/window.rs
+msgid "Remove echo from my track"
+msgstr "Kaydımdaki yankıyı kaldır"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
+"transcript. They stay on disk also while the history is kept until Wavo "
+"quits; delete a folder to remove its meeting.\n"
+"{dir}"
+msgstr ""
+"Her toplantı için bir klasör: iki kaydı, “Ben” ve “Onlar”, ve dökümü. Geçmiş "
+"yalnızca Wavo kapanana kadar tutulduğunda da diskte kalırlar; bir toplantıyı "
+"kaldırmak için klasörünü silin.\n"
+"{dir}"
+
+#: src/window.rs
+msgid "Folder"
+msgstr "Klasör"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}’da göster"
+
+#: src/window.rs
+msgid "Same as Dictation"
+msgstr "Dikteyle aynı"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "Daha fazla indir…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "Otomatik algıla"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (model bu dil için tasarlanmadı)"
 
 #: src/window.rs
 msgid "Wavo needs a permission"
 msgstr "Wavo’nun bir izne ihtiyacı var"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavo’nun iki izne ihtiyacı var"
+
+#: src/window.rs
+msgid "Wavo needs three permissions"
+msgstr "Wavo’nun üç izne ihtiyacı var"
+
+#: src/window.rs
+msgid "System Audio"
+msgstr "Sistem sesi"
 
 #: src/window.rs
 msgid "Accessibility"
@@ -1335,37 +1656,16 @@ msgid "Back to the default shortcut"
 msgstr "Varsayılan kısayola dön"
 
 #: src/window.rs
-msgid "Download more…"
-msgstr "Daha fazla indir…"
-
-#: src/window.rs
-msgid "Auto-detect"
-msgstr "Otomatik algıla"
-
-#: src/window.rs
 msgid "Keyboard layout"
 msgstr "Klavye düzeni"
-
-#: src/window.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (model bu dil için tasarlanmadı)"
 
 #: src/window.rs
 msgid "Default model"
 msgstr "Varsayılan model"
 
 #: src/window.rs
-msgid "Model"
-msgstr "Model"
-
-#: src/window.rs
 msgid "Download a Model…"
 msgstr "Model indir…"
-
-#: src/window.rs
-msgid "Language"
-msgstr "Dil"
 
 #: src/window.rs
 #, rust-format
@@ -1616,11 +1916,6 @@ msgstr "Geçmişi sakla"
 
 #: src/window.rs
 #, rust-format
-msgid "Show in {app}"
-msgstr "{app}’da göster"
-
-#: src/window.rs
-#, rust-format
 msgid "Exported · {size}"
 msgstr "Dışa aktarıldı · {size}"
 
@@ -1693,10 +1988,6 @@ msgstr ""
 "Kayıtlar: geçmişteki her diktenin sesi, her gün için bir klasör. Geçmişten "
 "silinen bir dikte kaydını da götürür.\n"
 "{recordings}"
-
-#: src/window.rs
-msgid "Recordings"
-msgstr "Kayıtlar"
 
 #: src/window.rs
 msgid "Launch at login"

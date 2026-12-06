@@ -5,15 +5,15 @@
 //! WAV files and playback.
 
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use std::{fmt, mem};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -201,10 +201,21 @@ fn cards(pcms: &[&str], ids: &[(String, String)]) -> Vec<usize> {
   keep
 }
 
+/// The host of the microphone and the speakers: ALSA on Linux by its name, as cpal's default is
+/// PulseAudio where a dependency turns on its `pulseaudio` feature; the default elsewhere.
+pub fn host() -> cpal::Host {
+  #[cfg(target_os = "linux")]
+  if let Ok(host) = cpal::host_from_id(cpal::HostId::Alsa) {
+    return host;
+  }
+
+  cpal::default_host()
+}
+
 /// Input devices in system order, the system default marked. ALSA's `default` is no device and is
 /// not listed: on Linux the System Default item names none.
 pub fn devices() -> Vec<Device> {
-  let host = cpal::default_host();
+  let host = host();
   let default = host.default_input_device().and_then(|d| d.id().ok()).map(|id| id.to_string());
   as_devices(&listed(inputs(&host)), default.as_deref())
 }
@@ -402,7 +413,7 @@ fn open_device<T>(
   mic: &Microphone,
   open: impl Fn(&cpal::Device) -> Result<T>,
 ) -> Result<(String, T, Option<String>)> {
-  let host = cpal::default_host();
+  let host = host();
   // The default first: usually it is the one, and listing every device is slower.
   let default = host.default_input_device().and_then(Input::new);
   // In a chosen one's place the system's input, as System Default: Automatic is a mode of its own.
@@ -411,6 +422,15 @@ fn open_device<T>(
     Microphone::System | Microphone::Device(_) => Ok(default),
   };
   open_input(mic, default, || inputs(&host), instead, open)
+}
+
+/// A device's name and ID, as a microphone setting resolves to it.
+type Resolved = (String, Option<String>);
+
+/// The device `mic` resolves to now, without opening it; `None` without one.
+fn resolve(mic: &Microphone) -> Option<Resolved> {
+  let found = open_device(mic, |d| Ok(Input::new(d.clone()).and_then(|x| x.id)));
+  found.ok().map(|(name, id, _)| (name, id))
 }
 
 /// [open_device] with the system's `default` input and `all` the inputs, listed only when the
@@ -493,7 +513,7 @@ fn open_input<D: Clone, T>(
 /// recording, off the caller's thread.
 pub fn warm_up() {
   let warm = || {
-    let name = cpal::default_host().default_input_device().and_then(Input::new).map(|x| x.name);
+    let name = host().default_input_device().and_then(Input::new).map(|x| x.name);
     debug!("audio warmed up (default input {name:?})");
   };
 
@@ -526,8 +546,10 @@ macro_rules! by_format {
   };
 }
 
-/// The ring holds this much audio; the recorder drains it every [POLL].
+/// A dictation's ring holds this much audio; its recorder drains it every [POLL].
 const RING_SECONDS: usize = 2;
+/// A [Tee]'s ring: its thread may wait on a subscriber's disk.
+const TEE_RING_SECONDS: usize = 10;
 
 /// What a recording captures.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,6 +558,11 @@ pub enum Source {
   Mic(Microphone),
   /// A WAV file played in real time, then silence.
   File(PathBuf),
+  /// A [Tee]'s 16 kHz mono: its device is open already.
+  Shared(Tee),
+  /// What the system plays ([system_audio](crate::system_audio)), or a file in its place, its
+  /// digital silence not sent.
+  System(Option<PathBuf>),
 }
 
 impl Source {
@@ -550,9 +577,9 @@ pub fn fake_mic() -> Option<PathBuf> {
   std::env::var_os("WAVO_FAKE_MIC").filter(|p| !p.is_empty()).map(PathBuf::from)
 }
 
-/// A running capture, its samples in the ring that comes with it; dropping it closes the
+/// A running capture, its samples in the [Outlet] that comes with it; dropping it closes the
 /// microphone.
-struct Capture {
+pub(crate) struct Capture {
   rate: u32,
   channels: usize,
   device: String,
@@ -562,13 +589,86 @@ struct Capture {
   warning: Option<String>,
   /// The source's first fatal error: capture has stopped.
   failure: Arc<OnceLock<String>>,
+  /// The system's audio comes from another device now (a new default output): a [Tee] opens the
+  /// source again.
+  moved: Arc<AtomicBool>,
   first: Arc<FirstSound>,
   _feed: Feed,
 }
 
+impl Capture {
+  /// For whoever tells that the system's audio comes from another device now: gone with the
+  /// capture.
+  #[cfg_attr(windows, allow(dead_code))]
+  pub(crate) fn moved(&self) -> Weak<AtomicBool> {
+    Arc::downgrade(&self.moved)
+  }
+
+  /// A capture of `device` at `rate` with `channels` whose stream calls back with the samples on a
+  /// thread of its own ([system_audio](crate::system_audio)): `open` starts it with the [Feeder]
+  /// to put them in, and the stream lives as long as the capture.
+  #[cfg_attr(windows, allow(dead_code))]
+  pub(crate) fn fed<S: Send + 'static>(
+    device: String,
+    (rate, channels): (u32, usize),
+    seconds: usize,
+    first: Arc<FirstSound>,
+    open: impl FnOnce(Feeder) -> Result<S>,
+  ) -> Result<(Self, Outlet)> {
+    let (inlet, outlet) = pipe(rate as usize * seconds, channels);
+    let failure = Arc::new(OnceLock::new());
+    let stream = open(Feeder { inlet, first: first.clone(), failure: failure.clone() })?;
+    let capture = Capture {
+      rate,
+      channels,
+      device,
+      id: None,
+      transport: Transport::Unknown,
+      warning: None,
+      failure,
+      moved: Arc::default(),
+      first,
+      _feed: Feed::Own { _stream: Box::new(stream) },
+    };
+    Ok((capture, outlet))
+  }
+}
+
+/// Where a [Capture::fed] stream puts its samples.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) struct Feeder {
+  inlet: Inlet,
+  first: Arc<FirstSound>,
+  failure: Arc<OnceLock<String>>,
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+impl Feeder {
+  pub(crate) fn put(&mut self, samples: &[f32]) {
+    if !samples.is_empty() {
+      self.first.heard();
+    }
+
+    self.inlet.put(samples)
+  }
+
+  /// The stream skipped `frames` (macOS: I/O cycles Core Audio dropped): silence in their place,
+  /// so what comes after stays at its time.
+  #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+  pub(crate) fn skipped(&mut self, frames: u64) {
+    self.inlet.lose(frames);
+  }
+
+  /// The stream has stopped: the capture fails with the first `error` told.
+  #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+  pub(crate) fn fail(&self, error: String) {
+    let _ = self.failure.set(error);
+  }
+}
+
 /// When the first samples came, from the start of opening the microphone: set once by the thread
 /// that delivers them, without locks.
-struct FirstSound {
+pub(crate) struct FirstSound {
   opened: Instant,
   /// Microseconds, 0 until then.
   after: AtomicU64,
@@ -593,42 +693,88 @@ impl FirstSound {
 }
 
 enum Feed {
-  Mic { _stream: cpal::Stream },
-  File { _mic: FakeMic },
+  Mic {
+    _stream: cpal::Stream,
+  },
+  File {
+    _mic: FakeMic,
+  },
+  Shared {
+    _subscription: Subscription,
+  },
+  #[cfg_attr(windows, allow(dead_code))]
+  Own {
+    _stream: Box<dyn Send>,
+  },
 }
 
-fn capture(source: &Source) -> Result<(Capture, Consumer<f32>)> {
+/// Opens `source` with a ring of `seconds`.
+fn capture(source: &Source, seconds: usize) -> Result<(Capture, Outlet)> {
   // From here: a chosen device that fails first delays the sound too.
   let first = FirstSound::new();
   let mic = match source {
-    Source::File(path) => return fake_capture(path, first),
+    Source::File(path) => return fake_capture(path, seconds, first, false),
+    Source::System(Some(path)) => return fake_capture(path, seconds, first, true),
+    Source::System(None) => return crate::system_audio::open(seconds, first),
+    Source::Shared(tee) => return tee.capture(first),
     Source::Mic(mic) => mic,
   };
 
-  let (device, (mut capture, ring), warning) =
-    open_device(mic, |device| open_stream(device, first.clone()))?;
+  let (device, (mut capture, outlet), warning) =
+    open_device(mic, |device| open_stream(device, seconds, first.clone()))?;
   (capture.device, capture.warning) = (device, warning);
-  Ok((capture, ring))
+  Ok((capture, outlet))
 }
 
-fn open_stream(device: &cpal::Device, first: Arc<FirstSound>) -> Result<(Capture, Consumer<f32>)> {
+fn open_stream(
+  device: &cpal::Device,
+  seconds: usize,
+  first: Arc<FirstSound>,
+) -> Result<(Capture, Outlet)> {
   let supported = device.default_input_config().context("input format")?;
-  let config = supported.config();
-  let (rate, channels) = (config.sample_rate, config.channels as usize);
-  // A multiple of the channels: with whole frames written, a frame never wraps around the end.
-  let (producer, ring) = RingBuffer::new(rate as usize * channels * RING_SECONDS);
-  let failure = Arc::new(OnceLock::new());
-  let format = supported.sample_format();
-  let stream = by_format!(format, build(device, config, producer, failure.clone(), first.clone()))?;
-  stream.play().context("start the input stream")?;
+  let (mut capture, outlet) = start_stream(device, supported, seconds, first)?;
   // Once it starts, out of its way.
   let input = Input::new(device.clone());
-  let (id, transport) = input.map_or((None, Transport::Unknown), |x| (x.id, x.transport));
-  let feed = Feed::Mic { _stream: stream };
-  let (device, warning) = (String::new(), None);
+  (capture.id, capture.transport) =
+    input.map_or((None, Transport::Unknown), |x| (x.id, x.transport));
+  Ok((capture, outlet))
+}
+
+/// What the output `device` plays, through WASAPI's loopback: cpal makes an input stream on an
+/// output device one (Windows).
+#[cfg(windows)]
+pub(crate) fn open_loopback(
+  device: &cpal::Device,
+  seconds: usize,
+  first: Arc<FirstSound>,
+) -> Result<(Capture, Outlet)> {
+  let supported = device.default_output_config().context("output format")?;
+  let (mut capture, outlet) = start_stream(device, supported, seconds, first)?;
+  capture.device = device.description().map(|d| d.name().to_owned()).unwrap_or_default();
+  let Capture { device, rate, channels, .. } = &capture;
+  info!("system audio: the loopback of {device} at {rate} Hz, {channels} channels");
+  Ok((capture, outlet))
+}
+
+/// An input stream of `device` in the format given, started.
+fn start_stream(
+  device: &cpal::Device,
+  supported: cpal::SupportedStreamConfig,
+  seconds: usize,
+  first: Arc<FirstSound>,
+) -> Result<(Capture, Outlet)> {
+  let config = supported.config();
+  let (rate, channels) = (config.sample_rate, config.channels as usize);
+  let (inlet, outlet) = pipe(rate as usize * seconds, channels);
+  let failure = Arc::new(OnceLock::new());
+  let format = supported.sample_format();
+  let stream = by_format!(format, build(device, config, inlet, failure.clone(), first.clone()))?;
+  stream.play().context("start the input stream")?;
+  let (device, id, transport, warning) = (String::new(), None, Transport::Unknown, None);
+  let (moved, feed) = (Arc::default(), Feed::Mic { _stream: stream });
   let capture =
-    Capture { rate, channels, device, id, transport, warning, failure, first, _feed: feed };
-  Ok((capture, ring))
+    Capture { rate, channels, device, id, transport, warning, failure, moved, first, _feed: feed };
+  Ok((capture, outlet))
 }
 
 /// The callback runs on the audio thread: it only converts samples into the ring, no locks and no
@@ -636,14 +782,13 @@ fn open_stream(device: &cpal::Device, first: Arc<FirstSound>) -> Result<(Capture
 fn build<T: SizedSample>(
   device: &cpal::Device,
   config: cpal::StreamConfig,
-  mut ring: Producer<f32>,
+  mut inlet: Inlet,
   failure: Arc<OnceLock<String>>,
   first: Arc<FirstSound>,
 ) -> Result<cpal::Stream>
 where
   f32: FromSample<T>,
 {
-  let channels = config.channels as usize;
   let stream = device.build_input_stream(
     config,
     move |samples: &[T], _: &cpal::InputCallbackInfo| {
@@ -651,7 +796,7 @@ where
         first.heard();
       }
 
-      push(&mut ring, samples, channels)
+      inlet.put(samples)
     },
     move |e: cpal::Error| match e.kind() {
       // A glitch, a refused real-time priority, a route cpal follows: capture goes on.
@@ -665,18 +810,104 @@ where
   Ok(stream)
 }
 
-/// Pushes the whole frames of `samples` that fit; the rest is lost.
-fn push<T: Sample>(ring: &mut Producer<f32>, samples: &[T], channels: usize)
-where
-  f32: FromSample<T>,
-{
-  let n = ring.slots().min(samples.len()) / channels * channels;
-  if let Ok(chunk) = ring.write_chunk_uninit(n) {
-    chunk.fill_from_iter(samples.iter().map(|s| s.to_sample::<f32>()));
+/// A ring of `frames` whole frames of `channels` from a capture to its reader, and a small one of
+/// the frames that did not fit.
+fn pipe(frames: usize, channels: usize) -> (Inlet, Outlet) {
+  let (ring, from) = RingBuffer::new(frames * channels);
+  let (lost, lost_from) = RingBuffer::new(64);
+  let inlet = Inlet { ring, lost, channels, kept: 0, unsent: (0, 0) };
+  let outlet = Outlet { ring: from, lost: lost_from, channels, read: 0, silence: 0 };
+  (inlet, outlet)
+}
+
+/// The capture's end: whole frames into the ring; the ones that don't fit are lost, and their
+/// count and place go to the reader, which puts silence there.
+struct Inlet {
+  ring: Producer<f32>,
+  /// (frames kept before it, frames lost).
+  lost: Producer<(u64, u64)>,
+  channels: usize,
+  kept: u64,
+  /// A loss the small ring had no room for yet.
+  unsent: (u64, u64),
+}
+
+impl Inlet {
+  fn put<T: Sample>(&mut self, samples: &[T])
+  where
+    f32: FromSample<T>,
+  {
+    let frames = samples.len() / self.channels;
+    let n = frames.min(self.ring.slots() / self.channels);
+    if let Ok(chunk) = self.ring.write_chunk_uninit(n * self.channels) {
+      chunk.fill_from_iter(samples.iter().map(|s| s.to_sample::<f32>()));
+    }
+
+    self.kept += n as u64;
+    self.lose((frames - n) as u64);
+  }
+
+  /// `frames` lost after the ones kept so far: the reader puts silence in their place.
+  fn lose(&mut self, frames: u64) {
+    if frames > 0 {
+      // With the small ring full too, the losses are told as one, at the first one's place.
+      if self.unsent.1 == 0 {
+        self.unsent.0 = self.kept;
+      }
+
+      self.unsent.1 += frames;
+    }
+
+    if self.unsent.1 > 0 && self.lost.push(self.unsent).is_ok() {
+      self.unsent = (0, 0);
+    }
+  }
+}
+
+/// The reader's end of a [pipe].
+pub(crate) struct Outlet {
+  ring: Consumer<f32>,
+  lost: Consumer<(u64, u64)>,
+  channels: usize,
+  /// Frames read, without the silence.
+  read: u64,
+  /// Frames of silence put in place of lost ones.
+  silence: u64,
+}
+
+impl Outlet {
+  /// Appends what came, interleaved, with silence where frames were lost.
+  fn drain(&mut self, out: &mut Vec<f32>) {
+    // A loss is told after the frames before it are in the ring.
+    let mut ready = (self.ring.slots() / self.channels) as u64;
+    while let Ok(&(at, frames)) = self.lost.peek() {
+      let before = at.saturating_sub(self.read);
+      if before > ready {
+        break;
+      }
+
+      self.take(before, out);
+      out.resize(out.len() + frames as usize * self.channels, 0.0);
+      self.silence += frames;
+      ready -= before;
+      self.lost.pop().unwrap();
+    }
+
+    self.take(ready, out);
+  }
+
+  fn take(&mut self, frames: u64, out: &mut Vec<f32>) {
+    let chunk = self.ring.read_chunk(frames as usize * self.channels).unwrap();
+    let (a, b) = chunk.as_slices();
+    out.extend_from_slice(a);
+    out.extend_from_slice(b);
+    chunk.commit_all();
+    self.read += frames;
   }
 }
 
 /// A thread that feeds the file's samples (16 kHz mono) at their real pace, then silence.
+/// `sparse`, it sends nothing for digital silence, as the system's audio does while nothing plays.
 struct FakeMic {
   stop: Arc<AtomicBool>,
   thread: Option<JoinHandle<()>>,
@@ -689,9 +920,14 @@ impl Drop for FakeMic {
   }
 }
 
-fn fake_capture(path: &Path, first: Arc<FirstSound>) -> Result<(Capture, Consumer<f32>)> {
-  let pcm = read_wav(path).context("WAVO_FAKE_MIC")?;
-  let (mut producer, ring) = RingBuffer::new(SAMPLE_RATE as usize * RING_SECONDS);
+fn fake_capture(
+  path: &Path,
+  seconds: usize,
+  first: Arc<FirstSound>,
+  sparse: bool,
+) -> Result<(Capture, Outlet)> {
+  let pcm = read_wav(path).context(if sparse { "WAVO_FAKE_SYSTEM" } else { "WAVO_FAKE_MIC" })?;
+  let (mut inlet, outlet) = pipe(SAMPLE_RATE as usize * seconds, 1);
   let stop = Arc::new(AtomicBool::new(false));
   let (flag, heard) = (stop.clone(), first.clone());
   let thread = thread::Builder::new().name("fake-mic".into()).spawn(move || {
@@ -699,11 +935,12 @@ fn fake_capture(path: &Path, first: Arc<FirstSound>) -> Result<(Capture, Consume
     while !flag.load(Ordering::Relaxed) {
       let due = (started.elapsed().as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
       let block: Vec<f32> = (sent..due).map(|i| pcm.get(i).copied().unwrap_or(0.0)).collect();
-      if !block.is_empty() {
+      let silent = sparse && block.iter().all(|&s| s == 0.0);
+      if !block.is_empty() && !silent {
         heard.heard();
+        inlet.put(&block);
       }
 
-      push(&mut producer, &block, 1);
       sent = due;
       thread::sleep(POLL);
     }
@@ -713,15 +950,387 @@ fn fake_capture(path: &Path, first: Arc<FirstSound>) -> Result<(Capture, Consume
   let capture = Capture {
     rate: SAMPLE_RATE,
     channels: 1,
-    device: format!("fake mic ({name})"),
+    device: format!("{} ({name})", if sparse { "fake system audio" } else { "fake mic" }),
     id: None,
     transport: Transport::Virtual,
     warning: None,
     failure: Arc::default(),
+    moved: Arc::default(),
     first,
     _feed: Feed::File { _mic: FakeMic { stop, thread: Some(thread) } },
   };
-  Ok((capture, ring))
+  Ok((capture, outlet))
+}
+
+// MARK: Tee
+
+/// A source that failed or would not open is tried again after this.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// A [Tee]'s 16 kHz mono, as it comes.
+pub struct Block<'a> {
+  pub pcm: &'a [f32],
+  /// When its last sample came, as near as the reader can tell: when it was read, less what the
+  /// resampler still holds.
+  pub end: Instant,
+  /// The opening of the source it came from, from 1: a new one is a seam.
+  pub stream: u64,
+  /// That stream's device.
+  pub device: &'a str,
+}
+
+/// What a [Tee] has open, or why nothing.
+#[derive(Debug, Clone, Default)]
+pub struct Opened {
+  pub device: String,
+  pub id: Option<String>,
+  pub transport: Transport,
+  /// The device's own.
+  pub rate: u32,
+  pub warning: Option<String>,
+  /// Why nothing is open: the source failed or would not open, and is tried again.
+  pub error: Option<String>,
+  /// Openings so far.
+  pub streams: u64,
+  /// When the one open now started.
+  pub since: Option<Instant>,
+  /// Audio lost on the way (a stalled reader), silence in its place.
+  pub dropped: Duration,
+}
+
+type Subscriber = Box<dyn FnMut(&Block) + Send>;
+
+/// One capture shared by its subscribers (a meeting's track, a dictation during it): its thread
+/// downmixes and resamples the source to 16 kHz mono and hands each block to them all, and opens
+/// it again when it fails. A clone is another handle; the last one dropped closes the source.
+#[derive(Clone)]
+pub struct Tee(Arc<Handle>);
+
+struct Handle {
+  shared: Arc<Shared>,
+  thread: Option<JoinHandle<()>>,
+}
+
+struct Shared {
+  source: Mutex<Source>,
+  /// [Tee::reopen] asked to look at the source again.
+  reopen: AtomicBool,
+  /// [Tee::restart] asked to open it again.
+  restart: AtomicBool,
+  stop: AtomicBool,
+  subscribers: Mutex<Vec<(u64, Subscriber)>>,
+  next: AtomicU64,
+  opened: Mutex<Opened>,
+  /// The open capture's.
+  failure: Mutex<Arc<OnceLock<String>>>,
+  moved: Mutex<Arc<AtomicBool>>,
+}
+
+/// The source open in a [Tee]'s thread.
+struct Open {
+  source: Source,
+  capture: Capture,
+  outlet: Outlet,
+  resample: Resample,
+  stream: u64,
+  /// Frames read and samples made: what the resampler holds is their difference in time.
+  read: u64,
+  made: u64,
+  /// When it was last read with something in it.
+  at: Instant,
+  /// When it opened.
+  began: Instant,
+  /// The chosen microphone that failed to open, the system's input recording in its place.
+  failed: Option<Resolved>,
+}
+
+impl Tee {
+  /// Opens `source`, a microphone or a file, at once: when it can't, its thread tries again.
+  pub fn start(source: Source) -> Result<Self> {
+    let shared = Arc::new(Shared {
+      source: Mutex::new(source),
+      reopen: AtomicBool::new(false),
+      restart: AtomicBool::new(false),
+      stop: AtomicBool::new(false),
+      subscribers: Mutex::default(),
+      next: AtomicU64::new(0),
+      opened: Mutex::default(),
+      failure: Mutex::default(),
+      moved: Mutex::default(),
+    });
+    let open = shared.open();
+    let worker = shared.clone();
+    let thread = thread::Builder::new().name("tee".into()).spawn(move || worker.run(open))?;
+    Ok(Self(Arc::new(Handle { shared, thread: Some(thread) })))
+  }
+
+  pub fn opened(&self) -> Opened {
+    self.0.shared.opened.lock().unwrap().clone()
+  }
+
+  /// `f` gets every block from now on, on the Tee's thread, until the subscription is dropped.
+  pub fn subscribe(&self, f: impl FnMut(&Block) + Send + 'static) -> Subscription {
+    let id = self.0.shared.next.fetch_add(1, Ordering::Relaxed);
+    self.0.shared.subscribers.lock().unwrap().push((id, Box::new(f)));
+    Subscription { tee: self.clone(), id }
+  }
+
+  /// The source is `source` from now on: opened again when it is another device or file than the
+  /// one open (a setting edited, a device plugged in), or when none is open.
+  pub fn reopen(&self, source: Source) {
+    *self.0.shared.source.lock().unwrap() = source;
+    self.0.shared.reopen.store(true, Ordering::Release);
+    self.0.thread.as_ref().unwrap().thread().unpark();
+  }
+
+  /// Opens the source again, whatever it is: the streams after a sleep.
+  pub fn restart(&self) {
+    self.0.shared.restart.store(true, Ordering::Release);
+    self.0.thread.as_ref().unwrap().thread().unpark();
+  }
+
+  /// A dictation's capture: 16 kHz mono from now on, its first samples with the next block. Fails
+  /// as opening the device would while nothing is open.
+  fn capture(&self, first: Arc<FirstSound>) -> Result<(Capture, Outlet)> {
+    let opened = self.opened();
+    if let Some(e) = opened.error {
+      bail!("{e}");
+    }
+
+    let (mut inlet, outlet) = pipe(SAMPLE_RATE as usize * RING_SECONDS, 1);
+    let heard = first.clone();
+    let subscription = self.subscribe(move |block| {
+      heard.heard();
+      inlet.put(block.pcm);
+    });
+    let capture = Capture {
+      rate: SAMPLE_RATE,
+      channels: 1,
+      device: opened.device,
+      id: opened.id,
+      transport: opened.transport,
+      warning: None,
+      failure: Arc::default(),
+      moved: Arc::default(),
+      first,
+      _feed: Feed::Shared { _subscription: subscription },
+    };
+    Ok((capture, outlet))
+  }
+
+  /// A test's device failing.
+  #[cfg(test)]
+  pub(crate) fn fail(&self, error: &str) {
+    let _ = self.0.shared.failure.lock().unwrap().set(error.into());
+  }
+
+  /// A test's system audio moving to another device.
+  #[cfg(test)]
+  fn move_on(&self) {
+    self.0.shared.moved.lock().unwrap().store(true, Ordering::Release);
+  }
+}
+
+impl fmt::Debug for Tee {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "Tee({})", self.opened().device)
+  }
+}
+
+impl PartialEq for Tee {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl Eq for Tee {}
+
+impl Drop for Handle {
+  fn drop(&mut self) {
+    self.shared.stop.store(true, Ordering::Release);
+    let thread = self.thread.take().unwrap();
+    thread.thread().unpark();
+    let _ = thread.join();
+  }
+}
+
+impl Shared {
+  fn open(&self) -> Option<Open> {
+    let source = self.source.lock().unwrap().clone();
+    let got = capture(&source, TEE_RING_SECONDS)
+      .and_then(|(c, outlet)| Ok((Resample::new(c.rate, SAMPLE_RATE)?, c, outlet)));
+    let mut opened = self.opened.lock().unwrap();
+    let (resample, capture, outlet) = match got {
+      Ok(got) => got,
+      Err(e) => {
+        let e = format!("{e:#}");
+        if opened.error.as_ref() != Some(&e) {
+          warn!("tee: {e}");
+        }
+
+        opened.error = Some(e);
+        return None;
+      }
+    };
+
+    opened.streams += 1;
+    info!("tee: {} at {} Hz, stream {}", capture.device, capture.rate, opened.streams);
+    *self.failure.lock().unwrap() = capture.failure.clone();
+    *self.moved.lock().unwrap() = capture.moved.clone();
+    let Capture { device, id, transport, rate, warning, .. } = &capture;
+    (opened.device, opened.id, opened.transport) = (device.clone(), id.clone(), *transport);
+    (opened.rate, opened.warning, opened.error) = (*rate, warning.clone(), None);
+    opened.since = Some(Instant::now());
+    // A microphone's warning: the chosen one failed, and the system's records in its place.
+    let failed = match (&source, &capture.warning) {
+      (Source::Mic(mic), Some(_)) => resolve(mic),
+      _ => None,
+    };
+    let (stream, at) = (opened.streams, Instant::now());
+    let (read, made) = (0, 0);
+    Some(Open { source, capture, outlet, resample, stream, read, made, at, began: at, failed })
+  }
+
+  fn run(&self, mut open: Option<Open>) {
+    let (mut buf, mut out) = (Vec::new(), Vec::new());
+    let mut retry = Instant::now() + RETRY;
+    // A failed source was opened again at once, and none has run [RETRY] since.
+    let mut hurried = false;
+    while !self.stop.load(Ordering::Acquire) {
+      let restart = self.restart.swap(false, Ordering::AcqRel);
+      if restart || self.reopen.swap(false, Ordering::AcqRel) && self.changed(open.as_mut()) {
+        if let Some(o) = open.take() {
+          self.close(o, &mut buf, &mut out);
+        }
+
+        retry = Instant::now();
+      }
+
+      if open.is_none() && Instant::now() >= retry {
+        open = self.open();
+        retry = Instant::now() + RETRY;
+      }
+
+      if let Some(o) = &mut open {
+        let failed = o.capture.failure.get().cloned();
+        self.pump(o, &mut buf, &mut out);
+        if let Some(e) = failed {
+          warn!("tee: {} failed: {e}", o.capture.device);
+          // At once the first time: a device gone gives way to the system's. One that fails
+          // again before it ran [RETRY] waits that long, not opened again in a loop.
+          hurried &= o.began.elapsed() < RETRY;
+          retry = Instant::now() + if hurried { RETRY } else { Duration::ZERO };
+          hurried = true;
+          self.close(open.take().unwrap(), &mut buf, &mut out);
+          self.opened.lock().unwrap().error = Some(e);
+          continue;
+        }
+
+        if o.capture.moved.load(Ordering::Acquire) {
+          info!("tee: the system's audio moved from {}", o.capture.device);
+          self.close(open.take().unwrap(), &mut buf, &mut out);
+          retry = Instant::now();
+          continue;
+        }
+      }
+
+      thread::park_timeout(POLL);
+    }
+
+    if let Some(o) = open {
+      self.close(o, &mut buf, &mut out);
+    }
+  }
+
+  /// The source to open now is another than the one open, or nothing is open.
+  fn changed(&self, open: Option<&mut Open>) -> bool {
+    let Some(open) = open else { return true };
+    let source = self.source.lock().unwrap().clone();
+    match (&source, &open.source) {
+      (Source::Mic(mic), Source::Mic(_)) => {
+        let recording = (open.capture.device.clone(), open.capture.id.clone());
+        let system = || resolve(&Microphone::System);
+        reopens(resolve(mic), &recording, &mut open.failed, system)
+      }
+      _ => source != open.source,
+    }
+  }
+
+  /// Reads what came and hands it on.
+  fn pump(&self, o: &mut Open, buf: &mut Vec<f32>, out: &mut Vec<f32>) {
+    buf.clear();
+    let silence = o.outlet.silence;
+    o.outlet.drain(buf);
+    if buf.is_empty() {
+      return;
+    }
+
+    let lost = o.outlet.silence - silence;
+    if lost > 0 {
+      self.opened.lock().unwrap().dropped +=
+        Duration::from_secs_f64(lost as f64 / f64::from(o.capture.rate));
+    }
+
+    let mono: Vec<f32> = buf.chunks_exact(o.capture.channels).map(downmix).collect();
+    o.read += mono.len() as u64;
+    o.at = Instant::now();
+    out.clear();
+    o.resample.push(&mono, out);
+    self.emit(o, out);
+  }
+
+  /// The end of a stream: what came last and what the resampler holds.
+  fn close(&self, mut o: Open, buf: &mut Vec<f32>, out: &mut Vec<f32>) {
+    self.pump(&mut o, buf, out);
+    out.clear();
+    o.resample.finish(out);
+    self.emit(&mut o, out);
+  }
+
+  fn emit(&self, o: &mut Open, pcm: &[f32]) {
+    if pcm.is_empty() {
+      return;
+    }
+
+    o.made += pcm.len() as u64;
+    let held = o.read as f64 / f64::from(o.capture.rate) - o.made as f64 / f64::from(SAMPLE_RATE);
+    let end = o.at.checked_sub(Duration::from_secs_f64(held.max(0.0))).unwrap_or(o.at);
+    let block = Block { pcm, end, stream: o.stream, device: &o.capture.device };
+    for (_, f) in self.subscribers.lock().unwrap().iter_mut() {
+      f(&block);
+    }
+  }
+}
+
+/// Whether a [Tee] opens its microphone again: the setting resolves to `now` (`None`: no device),
+/// and `recording` records. `failed`, the chosen one that failed to open, would fail again while
+/// the setting resolves to it: then only another system input (`system`) is a change, not each look
+/// at the devices, each a seam in a meeting's "Me". Once the setting resolves elsewhere
+/// (unplugged), it is forgotten, and tried again when it is back.
+fn reopens(
+  now: Option<Resolved>,
+  recording: &Resolved,
+  failed: &mut Option<Resolved>,
+  system: impl FnOnce() -> Option<Resolved>,
+) -> bool {
+  if now != *failed {
+    *failed = None;
+  }
+
+  let now = if failed.is_some() { system() } else { now };
+  now.is_some_and(|now| now != *recording)
+}
+
+/// A [Tee]'s subscriber until dropped.
+pub struct Subscription {
+  tee: Tee,
+  id: u64,
+}
+
+impl Drop for Subscription {
+  fn drop(&mut self) {
+    self.tee.0.shared.subscribers.lock().unwrap().retain(|(id, _)| *id != self.id);
+  }
 }
 
 // MARK: Recorder
@@ -807,7 +1416,7 @@ impl Recorder {
   pub fn start(source: &Source, wav: Option<&Path>) -> Result<Self> {
     // The file first: a bad path never opens the microphone.
     let sink = wav.map(WavSink::create).transpose()?;
-    let (capture, ring) = capture(source)?;
+    let (capture, outlet) = capture(source, RING_SECONDS)?;
     let processor = Processor::new(capture.channels, capture.rate, sink)?;
     let live = processor.live.clone();
     let stop = Arc::new(AtomicBool::new(false));
@@ -815,7 +1424,7 @@ impl Recorder {
     let (flag, failure) = (stop.clone(), capture.failure.clone());
     let thread = thread::Builder::new()
       .name("audio".into())
-      .spawn(move || process(ring, processor, &flag, &failure, &tx))?;
+      .spawn(move || process(outlet, processor, &flag, &failure, &tx))?;
 
     let failure = capture.failure.clone();
     Ok(Self { capture: Some(capture), failure, live, stop, failures, thread: Some(thread) })
@@ -838,6 +1447,11 @@ impl Recorder {
   /// they come.
   pub fn started_in(&self) -> Option<Duration> {
     self.capture.as_ref().unwrap().first.after()
+  }
+
+  /// It records through a [Tee]: no device was opened for it.
+  pub fn shared(&self) -> bool {
+    matches!(self.capture.as_ref().unwrap()._feed, Feed::Shared { .. })
   }
 
   /// When opening the microphone began.
@@ -903,21 +1517,20 @@ impl Drop for Recorder {
 }
 
 fn process(
-  mut ring: Consumer<f32>,
+  mut outlet: Outlet,
   mut processor: Processor,
   stop: &AtomicBool,
   failure: &OnceLock<String>,
   failures: &Sender<String>,
 ) -> Recording {
+  let mut buf = Vec::new();
   loop {
     // The flags before draining: every sample delivered before a stop is processed.
     let stopping = stop.load(Ordering::Acquire);
     let failed = failure.get();
-    let chunk = ring.read_chunk(ring.slots()).unwrap();
-    let (a, b) = chunk.as_slices();
-    processor.push(a);
-    processor.push(b);
-    chunk.commit_all();
+    buf.clear();
+    outlet.drain(&mut buf);
+    processor.push(&buf);
     if let Some(failure) = failed {
       let _ = failures.try_send(failure.clone());
     }
@@ -1375,37 +1988,128 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
   Ok(pcm)
 }
 
-/// The streaming writer of a recording: 16 kHz mono 16-bit. The header is rewritten with every
-/// write, so a killed process leaves a readable file.
-pub struct WavSink(WavWriter<BufWriter<File>>);
+/// Up to `len` samples of a recording's file ([SPEC]) from sample `from`, and how many it holds.
+pub fn read_part(path: &Path, from: u64, len: usize) -> Result<(Vec<f32>, u64)> {
+  let mut reader = WavReader::open(path).with_context(|| format!("open {}", path.display()))?;
+  ensure!(reader.spec() == SPEC, "{} is not a recording's file", path.display());
+  let total = u64::from(reader.len());
+  reader.seek(from.min(total) as u32)?;
+  let samples = reader.samples::<i16>().take(len).map(|s| s.map(|s| f32::from(s) / 32768.0));
+  Ok((samples.collect::<Result<_, _>>()?, total))
+}
+
+/// A recording's: 16 kHz mono 16-bit.
+const SPEC: WavSpec = WavSpec {
+  channels: 1,
+  sample_rate: SAMPLE_RATE,
+  bits_per_sample: 16,
+  sample_format: hound::SampleFormat::Int,
+};
+/// The header hound writes for [SPEC]: the data's size at 40, the file's less 8 at 4.
+const HEADER: usize = 44;
+/// Silence is written this many samples at a time: an hour's gap is no hour in memory.
+const SILENCE: u64 = SAMPLE_RATE as u64;
+/// The most samples a recording's file holds: a WAV's sizes are 32-bit, which hound wraps past.
+const MAX_SAMPLES: u64 = (u32::MAX as u64 - (HEADER as u64 - 8)) / 2;
+
+/// The streaming writer of a recording ([SPEC]). The header is on the disk from the start and
+/// rewritten with every write, so a killed process leaves a readable file.
+pub struct WavSink {
+  wav: WavWriter<BufWriter<File>>,
+  /// The same file, for [WavSink::sync].
+  file: File,
+  /// [MAX_SAMPLES], fewer in a test.
+  max: u64,
+}
 
 impl WavSink {
   /// A new file, never over an existing one, and its folder.
   pub fn create(path: &Path) -> Result<Self> {
-    let spec = WavSpec {
-      channels: 1,
-      sample_rate: SAMPLE_RATE,
-      bits_per_sample: 16,
-      sample_format: hound::SampleFormat::Int,
-    };
-
     fs::create_dir_all(path.parent().unwrap())?;
     let file = File::create_new(path).with_context(|| format!("create {}", path.display()))?;
-    Ok(Self(WavWriter::new(BufWriter::new(file), spec)?))
+    let sync = file.try_clone()?;
+    let mut wav = WavWriter::new(BufWriter::new(file), SPEC)?;
+    wav.flush()?;
+    Ok(Self { wav, file: sync, max: MAX_SAMPLES })
   }
 
   pub fn write(&mut self, pcm: &[f32]) -> Result<()> {
+    self.room(pcm.len() as u64)?;
     for &s in pcm {
       // `as` saturates, and makes a NaN 0.
-      self.0.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
+      self.wav.write_sample((s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16)?;
     }
 
-    self.0.flush()?;
+    self.wav.flush()?;
     Ok(())
   }
 
+  /// `n` samples of silence.
+  pub fn write_silence(&mut self, n: u64) -> Result<()> {
+    self.room(n)?;
+    let mut left = n;
+    while left > 0 {
+      let chunk = left.min(SILENCE);
+      let mut zeros = self.wav.get_i16_writer(chunk as u32);
+      for _ in 0..chunk {
+        zeros.write_sample(0i16);
+      }
+
+      zeros.flush()?;
+      left -= chunk;
+    }
+
+    self.wav.flush()?;
+    Ok(())
+  }
+
+  /// Room for `n` samples more: a full file takes none (37 hours at 16 kHz), and its header stays
+  /// true.
+  fn room(&self, n: u64) -> Result<()> {
+    let hours = MAX_SAMPLES / u64::from(SAMPLE_RATE) / 3600;
+    ensure!(
+      u64::from(self.wav.len()) + n <= self.max,
+      "the file is full: a WAV holds {hours} hours"
+    );
+    Ok(())
+  }
+
+  /// What was written, on the disk.
+  pub fn sync(&self) -> Result<()> {
+    Ok(self.file.sync_data()?)
+  }
+
   pub fn finalize(self) -> Result<()> {
-    Ok(self.0.finalize()?)
+    Ok(self.wav.finalize()?)
+  }
+
+  /// A file a crash left: the sizes in its header from the file's, the samples that reached the
+  /// disk; how many. One without a whole header is an empty one.
+  pub fn repair(path: &Path) -> Result<u64> {
+    let open = File::options().read(true).write(true).open(path);
+    let mut file = open.with_context(|| format!("open {}", path.display()))?;
+    if file.metadata()?.len() < HEADER as u64 {
+      file.set_len(0)?;
+      WavWriter::new(BufWriter::new(&mut file), SPEC)?.finalize()?;
+      file.sync_all()?;
+      return Ok(0);
+    }
+
+    let mut header = [0; HEADER];
+    file.read_exact(&mut header).with_context(|| format!("read {}", path.display()))?;
+    let ours = &header[..4] == b"RIFF" && &header[8..12] == b"WAVE" && &header[36..40] == b"data";
+    ensure!(ours, "{} is not a recording's file", path.display());
+    // Whole samples, and no more than the header can say.
+    let data = (file.metadata()?.len() - HEADER as u64) & !1;
+    let data = data.min(u64::from(u32::MAX) - HEADER as u64);
+    file.set_len(HEADER as u64 + data)?;
+    for (at, size) in [(4, data + HEADER as u64 - 8), (40, data)] {
+      file.seek(SeekFrom::Start(at))?;
+      file.write_all(&(size as u32).to_le_bytes())?;
+    }
+
+    file.sync_all()?;
+    Ok(data / 2)
   }
 }
 
@@ -1449,7 +2153,7 @@ impl Playback {
   /// not when it is stopped.
   pub fn start(path: &Path, ended: impl FnOnce() + Send + 'static) -> Result<Self> {
     let pcm = read_wav(path)?;
-    let device = cpal::default_host().default_output_device().context("no speakers")?;
+    let device = host().default_output_device().context("no speakers")?;
     let supported = device.default_output_config().context("output format")?;
     let config = supported.config();
     let mut resampler = Resample::new(SAMPLE_RATE, config.sample_rate)?;
@@ -1529,7 +2233,7 @@ mod tests {
   use std::f32::consts::TAU;
 
   use super::*;
-  use crate::testing::{TempDir, fixture_pcm, tone};
+  use crate::testing::{TempDir, fixture_pcm, poll, tone, write_wav};
 
   fn sine(rate: u32, seconds: f32) -> Vec<f32> {
     let n = (rate as f32 * seconds) as usize;
@@ -1704,6 +2408,29 @@ mod tests {
     }
   }
 
+  /// A chosen microphone that failed to open, the system's in its place, isn't opened again at
+  /// each look at the devices while it is there, only once it was unplugged and is back; a new
+  /// system input counts all the same.
+  #[test]
+  fn a_chosen_mic_that_failed_is_not_tried_at_each_look() {
+    let named = |name: &str| Some((name.to_owned(), Some(name.to_lowercase())));
+    let system = |name: &'static str| move || named(name);
+    let mac = named("MacBook").unwrap();
+    let mut failed = named("RØDE");
+    assert!(!reopens(named("RØDE"), &mac, &mut failed, system("MacBook")), "it would fail again");
+    assert!(reopens(named("RØDE"), &mac, &mut failed, system("AirPods")), "another system input");
+    assert_eq!(failed, named("RØDE"));
+    assert!(!reopens(named("MacBook"), &mac, &mut failed, system("MacBook")), "unplugged");
+    assert_eq!(failed, None);
+    assert!(reopens(named("RØDE"), &mac, &mut failed, system("MacBook")), "back: tried again");
+
+    // One that opened: only another device than it counts.
+    let rode = named("RØDE").unwrap();
+    assert!(!reopens(named("RØDE"), &rode, &mut None, system("MacBook")));
+    assert!(reopens(named("MacBook"), &rode, &mut None, system("MacBook")));
+    assert!(!reopens(None, &rode, &mut None, system("MacBook")), "none: it stays");
+  }
+
   #[test]
   fn alsa_lists_one_pcm_per_capture_device() {
     fn listed<'a>(pcms: &[&'a str]) -> Vec<&'a str> {
@@ -1781,9 +2508,10 @@ mod tests {
     }
 
     assert!(by_format!(DsdU8, format()).is_err());
-    let (mut ring, mut got) = RingBuffer::new(4);
-    push(&mut ring, &[i32::MIN, 0, 1 << 30, 0], 2);
-    let got: Vec<f32> = (0..4).map(|_| got.pop().unwrap()).collect();
+    let (mut inlet, mut outlet) = pipe(2, 2);
+    inlet.put(&[i32::MIN, 0, 1 << 30, 0]);
+    let mut got = Vec::new();
+    outlet.drain(&mut got);
     assert_eq!(got, [-1.0, 0.0, 0.5, 0.0]);
   }
 
@@ -1849,6 +2577,216 @@ mod tests {
     assert!(rec.saved && rec.clip.pcm.iter().any(|s| s.abs() > 0.4));
     assert_eq!(rec.warnings, ["the recording stopped: The requested device is not available"]);
     assert_eq!(read_wav(&path).unwrap().len(), rec.clip.pcm.len());
+  }
+
+  /// Noise without a period, 16 kHz: where a recording is in it tells where it came from.
+  fn noise(seconds: f64) -> Vec<f32> {
+    let mut x = 1u32;
+    let mut next = || {
+      x ^= x << 13;
+      x ^= x >> 17;
+      x ^= x << 5;
+      (x as f32 / u32::MAX as f32 - 0.5) * 0.8
+    };
+    (0..(seconds * f64::from(SAMPLE_RATE)) as usize).map(|_| next()).collect()
+  }
+
+  /// Where `part` is in `whole`, sample for sample, from `from` on.
+  fn find(whole: &[f32], part: &[f32], from: usize) -> Option<usize> {
+    whole.get(from..)?.windows(part.len()).position(|w| w == part).map(|i| from + i)
+  }
+
+  /// A fake microphone of [noise] in `dir`, and what a recording reads of it.
+  fn noise_mic(dir: &TempDir, name: &str) -> (PathBuf, Vec<f32>) {
+    let mic = dir.path().join(name);
+    write_wav(&mic, &noise(5.0));
+    let pcm = read_wav(&mic).unwrap();
+    (mic, pcm)
+  }
+
+  /// A dictation through a Tee records the source as a direct one does, from where the Tee is in
+  /// it, and hears it at once; two in a row share the one open.
+  #[test]
+  fn a_dictation_through_a_tee_records_what_a_direct_one_does() {
+    let dir = TempDir::new("tee");
+    let (mic, file) = noise_mic(&dir, "mic.wav");
+    let record = |source: &Source| {
+      let recorder = Recorder::start(source, None).unwrap();
+      thread::sleep(Duration::from_millis(400));
+      let started = recorder.started_in().unwrap();
+      assert!(!recorder.shared() || recorder.device().contains("mic.wav"), "{}", recorder.device());
+      (recorder.stop().unwrap().clip.pcm, started)
+    };
+
+    let (direct, _) = record(&Source::File(mic.clone()));
+    assert_eq!(find(&file, &direct, 0), Some(0));
+    let tee = Tee::start(Source::File(mic)).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    for _ in 0..2 {
+      let (shared, started) = record(&Source::Shared(tee.clone()));
+      let at = find(&file, &shared, 0).expect("the file's samples");
+      assert!(at >= 4_000, "where the Tee is: {at}");
+      assert!(started < Duration::from_millis(100), "{started:?}");
+      assert!(shared.len().abs_diff(direct.len()) < 3_200, "{} vs {}", shared.len(), direct.len());
+    }
+
+    assert_eq!(tee.opened().streams, 1);
+  }
+
+  /// A Tee's blocks follow one another and end about when they are handed on; a failed source is
+  /// opened again at once (a new stream) and a dictation through it goes on; another file opens
+  /// again, the same one doesn't; a source that moved opens again with no error.
+  #[test]
+  fn a_tee_opens_its_source_again_and_a_dictation_goes_on() {
+    let dir = TempDir::new("tee-fail");
+    let (mic, file) = noise_mic(&dir, "mic.wav");
+    let (other, _) = noise_mic(&dir, "other.wav");
+    let tee = Tee::start(Source::File(mic.clone())).unwrap();
+    let blocks = Arc::new(Mutex::new(Vec::new()));
+    let seen = blocks.clone();
+    let _subscription = tee.subscribe(move |b| {
+      let start = b.end - Duration::from_secs_f64(b.pcm.len() as f64 / f64::from(SAMPLE_RATE));
+      seen.lock().unwrap().push((start, b.end, b.stream, Instant::now()));
+    });
+    let recorder = Recorder::start(&Source::Shared(tee.clone()), None).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    tee.fail("The requested device is not available");
+    poll("the reopen", Duration::from_secs(5), || (tee.opened().streams == 2).then_some(()));
+    thread::sleep(Duration::from_millis(300));
+    let rec = recorder.stop().unwrap();
+    assert!(rec.warnings.is_empty(), "{:?}", rec.warnings);
+    // The file from its start again after the reopen.
+    let again = find(&rec.clip.pcm, &file[..1_600], 3_200).expect("the file again");
+    assert!(rec.clip.pcm.len() - again > 3_200, "{again} of {}", rec.clip.pcm.len());
+
+    let blocks = blocks.lock().unwrap().clone();
+    let first = blocks.iter().filter(|b| b.2 == 1).collect::<Vec<_>>();
+    for pair in first.windows(2) {
+      let gap = pair[1].0.duration_since(pair[0].1).as_secs_f64() * 1000.0;
+      assert!(gap.abs() < 30.0, "a gap of {gap} ms in one stream");
+    }
+
+    for &(_, end, _, handed) in &blocks {
+      assert!(handed.duration_since(end) < Duration::from_millis(30), "{:?}", handed - end);
+    }
+
+    assert!(blocks.iter().any(|b| b.2 == 2), "the new stream's blocks");
+    tee.reopen(Source::File(mic));
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(tee.opened().streams, 2, "the same file stays open");
+    tee.reopen(Source::File(other));
+    poll("another file", Duration::from_secs(5), || (tee.opened().streams == 3).then_some(()));
+    assert!(tee.opened().device.contains("other.wav"), "{}", tee.opened().device);
+    tee.move_on();
+    poll("the move", Duration::from_secs(5), || (tee.opened().streams == 4).then_some(()));
+    assert_eq!(tee.opened().error, None);
+  }
+
+  /// A source that fails as soon as it opened again waits [RETRY] for the next try, and so on; one
+  /// that ran that long is opened again at once.
+  #[test]
+  fn a_source_that_keeps_failing_is_tried_once_a_second() {
+    let dir = TempDir::new("tee-fail-again");
+    let (mic, _) = noise_mic(&dir, "mic.wav");
+    let tee = Tee::start(Source::File(mic)).unwrap();
+    let reopened = |streams: u64| {
+      let at = Instant::now();
+      poll("the reopen", Duration::from_secs(5), || {
+        (tee.opened().streams == streams).then_some(())
+      });
+      at.elapsed()
+    };
+    let soon = RETRY / 2;
+    tee.fail("gone");
+    assert!(reopened(2) < soon, "at once the first time");
+    for streams in [3, 4] {
+      tee.fail("gone again");
+      let took = reopened(streams);
+      assert!(took >= RETRY - Duration::from_millis(50), "stream {streams} after {took:?}");
+    }
+
+    thread::sleep(RETRY);
+    tee.fail("gone after a while");
+    assert!(reopened(5) < soon, "at once after a stream that ran");
+  }
+
+  /// A source that won't open: a dictation through it fails as a direct one would, and the Tee
+  /// keeps trying.
+  #[test]
+  fn a_tee_with_nothing_open_fails_a_dictation() {
+    let tee = Tee::start(Source::File("/nonexistent/mic.wav".into())).unwrap();
+    let error = tee.opened().error.unwrap();
+    assert!(error.contains("WAVO_FAKE_MIC"), "{error}");
+    let Err(e) = Recorder::start(&Source::Shared(tee.clone()), None) else { panic!() };
+    assert_eq!(format!("{e:#}"), error);
+    assert_eq!(tee.opened().streams, 0);
+  }
+
+  /// Frames that don't fit the ring are silence in their place, as many as were lost, also when
+  /// the losses come faster than the reader.
+  #[test]
+  fn a_full_recording_file_takes_no_more() {
+    let dir = TempDir::new("wav-full");
+    let path = dir.path().join("full.wav");
+    let mut wav = WavSink::create(&path).unwrap();
+    wav.max = 100;
+    wav.write(&[0.5; 60]).unwrap();
+    wav.write_silence(40).unwrap();
+    let err = wav.write(&[0.5; 1]).unwrap_err().to_string();
+    assert_eq!(err, "the file is full: a WAV holds 37 hours");
+    assert!(wav.write_silence(1).is_err());
+    wav.finalize().unwrap();
+    assert_eq!(read_part(&path, 0, 1000).unwrap().1, 100);
+  }
+
+  #[test]
+  fn lost_frames_are_silence_in_their_place() {
+    let (mut inlet, mut outlet) = pipe(4, 2);
+    let frames = |of: &[f32]| of.iter().flat_map(|&x| [x, x]).collect::<Vec<_>>();
+    inlet.put(&frames(&[1.0, 2.0, 3.0]));
+    inlet.put(&frames(&[4.0, 5.0, 6.0]));
+    let mut got = Vec::new();
+    outlet.drain(&mut got);
+    assert_eq!(got, frames(&[1.0, 2.0, 3.0, 4.0, 0.0, 0.0]));
+    inlet.put(&frames(&[7.0]));
+    got.clear();
+    outlet.drain(&mut got);
+    assert_eq!((&got, outlet.silence), (&frames(&[7.0]), 2));
+
+    // More losses than the small ring holds: told together.
+    let (mut inlet, mut outlet) = pipe(4, 1);
+    inlet.put(&[1.0, 2.0, 3.0, 4.0]);
+    for _ in 0..100 {
+      inlet.put(&[9.0]);
+    }
+
+    got.clear();
+    outlet.drain(&mut got);
+    inlet.put(&[5.0]);
+    outlet.drain(&mut got);
+    let want = [&[1.0, 2.0, 3.0, 4.0][..], &[0.0; 100], &[5.0]].concat();
+    assert_eq!((got, outlet.silence), (want, 100));
+  }
+
+  /// A stream of the OS's own feeds its capture: the samples come out of the outlet, the first
+  /// ones noted, and the stream's failure is the capture's.
+  #[test]
+  fn a_fed_capture_passes_samples_skips_and_failure_on() {
+    let opened = Capture::fed("own".into(), (16_000, 2), 1, FirstSound::new(), |mut feeder| {
+      feeder.put(&[0.25; 320]);
+      feeder.skipped(80);
+      feeder.put(&[0.5; 4]);
+      feeder.fail("gone".into());
+      Ok(())
+    });
+    let (capture, mut outlet) = opened.unwrap();
+    let mut got = Vec::new();
+    outlet.drain(&mut got);
+    // The skipped frames are silence in their place.
+    assert_eq!(got, [vec![0.25; 320], vec![0.0; 160], vec![0.5; 4]].concat());
+    assert!(capture.first.after().is_some());
+    assert_eq!(capture.failure.get().map(String::as_str), Some("gone"));
+    assert_eq!((capture.device.as_str(), capture.rate, capture.channels), ("own", 16_000, 2));
   }
 
   /// A clip from `(score, ms)` runs: a tone where the score is voiced, silence elsewhere.

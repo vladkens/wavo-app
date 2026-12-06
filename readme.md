@@ -40,6 +40,7 @@ Wavo is inspired by [Handy](https://github.com/cjpais/Handy) and runs the same G
 - 💊 **A quiet indicator**: a small pill shows the level while you speak and never takes the focus
 - 🎧 **Picks the microphone**: a USB one first, then the built-in one, a Bluetooth headset only when there is nothing else
 - 📜 **History**: every dictation with its recording, searchable; play it back, transcribe it again, export it
+- 📞 **Meetings**: record a call from the tray and get a transcript of "Me" and "Them"
 - 📦 **Shared models**: kept in the standard Hugging Face cache, so other tools that use the same models share them
 - 🖥️ **Every desktop**: macOS, Windows and Linux on X11 and Wayland, in about 10 MB
 
