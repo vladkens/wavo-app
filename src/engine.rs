@@ -648,10 +648,10 @@ impl Worker {
     }
 
     if let Some(path) = job.vad.as_ref().filter(|p| self.vad.as_ref().is_none_or(|v| v.0 != **p)) {
-      match self.loader.load_vad(path) {
+      match guarded(|| self.loader.load_vad(path)) {
         Ok(vad) => self.vad = Some((path.clone(), vad)),
         Err(e) => {
-          let e = format!("{}: {e:#}", path.display());
+          let e = format!("{}: {e}", path.display());
           return self.done(job.id, Err(EngineError::Load(e)), None);
         }
       }
@@ -761,7 +761,7 @@ impl Worker {
 }
 
 /// A load, a panic in it as its error.
-fn guarded(load: impl FnOnce() -> Result<Model>) -> Result<Model, String> {
+fn guarded<T>(load: impl FnOnce() -> Result<T>) -> Result<T, String> {
   match panic::catch_unwind(AssertUnwindSafe(load)) {
     Ok(Ok(model)) => Ok(model),
     Ok(Err(e)) => Err(format!("{e:#}")),
