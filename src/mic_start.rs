@@ -16,8 +16,9 @@ use crate::session::Take;
 /// A USB microphone's first starts since the launch give its normal, its last ones its typical
 /// start now: the start drifts over hours, and one slow start (a device waking up) is no drift.
 const WINDOW: usize = 20;
-/// How much slower than the device's own normal its typical start must get before Wavo warns.
-const SLOWER_BY: Duration = Duration::from_millis(200);
+/// How much slower than the device's own normal its typical start must get before Wavo warns: the
+/// author's RØDE at 220–270 ms against its normal 102 lost the first word of most phrases.
+const SLOWER_BY: Duration = Duration::from_millis(100);
 /// Starts in a row back near the normal that clear the warning: a replug drops the delay by
 /// hundreds of ms at once.
 const RECENT: usize = 5;
@@ -217,17 +218,17 @@ mod tests {
   }
 
   /// The author's RØDE over 25 h of dictations, each level its count: calibrated at 359 ms, the
-  /// warning comes once, in the 560 ms level, and stays through 610; after the replug to 83 ms it
+  /// warning comes once, in the 507 ms level, and stays through 610; after the replug to 83 ms it
   /// clears on the fifth start, and 83 is the normal once a whole window is.
   #[test]
   fn a_usb_microphone_slower_to_start_than_its_normal_warns_once() {
     let elgato = "Elgato Wave:3";
     let mut s = SlowStart::default();
     assert_eq!((starts(&mut s, RODE, level(359, 90)), baseline(&s)), (0, Some(359)));
-    let climb = level(409, 149).chain(level(459, 22)).chain(level(507, 173));
-    assert_eq!(starts(&mut s, RODE, climb), 0);
-    assert_eq!((starts(&mut s, RODE, level(560, 320)), s.warning().is_some()), (1, true));
-    assert_eq!((starts(&mut s, RODE, level(610, 71)), s.warning().is_some()), (0, true));
+    assert_eq!(starts(&mut s, RODE, level(409, 149).chain(level(459, 22))), 0);
+    assert_eq!((starts(&mut s, RODE, level(507, 173)), s.warning().is_some()), (1, true));
+    let slower = level(560, 320).chain(level(610, 71));
+    assert_eq!((starts(&mut s, RODE, slower), s.warning().is_some()), (0, true));
     let warning = "Microphone is slow to start: reconnect it";
     assert_eq!(s.warning().as_deref(), Some(warning));
 
@@ -266,7 +267,7 @@ mod tests {
     let mut s = SlowStart::default();
     assert_eq!(starts(&mut s, RODE, level(359, 20).chain(level(610, 11))), 1);
     assert_eq!(
-      (starts(&mut s, RODE, level(409, 5)), s.warning(), baseline(&s)),
+      (starts(&mut s, RODE, level(400, 5)), s.warning(), baseline(&s)),
       (0, None, Some(359))
     );
     assert_eq!(starts(&mut s, RODE, level(610, 20)), 1);
