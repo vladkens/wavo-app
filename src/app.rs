@@ -131,6 +131,10 @@ struct App {
   quitting: bool,
   /// Held while a meeting records.
   awake: Option<Activity>,
+  /// Secure Input was on at the last refresh: looked at again every [ACCESS_POLL] until it is off,
+  /// as nothing tells when it ends. The lock screen after a sleep turns it on, and a refresh then
+  /// (a timer due during the sleep) left the warning icon until the menu opened.
+  secure_poll: bool,
   session: Session,
 }
 
@@ -299,6 +303,7 @@ fn start(
     staged: None,
     quitting: false,
     awake: None,
+    secure_poll: false,
     session,
   };
   if let Some(e) = updated {
@@ -920,6 +925,11 @@ impl App {
     }
   }
 
+  fn poll_secure_input(&mut self) {
+    self.secure_poll = false;
+    self.refresh();
+  }
+
   /// Auto-paste is on and can work, now or once Accessibility is allowed.
   fn pastes(&self, settings: &Settings) -> bool {
     settings.auto_paste && (self.accessibility || !needs_admin())
@@ -1058,6 +1068,11 @@ impl App {
 
   /// The icon and the menu.
   fn refresh(&mut self) {
+    if self.hotkeys.status().secure_input && !self.secure_poll {
+      self.secure_poll = true;
+      proxy().after(ACCESS_POLL, |_| _ = with_app(App::poll_secure_input));
+    }
+
     let Some(update) = &self.update else { return };
     // The portal took the hotkey: later launches bind it without a click.
     if nimbo::hotkey::start_asks()
