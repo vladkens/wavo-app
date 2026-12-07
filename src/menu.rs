@@ -2,16 +2,19 @@
 
 //! The menu bar icon and menu: a header with the app, the hotkey and the state; the warnings, most
 //! opening where they are fixed; an update found or going on; Copy Last Dictation and Recent; the
-//! model in use with the others downloaded; Unload Model, History…, Settings…, Check for Updates…,
-//! Quit.
+//! model in use with the others downloaded; Unload Model; Record Meeting, or the meeting's time,
+//! Stop Recording and Pause My Microphone; History…, Settings…, Check for Updates…, Quit.
+
+use std::time::Duration;
 
 use nimbo::tray::{LABEL, TrayIcon};
 use nimbo::{Hotkey, Item, Localized, Menu, Shortcut, t};
 
 use crate::audio::{Auto, Device, Microphone};
 use crate::engine::Phase as EnginePhase;
-use crate::history::{local_time, shorten};
-use crate::session::{NoModel, Outcome, Phase, Status};
+use crate::history::{local_time, now_ms, shorten};
+use crate::meeting::Failed;
+use crate::session::{MeetingStatus, NoModel, Outcome, Phase, Status};
 use crate::updater::{self, State};
 use crate::window::{
   Found, Pick, bluetooth_only, mic_name, microphones as mic_choices, not_connected,
@@ -40,6 +43,16 @@ pub enum Action {
   NoModels,
   Models,
   Unload,
+  RecordMeeting,
+  StopMeeting,
+  /// Pause My Microphone turned on, or off again.
+  PauseMic(bool),
+  /// How long the meeting has been recording.
+  MeetingTime,
+  /// How far the meeting's transcription is.
+  MeetingNote,
+  /// The last meeting's transcript, in the system's app for it.
+  OpenLastMeeting,
   History,
   Settings,
   /// The update's row under the warnings while it has news: it opens the update's window.
@@ -57,11 +70,21 @@ pub enum Warn {
   HotkeyPortal,
   PastePortal,
   Microphone,
+  /// A meeting records and the system's audio is not allowed: macOS.
+  SystemAudio,
   Clipboard,
   SecureInput,
   Download,
   Model,
-  /// The engine's or the last dictation's: nothing to click.
+  /// A meeting Wavo died recording, by its place among the unfinished ones: a click asks what to
+  /// do with it.
+  Unfinished(usize),
+  /// A meeting whose transcription failed, by its place among those: a click asks what to do with
+  /// it.
+  FailedMeeting(usize),
+  /// A stopped meeting waits for the voice activity detector: a click shows its download.
+  Vad,
+  /// The engine's, the last dictation's or the meeting's: nothing to click.
   Status,
 }
 
@@ -83,14 +106,15 @@ macro_rules! status_icon {
 }
 
 /// The app icon's wave-"w" (`assets/status-icon/`); a state cuts a disc with a letter out of its
-/// right arm: R recording, T transcribing, ! needs attention. A template: the OS draws it at every
-/// scale.
+/// right arm: R recording, T transcribing, ! needs attention; a solid dot while a meeting records.
+/// A template: the OS draws it at every scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
   Idle,
   Recording,
   Transcribing,
   Warning,
+  Meeting,
 }
 
 impl Icon {
@@ -100,6 +124,7 @@ impl Icon {
       Icon::Recording => status_icon!("recording"),
       Icon::Transcribing => status_icon!("transcribing"),
       Icon::Warning => status_icon!("warning"),
+      Icon::Meeting => status_icon!("meeting"),
     };
     TrayIcon::from_svg(svg).expect("the status icons are tested")
   }
@@ -112,15 +137,17 @@ impl Icon {
       Icon::Recording => t!("{name} — recording", name),
       Icon::Transcribing => t!("{name} — transcribing", name),
       Icon::Warning => t!("{name} — needs attention", name),
+      Icon::Meeting => t!("{name} — recording a meeting", name),
     }
   }
 }
 
-/// The phase, or a warning when idle with any.
+/// The phase, else a meeting recording, else a warning with any: a recording always shows.
 pub fn icon(status: &Status, warnings: &[Warning]) -> Icon {
   match status.state {
     Phase::Recording => Icon::Recording,
     Phase::Transcribing => Icon::Transcribing,
+    Phase::Idle if status.meeting.is_some() => Icon::Meeting,
     Phase::Idle if warnings.is_empty() => Icon::Idle,
     Phase::Idle => Icon::Warning,
   }
@@ -139,6 +166,8 @@ pub struct System {
   /// The paste waits for the person to let the desktop's RemoteDesktop portal ask them (Wayland).
   pub paste_portal: bool,
   pub no_microphone: bool,
+  /// A meeting records without the system's audio, which the person did not allow (macOS).
+  pub no_system_audio: bool,
   /// The paste restores the clipboard, which the app may not read (Paste from Other Apps).
   pub clipboard_unread: bool,
   pub secure_input: bool,
@@ -178,6 +207,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     add(Warn::Microphone, t!("Allow Microphone…").to_string(), true);
   }
 
+  if system.no_system_audio {
+    add(Warn::SystemAudio, t!("Allow System Audio…").to_string(), true);
+  }
+
   if system.clipboard_unread {
     add(Warn::Clipboard, t!("Allow Paste…").to_string(), true);
   }
@@ -197,12 +230,27 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     None => {}
   }
 
+  for (i, u) in status.meetings.unfinished.iter().enumerate() {
+    let when = started(u.started_at, now_ms());
+    add(Warn::Unfinished(i), t!("Unfinished meeting from {when}…", when), true);
+  }
+
+  for (i, f) in status.meetings.failed.iter().enumerate() {
+    let when = failed_when(f, now_ms());
+    add(Warn::FailedMeeting(i), t!("Transcript of {when} failed…", when), true);
+  }
+
+  if status.meetings.waits_for_vad {
+    add(Warn::Vad, t!("Transcript waits for the speech detector…").to_string(), true);
+  }
+
   let failed = status.last.as_ref().filter(|l| l.outcome == Outcome::Failed);
   let failed = failed.map(|l| l.error.clone().unwrap_or_else(|| t!("unknown error").to_string()));
   let failed = failed.map(|e| t!("The last dictation failed: {e}", e));
   let error = status.error.as_ref().map(|e| t!("Error: {e}", e));
   let device = status.engine.software_gpu.then(|| SOFTWARE_GPU.to_string());
-  let warnings = status.warnings.iter().map(|w| capitalized(w));
+  let meeting = status.meeting.iter().flat_map(|m| &m.warnings);
+  let warnings = status.warnings.iter().chain(meeting).map(|w| capitalized(w));
   for text in error.into_iter().chain(failed).chain(device).chain(warnings) {
     add(Warn::Status, text, false);
   }
@@ -213,6 +261,23 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
 fn capitalized(text: &str) -> String {
   let mut chars = text.chars();
   chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// When a meeting started: the time today, else the day too.
+pub fn started(at: i64, now: i64) -> String {
+  let (Some(t), Some(today)) = (local_time(at), local_time(now)) else { return String::new() };
+  match t.date() == today.date() {
+    true => t.hm(),
+    false => format!("{} {}", t.short_day_month(), t.hm()),
+  }
+}
+
+/// When a failed meeting started, or its folder's name (the time it started) when that is unknown.
+pub fn failed_when(f: &Failed, now: i64) -> String {
+  match f.started_at {
+    Some(at) => started(at, now),
+    None => f.dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+  }
 }
 
 // MARK: Menu
@@ -245,7 +310,8 @@ pub fn menu(
   update: Option<&State>,
 ) -> Menu<Action> {
   let title = format!("{} {}", crate::INFO.name(), crate::VERSION);
-  let header = [Some(title.as_str()), hotkey, state(status)].into_iter().flatten();
+  let state = state(status);
+  let header = [Some(title.as_str()), hotkey, state.as_deref()].into_iter().flatten();
   let header = header.collect::<Vec<_>>().join(" · ");
   // Labels fit the menu's width by themselves (nimbo's Item::button).
   let mut items = vec![Item::button(Action::Header, &header).enabled(false)];
@@ -283,6 +349,26 @@ pub fn menu(
       false => Item::submenu(&model, models),
     },
     Item::button(Action::Unload, &t!("Unload Model")).enabled(loaded),
+    Item::Divider,
+  ]);
+  match &status.meeting {
+    None => items.push(Item::button(Action::RecordMeeting, &t!("Record Meeting"))),
+    Some(m) => items.extend([
+      Item::button(Action::MeetingTime, &meeting_time(m)).enabled(false),
+      Item::button(Action::StopMeeting, &t!("Stop Recording")),
+      Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
+    ]),
+  }
+
+  if let Some(percent) = status.meetings.transcribing {
+    let note = t!("Transcribing the meeting: {percent}%", percent);
+    items.push(Item::button(Action::MeetingNote, &note).enabled(false));
+  }
+
+  let last = status.meetings.last.is_some();
+  items.push(Item::button(Action::OpenLastMeeting, &t!("Open Last Meeting")).enabled(last));
+
+  items.extend([
     Item::Divider,
     Item::button(Action::History, &t!("History…")),
     // A tray menu's keys work only in macOS's; Windows' and Linux's would show keys that do
@@ -375,26 +461,49 @@ fn models(found: &[Found], pick: &Pick) -> (String, Menu<Action>) {
   (title, Menu::new(items))
 }
 
-/// What the app does now, unless it is idle.
-fn state(status: &Status) -> Option<&'static str> {
+/// What the app does now, unless it is idle; a meeting has a line of its own.
+fn state(status: &Status) -> Option<String> {
   let loading = status.engine.phase == EnginePhase::Loading;
-  match status.state {
-    Phase::Recording => Some(t!("Recording…").as_str()),
-    Phase::Transcribing if loading => Some(t!("Loading the model…").as_str()),
-    Phase::Transcribing => Some(t!("Transcribing…").as_str()),
-    Phase::Idle if loading => Some(t!("Loading the model…").as_str()),
+  let state = match status.state {
+    Phase::Recording => t!("Recording…"),
+    Phase::Transcribing if loading => t!("Loading the model…"),
+    Phase::Transcribing => t!("Transcribing…"),
+    Phase::Idle if loading => t!("Loading the model…"),
     // Translators: the app's state in the menu's header, after an error.
-    Phase::Idle if status.error.is_some() => Some(t!("Error").as_str()),
-    Phase::Idle => None,
+    Phase::Idle if status.error.is_some() => t!("Error"),
+    Phase::Idle => return None,
+  };
+  Some(state.to_string())
+}
+
+/// `Recording the meeting: 12:34`, above Stop Recording; Pause My Microphone's check says when
+/// the microphone is paused.
+fn meeting_time(m: &MeetingStatus) -> String {
+  let time = clock(m.began.elapsed());
+  // Translators: the menu's line while a meeting records, with its time so far.
+  t!("Recording the meeting: {time}", time).to_string()
+}
+
+/// `12:34`, or `1:02:13` from an hour on.
+pub fn clock(time: Duration) -> String {
+  let s = time.as_secs();
+  match s / 3600 {
+    0 => format!("{}:{:02}", s / 60, s % 60),
+    h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
   }
 }
 
 #[cfg(test)]
 mod tests {
+  use std::path::PathBuf;
+  use std::time::Instant;
+
   use shipo::Release;
 
   use super::*;
   use crate::audio::{Choice, Transport};
+  use crate::meeting::Unfinished;
+  use crate::session::Meetings;
 
   /// The microphone's submenu among `items`: its title and its items.
   fn mic_menu(items: &[Item<Action>]) -> (&str, &[Item<Action>]) {
@@ -417,7 +526,7 @@ mod tests {
 
   #[test]
   fn every_icon_is_an_18_point_even_odd_path() {
-    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning] {
+    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning, Icon::Meeting] {
       let TrayIcon::Path { size, d, even_odd } = icon.tray() else { unreachable!() };
       assert!(size == 18.0 && even_odd && !d.is_empty(), "{icon:?}");
     }
@@ -428,6 +537,7 @@ mod tests {
       include_str!("../assets/status-icon/dev/recording.svg"),
       include_str!("../assets/status-icon/dev/transcribing.svg"),
       include_str!("../assets/status-icon/dev/warning.svg"),
+      include_str!("../assets/status-icon/dev/meeting.svg"),
     ];
     for svg in dev {
       let TrayIcon::Path { size, d, even_odd } = TrayIcon::from_svg(svg).unwrap() else {
@@ -448,6 +558,7 @@ mod tests {
       hotkey_portal: true,
       paste_portal: true,
       no_microphone: true,
+      no_system_audio: true,
       clipboard_unread: true,
       secure_input: true,
       ..System::default()
@@ -462,13 +573,14 @@ mod tests {
       (Warn::HotkeyPortal, true),
       (Warn::PastePortal, true),
       (Warn::Microphone, true),
+      (Warn::SystemAudio, true),
       (Warn::Clipboard, true),
       (Warn::SecureInput, true),
       (Warn::Download, true),
       (Warn::Status, false),
     ];
     assert_eq!(ids, expected);
-    assert_eq!(list[8].text, "No sound from USB Mic");
+    assert_eq!(list[9].text, "No sound from USB Mic");
     assert_eq!(icon(&s, &list), Icon::Warning);
     s.state = Phase::Recording;
     assert_eq!(icon(&s, &list), Icon::Recording, "the phase first");
@@ -495,7 +607,7 @@ mod tests {
       false => assert!(label.starts_with("Wavo v") && label.contains("⌥Space"), "{label}"),
     }
     assert_eq!(
-      (items[1].label(), items[8].label()),
+      (items[1].label(), items[9].label()),
       ("⚠︎ Allow Accessibility…", "Download a Speech Model…")
     );
     // The hotkey's warning opens General too, its key as the platform names it.
@@ -598,6 +710,131 @@ mod tests {
     let back = [wh, device("RØDE PodMic USB", true, Usb)];
     let want = ("WH-1000XM5".into(), None, Some("WH-1000XM5".into()));
     assert_eq!(mics(&back, false), want);
+  }
+
+  /// Record Meeting while none records; while one does, its time, Stop Recording and Pause My
+  /// Microphone, and the meeting icon, which only a dictation's beats; its warnings and the
+  /// unfinished meetings on top, each within the menu's width.
+  #[test]
+  fn a_meeting_shows_in_the_menu_and_the_icon() {
+    let pick = Pick::default();
+    let items = |s: &Status, warnings: &[Warning]| {
+      let mics = (&[][..], &Microphone::System, false);
+      menu(None, s, warnings, &[], mics, (&[], &pick, false), None).items().to_vec()
+    };
+    // The meeting's items: their actions and checks.
+    let meeting = |items: &[Item<Action>]| {
+      let ours = |a: &Action| matches!(a, Action::RecordMeeting | Action::StopMeeting);
+      let ours = |i: &&Item<Action>| {
+        i.action()
+          .is_some_and(|a| ours(a) || *a == Action::PauseMic(true) || *a == Action::PauseMic(false))
+      };
+      items
+        .iter()
+        .filter(ours)
+        .map(|i| (i.action().cloned().unwrap(), i.is_on()))
+        .collect::<Vec<_>>()
+    };
+    let fine = System { accessibility: true, ..System::default() };
+
+    let mut s = Status::default();
+    assert_eq!(meeting(&items(&s, &[])), [(Action::RecordMeeting, false)]);
+    assert_eq!(state(&s), None);
+
+    let quiet = "no sound from other apps for 2 minutes";
+    s.meeting = Some(MeetingStatus {
+      began: Instant::now() - Duration::from_secs(65),
+      dir: PathBuf::new(),
+      mic: "MacBook Pro Microphone".into(),
+      system: String::new(),
+      mic_paused: false,
+      warnings: vec![quiet.into()],
+    });
+    let list = warnings(&fine, "f5", &s);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
+    assert_eq!(got, [(Warn::Status, "No sound from other apps for 2 minutes", false)]);
+    let want = [(Action::StopMeeting, false), (Action::PauseMic(true), false)];
+    assert_eq!(meeting(&items(&s, &list)), want);
+    let time = |items: &[Item<Action>]| {
+      let time = items.iter().find(|i| i.action() == Some(&Action::MeetingTime)).unwrap();
+      (time.label().to_owned(), time.is_enabled())
+    };
+    assert_eq!(time(&items(&s, &list)), ("Recording the meeting: 1:05".into(), false));
+    assert_eq!(state(&s), None, "the header has no meeting");
+    assert_eq!(icon(&s, &list), Icon::Meeting, "over the warning");
+    s.state = Phase::Recording;
+    assert_eq!(icon(&s, &list), Icon::Recording, "a dictation's first");
+    assert_eq!(state(&s).as_deref(), Some("Recording…"));
+    s.state = Phase::Idle;
+
+    s.meeting.as_mut().unwrap().mic_paused = true;
+    let want = [(Action::StopMeeting, false), (Action::PauseMic(false), true)];
+    assert_eq!(meeting(&items(&s, &[])), want);
+    assert_eq!(clock(Duration::from_secs(3733)), "1:02:13");
+    // The longest of the meeting's warnings, with their mark, fit the menu.
+    let longest = [
+      "No microphone: “Me” records silence",
+      "No sound on the default output for 2 minutes",
+      "No system audio: blocked by a policy",
+      "Transcript of Dec 31 23:59 failed…",
+      "Transcript of 2026-12-31 23-59-59 failed…",
+      "Unfinished meeting from Dec 31 23:59…",
+      "Recording the meeting: 10:02:13",
+      "Transcript waits for the speech detector…",
+    ];
+    for text in longest {
+      assert!(format!("⚠︎ {text}").chars().count() <= LABEL, "{text}");
+    }
+
+    s.meeting = None;
+    let (now, day) = (now_ms(), 86_400_000);
+    let unfinished = |started_at| Unfinished { dir: PathBuf::new(), started_at, duration_ms: 0 };
+    s.meetings.unfinished = vec![unfinished(now), unfinished(now - day)];
+    let list = warnings(&fine, "f5", &s);
+    let (today, yesterday) = (local_time(now).unwrap(), local_time(now - day).unwrap());
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
+    let yesterday = format!("{} {}", yesterday.short_day_month(), yesterday.hm());
+    let want = [
+      (Warn::Unfinished(0), format!("Unfinished meeting from {}…", today.hm()), true),
+      (Warn::Unfinished(1), format!("Unfinished meeting from {yesterday}…"), true),
+    ];
+    assert_eq!(got, want);
+    assert_eq!(icon(&s, &list), Icon::Warning);
+
+    // Transcribed after Stop: a line under Record Meeting; a failed one asks what to do with it.
+    s.meetings = Meetings { transcribing: Some(42), ..Meetings::default() };
+    let note = |items: &[Item<Action>]| {
+      let note = items.iter().find(|i| i.action() == Some(&Action::MeetingNote));
+      note.map(|i| (i.label().to_owned(), i.is_enabled()))
+    };
+    assert_eq!(note(&items(&s, &[])), Some(("Transcribing the meeting: 42%".into(), false)));
+    let open = |items: &[Item<Action>]| {
+      items.iter().find(|i| i.action() == Some(&Action::OpenLastMeeting)).unwrap().is_enabled()
+    };
+    assert!(!open(&items(&s, &[])), "no transcript yet");
+    s.meetings.last = Some(PathBuf::from("transcript.md"));
+    assert!(open(&items(&s, &[])));
+    // One whose manifest couldn't be read: its folder's name, no date of 1970.
+    let failed = |started_at| Failed {
+      dir: PathBuf::from("meetings/2026-12-05 10-00-00"),
+      started_at,
+      error: "no disk".into(),
+    };
+    s.meetings = Meetings { failed: vec![failed(Some(now)), failed(None)], ..Meetings::default() };
+    let list = warnings(&fine, "f5", &s);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
+    let want = [
+      (Warn::FailedMeeting(0), format!("Transcript of {} failed…", today.hm()), true),
+      (Warn::FailedMeeting(1), "Transcript of 2026-12-05 10-00-00 failed…".into(), true),
+    ];
+    assert_eq!(got, want);
+    assert_eq!(note(&items(&s, &list)), None);
+
+    // One waiting for the voice activity detector: a click shows its download.
+    s.meetings = Meetings { waits_for_vad: true, ..Meetings::default() };
+    let list = warnings(&fine, "f5", &s);
+    let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
+    assert_eq!(got, [(Warn::Vad, "Transcript waits for the speech detector…".into(), true)]);
   }
 
   /// With the keyboard layout's language, its model is no switch in the menu.

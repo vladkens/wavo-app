@@ -38,7 +38,7 @@ use crate::settings::{
   Activation, HudPosition, HudStyle, KEYBOARD, Settings, english_name, language_name,
 };
 use crate::transfer::Imported;
-use crate::{engine, mic_start};
+use crate::{engine, meeting, mic_start};
 
 // MARK: Window
 
@@ -58,16 +58,25 @@ const PAGE_PAD: [f32; 4] = [12.0, 20.0, 20.0, 20.0];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
   General,
+  Meetings,
   Models,
   History,
   Advanced,
   About,
 }
 
+/// The Meetings tab's icon: two people, one a step behind.
+const PEOPLE: Icon = Icon::new(concat!(
+  "M5.5 8.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M3 20a6 6 0 0 1 12 0",
+  "M13 7.5a3 3 0 1 0 6 0a3 3 0 1 0-6 0M17 13.6a5.5 5.5 0 0 1 4 5.4"
+))
+.symbol("person.2");
+
 /// The tabs, in the language chosen now.
-fn pages() -> [Tag<'static, Page>; 5] {
+fn pages() -> [Tag<'static, Page>; 6] {
   [
     Tag::new(Page::General, t!("General").as_str()).icon(Icon::GEAR),
+    Tag::new(Page::Meetings, t!("Meetings").as_str()).icon(PEOPLE),
     Tag::new(Page::Models, t!("Models").as_str()).icon(Icon::DOWNLOAD),
     Tag::new(Page::History, t!("History").as_str()).icon(Icon::HISTORY),
     Tag::new(Page::Advanced, t!("Advanced").as_str()).icon(Icon::SLIDERS),
@@ -94,6 +103,8 @@ pub struct Access {
   /// Accessibility is missing and only an administrator can allow it (macOS).
   pub needs_admin: bool,
   pub microphone: Grant,
+  /// Recording other apps' sound, a meeting's "Them" (macOS).
+  pub system_audio: Grant,
   /// Another app holds Secure Input: the hotkey goes through its backup path.
   pub secure_input: bool,
   /// Paste from Other Apps is not allowed: the clipboard can't be put back after a paste.
@@ -191,6 +202,8 @@ pub struct Prefs {
   /// [Shell::keyboard_layouts].
   layouts: Vec<(String, String)>,
   found: Vec<Found>,
+  /// The voice activity detector meetings are cut by is on disk.
+  vad: bool,
   pick: Pick,
   access: Access,
   login: Login,
@@ -233,6 +246,7 @@ impl Prefs {
       lid_closed: false,
       layouts: Vec::new(),
       found: Vec::new(),
+      vad: false,
       pick: Pick::default(),
       access,
       login: Login { state: Err(String::new()), busy: None, error: None },
@@ -285,6 +299,7 @@ impl Prefs {
 
   pub fn models_changed(&mut self) {
     self.found = ready(engine::downloaded(&self.hub), |name| self.shell.download_state(name));
+    self.vad = self.hub.find(engine::detector().name).is_some();
     self.repick();
   }
 
@@ -434,6 +449,7 @@ impl App for Prefs {
           let r = ui.id(("page", page as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
             ui.col(fs.page().pads(PAGE_PAD), |ui| match page {
               Page::General => self.general(ui, &fs),
+              Page::Meetings => self.meetings(ui, &fs),
               Page::Models => self.models(ui, &fs),
               Page::Advanced => self.advanced(ui, &fs),
               _ => self.about(ui, &fs),
@@ -627,6 +643,16 @@ const LOGIN_APPROVAL: Localized = if cfg!(windows) {
 } else {
   t!("Allow Wavo in System Settings › General › Login Items.")
 };
+const DICTATIONS_HELP: Localized = t!(
+  "On: a dictation during a meeting is in its transcript as a line of “Me” with its time and the \
+  app it went to, its text as pasted. Off: what you dictated is left out of the transcript. The \
+  recording keeps it either way."
+);
+const ECHO_HELP: Localized = t!(
+  "Without headphones the microphone also hears the call from the speakers: words of “Them” that \
+  come back in “Me” a moment later are left out of “Me”. Moonshine doesn’t time words, so with it \
+  most of the echo stays and some of your own words may go."
+);
 const KEEP_HELP: Localized = t!(
   "On: the dictated text stays on the clipboard, pasted or not. Off: after \
   a paste the clipboard gets back what it held, and a text that couldn’t be pasted stays on it; \
@@ -668,6 +694,10 @@ const MICROPHONE_WHY: Localized = t!(
 const ACCESSIBILITY_WHY: Localized = t!(
   "Wavo hears the shortcut in every app and pastes the text where \
   you type through it."
+);
+const SYSTEM_AUDIO_WHY: Localized = t!(
+  "Wavo records the call's side of a meeting through it, the sound other apps play, only while \
+  the meeting records; the recording stays on this Mac."
 );
 const NO_ADMIN: Localized = t!(
   "You’re not an administrator on this Mac, so Wavo can’t paste for you. \
@@ -779,8 +809,157 @@ impl Prefs {
     ui.form_section(fs, t!("Startup"), |ui| self.login(ui, fs));
   }
 
+  /// The meetings' model and language and what goes into their transcripts, then their folder.
+  fn meetings(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    ui.form_section(fs, t!("Transcript"), |ui| self.meetings_transcript(ui, fs));
+    ui.form_section(fs, t!("Recordings"), |ui| self.meetings_folder(ui, fs));
+  }
+
+  fn meetings_transcript(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let (labels, at) = self.meetings_models();
+    let mut picked = None;
+    ui.form_row(fs, FormRow::new(t!("Model")), |ui| {
+      picked = pick(ui, "meetings-model", &labels, at, &[0, labels.len() - 2]);
+    });
+    match picked {
+      Some(0) => self.edit(|s| s.meetings_model = None),
+      Some(i) if i + 1 == labels.len() => self.page = Page::Models,
+      Some(i) if i <= self.found.len() => {
+        let name = self.found[i - 1].0.name;
+        self.edit(move |s| s.meetings_model = Some(name.to_owned()));
+      }
+      _ => {}
+    }
+
+    let (langs, at) = self.meetings_languages();
+    let labels: Vec<String> = langs.iter().map(|l| l.0.clone()).collect();
+    let mut picked = None;
+    ui.form_row(fs, FormRow::new(t!("Language")), |ui| {
+      picked = pick(ui, "meetings-lang", &labels, at, &[0]);
+    });
+    if let Some(i) = picked {
+      let code = langs[i].1.clone();
+      self.edit(move |s| s.meetings_language = code.clone());
+    }
+
+    self.meetings_vad(ui, fs);
+
+    let toggles = [
+      ("meetings-dictations", t!("Include dictations in the transcript"), DICTATIONS_HELP),
+      ("meetings-echo", t!("Remove echo from my track"), ECHO_HELP),
+    ];
+    for (id, name, help) in toggles {
+      let row = FormRow::new(marked(name, Mark::Info(help.as_str()), None));
+      ui.form_row(fs, row, |ui| {
+        let echo = id == "meetings-echo";
+        let s = &self.settings;
+        let mut on = if echo { s.meetings_echo } else { s.meetings_dictations };
+        if ui.id(id).toggle(&mut on, ()).changed {
+          match echo {
+            true => self.edit(move |s| s.meetings_echo = on),
+            false => self.edit(move |s| s.meetings_dictations = on),
+          }
+        }
+      });
+    }
+  }
+
+  /// The voice activity detector meetings are cut by: on disk, downloading, failed with Retry, or
+  /// to come with the first meeting.
+  fn meetings_vad(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let vad = engine::detector();
+    let state = if self.vad { None } else { self.shell.download_state(vad.name) };
+    let (caption, progress) = match &state {
+      _ if self.vad => (Some(t!("Downloaded · {size}", size = size_text(vad.size))), None),
+      Some(Download::Running { done, total, .. }) => (None, Some(share(*done, *total))),
+      Some(Download::Failed(e)) => (Some(t!("Could not download: {e}", e)), None),
+      Some(Download::Preparing) | None => {
+        (Some(t!("Downloads with the first meeting").to_string()), None)
+      }
+    };
+
+    let failed = matches!(state, Some(Download::Failed(_)));
+    let progress = progress.map(|(k, text)| (Some(k), text));
+    let shown = Shown { caption, progress, failed };
+    let help = t!(
+      "GigaAM VAD finds the speech in a meeting’s tracks, so that the model transcribes only that: \
+      silence and noise give no made-up words. Its {size} download comes with the first meeting, \
+      and a transcript waits for it.",
+      size = size_text(vad.size)
+    );
+    let row = FormRow::new(marked(t!("Speech detector"), Mark::Info(&help), None));
+    data_row(ui, fs, Id::of("meetings-vad"), row, &shown, |ui| {
+      if failed && ui.id("meetings-vad-retry").button(t!("Retry").as_str()).clicked {
+        self.shell.download(vad);
+      }
+    });
+  }
+
+  /// The meetings' folder, in the file manager once there is one.
+  fn meetings_folder(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let dir = self.home.join(meeting::FOLDER);
+    let help = t!(
+      "A folder for each meeting: its two tracks, “Me” and “Them”, and its transcript. They stay \
+      on disk also while the history is kept until Wavo quits; delete a folder to remove its \
+      meeting.\n{dir}",
+      dir = paths::display(&dir)
+    );
+    let row = FormRow::new(marked(t!("Folder"), Mark::Info(&help), None));
+    ui.form_row(fs, row, |ui| {
+      let show = t!("Show in {app}", app = open::file_manager());
+      if ui.disabled(!dir.is_dir()).id("meetings-reveal").button(show.as_str()).clicked {
+        self.shell.reveal(&dir);
+      }
+    });
+  }
+
+  /// The meetings' model choices: Same as Dictation, the models on disk, the one chosen when it
+  /// isn't, Download more….
+  fn meetings_models(&self) -> (Vec<String>, usize) {
+    let mut labels = vec![t!("Same as Dictation").to_string()];
+    labels.extend(self.found.iter().map(|f| f.0.name.to_owned()));
+    let at = match &self.settings.meetings_model {
+      None => 0,
+      Some(c) => match self.found.iter().position(|f| model_name(c) == Some(f.0.name)) {
+        Some(i) => i + 1,
+        None => {
+          labels.push(t!("{name} (not on disk)", name = label(c)));
+          labels.len() - 1
+        }
+      },
+    };
+
+    labels.push(t!("Download more…").to_string());
+    (labels, at)
+  }
+
+  /// Auto-detect and the languages of the meetings' model.
+  fn meetings_languages(&self) -> (Vec<(String, String)>, usize) {
+    let chosen = self.settings.meetings_model.as_deref().and_then(model_name);
+    let model = match chosen {
+      Some(name) => self.found.iter().find(|f| f.0.name == name),
+      None => self.active(),
+    };
+    let codes = model.map_or(&[][..], |f| f.0.langs);
+    let mut langs: Vec<(String, String)> =
+      codes.iter().map(|c| (language_name(c), (*c).to_owned())).collect();
+    langs.sort();
+    langs.insert(0, (t!("Auto-detect").to_string(), "auto".to_owned()));
+    let Some(current) = self.settings.meetings_engine_language() else { return (langs, 0) };
+
+    if let Some(i) = langs.iter().position(|(_, c)| c.eq_ignore_ascii_case(&current)) {
+      return (langs, i);
+    }
+
+    let lang = language_name(&current);
+    langs.push((t!("{lang} (not one the model is meant for)", lang), current));
+    let at = langs.len() - 1;
+    (langs, at)
+  }
+
   /// While the system does not allow them, a row for the microphone and one for Accessibility, or
-  /// in its place a warning with no button where only an administrator can allow it.
+  /// in its place a warning with no button where only an administrator can allow it; a row for
+  /// the system's audio once the person said no to it (a meeting's start asks first).
   fn permissions(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let warning = ui.theme().warning();
     let size = fs.tile_icon();
@@ -792,17 +971,21 @@ impl Prefs {
 
     let mic = self.access.microphone != Grant::Granted;
     let ax = !self.access.accessibility && !self.access.needs_admin;
-    let title = match (mic, ax) {
-      (false, false) => return,
-      (true, true) => t!("Wavo needs two permissions"),
-      _ => t!("Wavo needs a permission"),
+    let audio = self.access.system_audio == Grant::Denied;
+    let title = match [mic, ax, audio].into_iter().filter(|x| *x).count() {
+      0 => return,
+      1 => t!("Wavo needs a permission"),
+      2 => t!("Wavo needs two permissions"),
+      _ => t!("Wavo needs three permissions"),
     };
 
     // A denied microphone is not asked again: only System Settings changes it.
     let ask = self.access.microphone == Grant::NotDetermined;
+    let system_audio = t!("System Audio");
     let rows = [
       (mic, t!("Microphone"), MICROPHONE_WHY, "open-microphone", Pane::Microphone, ask),
       (ax, t!("Accessibility"), ACCESSIBILITY_WHY, "open-accessibility", Pane::Accessibility, true),
+      (audio, system_audio, SYSTEM_AUDIO_WHY, "open-system-audio", Pane::SystemAudio, false),
     ];
     ui.form_section(fs, title, |ui| {
       for (_, name, why, id, pane, ask) in rows.into_iter().filter(|r| r.0) {
@@ -1411,7 +1594,15 @@ impl Prefs {
       Request::Retranscribe(_) => t!("Could not transcribe it again"),
       Request::Restore(_) => t!("Could not put the previous text back"),
       Request::DeleteSaved => t!("Could not delete the history"),
-      Request::Unload | Request::Transferred | Request::Close => return,
+      Request::Unload
+      | Request::Transferred
+      | Request::Close
+      | Request::StartMeeting
+      | Request::StopMeeting
+      | Request::PauseMic(_)
+      | Request::FinishMeeting(_)
+      | Request::DeleteMeeting(_)
+      | Request::RetryMeeting(_) => return,
     };
     self.history.said = Some(format!("{what}: {error}"));
   }
@@ -2649,7 +2840,7 @@ fn date_of(ms: i64) -> Day {
 /// A day's plate title: `Today`, `Yesterday, October 17`, `October 3`, `March 3, 2025`.
 fn day_title(day: Day, now: i64) -> String {
   let (year, month, d) = day;
-  let local = Local { year, month, day: d, hour: 0, minute: 0 };
+  let local = Local { year, month, day: d, hour: 0, minute: 0, second: 0 };
   if day == date_of(now) {
     return t!("Today").to_string();
   }
@@ -3363,6 +3554,7 @@ mod tests {
         accessibility: true,
         needs_admin: false,
         microphone: Grant::Granted,
+        system_audio: Grant::Granted,
         secure_input: false,
         clipboard_unread: false,
       };
@@ -3924,6 +4116,7 @@ mod tests {
         accessibility: false,
         needs_admin: false,
         microphone: Grant::NotDetermined,
+        system_audio: Grant::NotDetermined,
         secure_input: false,
         clipboard_unread: false,
       };
@@ -5222,6 +5415,7 @@ mod tests {
       accessibility: false,
       needs_admin: false,
       microphone: Grant::NotDetermined,
+      system_audio: Grant::NotDetermined,
       secure_input: false,
       clipboard_unread: false,
     };
@@ -5246,6 +5440,25 @@ mod tests {
     assert_eq!(h.app().page, Page::Models);
   }
 
+  /// The system's audio has a row once the person said no to it, not before: a meeting asks.
+  #[test]
+  fn a_denied_system_audio_has_a_row() {
+    let home = Home::new("window-system-audio", &TWO);
+    let fake = Fake::default();
+    let all = Fake::default().access();
+    fake.log().access = Some(Access { system_audio: Grant::NotDetermined, ..all });
+    let mut h = home.harness(&fake, Settings::default());
+    assert!(h.rect(Id::of("open-system-audio")).is_none());
+
+    fake.log().access = Some(Access { system_audio: Grant::Denied, ..all });
+    h.event(Event::Focus(false));
+    h.event(Event::Focus(true));
+    h.frame();
+    h.frame();
+    click(&mut h, Id::of("open-system-audio"));
+    assert_eq!(fake.log().allowed, [Pane::SystemAudio]);
+  }
+
   /// Cleaning the text is on until the person turns it off, and the switch shows what is stored.
   #[test]
   fn the_clean_text_switch_shows_what_is_stored() {
@@ -5262,6 +5475,84 @@ mod tests {
 
     let h = home.harness(&fake, Settings { clean_text: false, ..Settings::default() });
     assert!(state(&h).ends_with("off"), "{}", state(&h));
+  }
+
+  /// The Meetings tab: the model (Same as Dictation, those on disk, Download more…), that model's
+  /// languages, the two switches as stored, and the meetings' folder in the file manager once it
+  /// is there.
+  #[test]
+  fn the_meetings_page_shows_what_is_stored() {
+    let home = Home::new("window-meetings", &TWO);
+    let fake = Fake::default();
+    let state = |h: &Harness<Prefs>, name: &str| {
+      let line = a11y_line(h, &format!(r#"switch "{name}""#)).unwrap();
+      line.rsplit_once('"').unwrap().1.trim().to_owned()
+    };
+    let (dictations, echo) = ("Include dictations in the transcript", "Remove echo from my track");
+    let mut h = home.harness(&fake, Settings::default());
+    tab(&mut h, Page::Meetings);
+    assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "on"]);
+    click(&mut h, Id::of("meetings-echo"));
+    assert!(!fake.log().settings.meetings_echo);
+    assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "off"]);
+    click(&mut h, Id::of("meetings-dictations"));
+    assert!(!fake.log().settings.meetings_dictations);
+
+    let item = |id: &str, i: usize| Id::of(id).key(("item", i));
+    let items =
+      |h: &Harness<Prefs>, id: &str| (0..).take_while(|&i| h.rect(item(id, i)).is_some()).count();
+    click(&mut h, Id::of("meetings-model"));
+    assert_eq!(items(&h, "meetings-model"), 4, "Same as Dictation, the two, Download more…");
+    click(&mut h, item("meetings-model", 2));
+    assert_eq!(fake.log().settings.meetings_model.as_deref(), Some("parakeet-v2"));
+    click(&mut h, Id::of("meetings-lang"));
+    assert_eq!(items(&h, "meetings-lang"), 2, "Auto-detect and parakeet-v2's English");
+    click(&mut h, item("meetings-lang", 1));
+    assert_eq!(fake.log().settings.meetings_language, "en");
+
+    let show = format!(r#"button "Show in {}""#, open::file_manager());
+    assert!(a11y_line(&h, &show).unwrap().ends_with("disabled"), "no meeting yet");
+    let dir = home.dir.path().join(meeting::FOLDER);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = home.harness(&fake, Settings { meetings_echo: false, ..Settings::default() });
+    tab(&mut h, Page::Meetings);
+    assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "off"]);
+    click(&mut h, Id::of("meetings-reveal"));
+    assert_eq!(fake.log().revealed, [dir]);
+  }
+
+  /// The Meetings tab's speech detector: to come with the first meeting, its download, Retry after
+  /// a failure, and on disk.
+  #[test]
+  fn the_meetings_page_shows_the_detector() {
+    let home = Home::new("window-meetings-vad", &TWO);
+    let fake = Fake::default();
+    let vad = engine::detector().name;
+    let open = || {
+      let mut h = home.harness(&fake, Settings::default());
+      tab(&mut h, Page::Meetings);
+      h
+    };
+    let shows = |h: &Harness<Prefs>, text: &str| h.a11y().contains(&format!("\"{text}"));
+    let h = open();
+    assert!(shows(&h, "Downloads with the first meeting"), "{}", h.a11y());
+    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
+
+    let running = Download::Running { done: 1_000_000, total: 2_914_848, rate: None };
+    fake.log().states.insert(vad, running);
+    let h = open();
+    assert!(shows(&h, "34% · "), "{}", h.a11y());
+
+    fake.log().states.insert(vad, Download::Failed("offline".into()));
+    let mut h = open();
+    assert!(shows(&h, "Could not download: offline"), "{}", h.a11y());
+    click(&mut h, Id::of("meetings-vad-retry"));
+    assert_eq!(fake.log().downloads, [vad]);
+
+    crate::testing::download(&home.hub, vad);
+    let h = open();
+    assert!(shows(&h, "Downloaded · 3 MB"), "{}", h.a11y());
+    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
   }
 
   /// The Output switches show what is stored and take a click; where only an administrator can

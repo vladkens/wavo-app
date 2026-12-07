@@ -1,6 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! wavo-app: local dictation, a menu bar or tray app; `uninstall` on the command line.
+//! wavo-app: local dictation and meeting recording, a menu bar or tray app; `uninstall` on the
+//! command line, and commands to the running app.
 
 // No console window next to the app on Windows; a command attaches to the one it runs in.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -13,13 +14,17 @@ mod engine;
 mod history;
 mod hud;
 mod live;
+mod meeting;
+mod meeting_text;
 mod menu;
 mod mic_start;
 mod numbers;
 mod session;
 mod settings;
+mod system_audio;
 #[cfg(test)]
 mod testing;
+mod track;
 mod transfer;
 mod updater;
 mod window;
@@ -30,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use nimbo::desktop::Launcher;
 use nimbo::{AppInfo, Config, Localizations, Png, Presence};
 use tracing::warn;
@@ -134,9 +139,24 @@ enum Command {
   /// Start or stop a dictation in the running app: for a shortcut in the desktop's own settings
   /// where Wavo's hotkey can't be (GNOME before 48 on Wayland)
   Toggle,
+  /// Record a meeting in the running app, as the menu's items do: for a script or a call app's
+  /// hook
+  Meeting { what: Meeting },
   /// Quit the running app
   #[command(hide = true)]
   Quit,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Meeting {
+  /// Record Meeting
+  Start,
+  /// Stop Recording
+  Stop,
+  /// Pause My Microphone: "Me" records silence
+  PauseMic,
+  /// The microphone again
+  ResumeMic,
 }
 
 fn main() -> Result<()> {
@@ -157,6 +177,12 @@ fn main() -> Result<()> {
     None => app::run(updated),
     Some(Command::Uninstall { dry_run, yes }) => cli::uninstall(dry_run, yes),
     Some(Command::Toggle) => cli::send("toggle"),
+    Some(Command::Meeting { what }) => cli::send(match what {
+      Meeting::Start => "meeting-start",
+      Meeting::Stop => "meeting-stop",
+      Meeting::PauseMic => "meeting-pause-mic",
+      Meeting::ResumeMic => "meeting-resume-mic",
+    }),
     Some(Command::Quit) => cli::send("quit"),
   }
 }

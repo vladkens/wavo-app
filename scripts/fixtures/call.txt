@@ -1,0 +1,6 @@
+me: Hi, can you hear me? I wanted to talk about the release plan for next week.
+them: Yes, loud and clear. The build is ready, but we still need to test the installer on Windows.
+me: Good. I can test it tomorrow morning and send you the results before lunch.
+them: That works for me. Please also check the update from the previous version.
+me: Sure, I will add it to my list. Is there anything else for today?
+them: No, that is all for now. Thanks, and talk to you tomorrow.

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 12:39+0200\n"
+"POT-Creation-Date: 2026-12-06 08:53+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -16,12 +16,80 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: src/app.rs
+msgid "Stop recording the meeting and quit?"
+msgstr "회의 녹음을 중지하고 종료하시겠습니까?"
+
+#: src/app.rs
+msgid "What was recorded is kept."
+msgstr "녹음된 내용은 보관됩니다."
+
+#: src/app.rs
+msgid "Stop and Quit"
+msgstr "중지 후 종료"
+
+#: src/app.rs src/updater.rs src/window.rs
+msgid "Cancel"
+msgstr "취소"
+
+#: src/app.rs
+#, rust-format
+msgid "Unfinished meeting from {when}"
+msgstr "{when}의 완료되지 않은 회의"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{name} quit while recording it. Finish transcribes what was recorded; Delete "
+"removes it."
+msgstr ""
+"{name}이(가) 회의 녹음 중에 종료되었습니다. ‘완료’는 녹음된 내용을 인식하고, "
+"‘삭제’는 지웁니다."
+
+#: src/app.rs
+msgid "Finish"
+msgstr "완료"
+
+#: src/app.rs src/window.rs
+msgid "Delete"
+msgstr "삭제"
+
+#: src/app.rs
+msgid "Later"
+msgstr "나중에"
+
+#: src/app.rs
+#, rust-format
+msgid "Transcript of {when} failed"
+msgstr "{when} 녹취록을 만들지 못했습니다"
+
+#: src/app.rs
+#, rust-format
+msgid ""
+"{error}\n"
+"\n"
+"Try Again goes on from where it stopped; Delete removes the meeting with its "
+"recording."
+msgstr ""
+"{error}\n"
+"\n"
+"‘다시 시도’는 멈춘 곳부터 이어서 진행하고, ‘삭제’는 회의를 녹음과 함께 지웁니"
+"다."
+
+#: src/app.rs
+msgid "Try Again"
+msgstr "다시 시도"
+
+#: src/app.rs
 msgid "allow the microphone to record"
 msgstr "녹음하려면 마이크를 허용하세요"
 
 #: src/app.rs
 msgid "allow Accessibility to paste"
 msgstr "붙여넣으려면 손쉬운 사용을 허용하세요"
+
+#: src/app.rs
+msgid "a meeting is being recorded"
+msgstr "회의를 녹음하는 중"
 
 #: src/audio.rs
 msgid "no microphone: the lid is closed"
@@ -249,7 +317,7 @@ msgstr "다운로드된 모델 없음"
 msgid "no microphone: lid closed"
 msgstr "마이크 없음: 덮개 닫힘"
 
-#: src/hud.rs
+#: src/hud.rs src/meeting_text.rs
 msgid "no microphone"
 msgstr "마이크 없음"
 
@@ -282,6 +350,57 @@ msgstr "엔진 시간 초과"
 msgid "no sound from {device}"
 msgstr "{device}에서 소리 없음"
 
+#: src/meeting.rs
+msgid "no microphone: “Me” records silence"
+msgstr "마이크 없음: ‘나’는 무음으로 녹음됨"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no system audio: {e}"
+msgstr "시스템 오디오 없음: {e}"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound from other apps for {minutes} minutes"
+msgstr "{minutes}분 동안 다른 앱의 소리 없음"
+
+#: src/meeting.rs
+#, rust-format
+msgid "no sound on the default output for {minutes} minutes"
+msgstr "{minutes}분 동안 기본 출력에 소리 없음"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "Meeting {date}"
+msgstr "회의 {date}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "나"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "상대방"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time} → {app}"
+msgstr "받아쓰기 {time} → {app}"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "dictation {time}"
+msgstr "받아쓰기 {time}"
+
+#: src/meeting_text.rs
+msgid "microphone paused"
+msgstr "마이크 일시 정지됨"
+
+#: src/meeting_text.rs
+#, rust-format
+msgid "the computer slept {from}–{to}"
+msgstr "컴퓨터 잠자기 {from}–{to}"
+
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
 msgstr "인식 속도 느림: GPU 드라이버를 설치하세요"
@@ -300,6 +419,11 @@ msgstr "{name} — 인식 중"
 #, rust-format
 msgid "{name} — needs attention"
 msgstr "{name} — 확인 필요"
+
+#: src/menu.rs
+#, rust-format
+msgid "{name} — recording a meeting"
+msgstr "{name} — 회의 녹음 중"
 
 #: src/menu.rs
 msgid "Allow Accessibility…"
@@ -323,6 +447,10 @@ msgid "Allow Microphone…"
 msgstr "마이크 허용…"
 
 #: src/menu.rs
+msgid "Allow System Audio…"
+msgstr "시스템 오디오 허용…"
+
+#: src/menu.rs
 msgid "Secure Input is on…"
 msgstr "보안 입력이 켜져 있음…"
 
@@ -339,6 +467,20 @@ msgstr "{model}이(가) 디스크에 없음…"
 #, rust-format
 msgid "{model} does not load…"
 msgstr "{model}을(를) 불러올 수 없음…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Unfinished meeting from {when}…"
+msgstr "{when}의 완료되지 않은 회의…"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcript of {when} failed…"
+msgstr "{when} 녹취록을 만들지 못했습니다…"
+
+#: src/menu.rs
+msgid "Transcript waits for the speech detector…"
+msgstr "녹취록이 음성 감지기를 기다리는 중…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -369,6 +511,27 @@ msgstr "입력 소스별 모델"
 #: src/menu.rs
 msgid "Unload Model"
 msgstr "모델 해제"
+
+#: src/menu.rs
+msgid "Record Meeting"
+msgstr "회의 녹음"
+
+#: src/menu.rs
+msgid "Stop Recording"
+msgstr "녹음 중지"
+
+#: src/menu.rs
+msgid "Pause My Microphone"
+msgstr "내 마이크 일시 정지"
+
+#: src/menu.rs
+#, rust-format
+msgid "Transcribing the meeting: {percent}%"
+msgstr "회의 인식 중: {percent}%"
+
+#: src/menu.rs
+msgid "Open Last Meeting"
+msgstr "마지막 회의 열기"
 
 #: src/menu.rs
 msgid "History…"
@@ -457,6 +620,12 @@ msgstr "인식 중…"
 msgid "Error"
 msgstr "오류"
 
+#. Translators: the menu's line while a meeting records, with its time so far.
+#: src/menu.rs
+#, rust-format
+msgid "Recording the meeting: {time}"
+msgstr "회의 녹음 중: {time}"
+
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
 msgstr "마이크 시작이 느림: 다시 연결하세요"
@@ -491,6 +660,21 @@ msgstr "{chosen}이(가) 디스크에 없어 {model}(으)로 인식함"
 #: src/session.rs
 msgid "the model"
 msgstr "모델"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the meeting: {e}"
+msgstr "회의를 녹음할 수 없음: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "the meeting's recording failed: {e}"
+msgstr "회의 녹음 실패: {e}"
+
+#: src/session.rs
+#, rust-format
+msgid "could not record the microphone: {e}"
+msgstr "마이크를 녹음할 수 없음: {e}"
 
 #: src/session.rs
 #, rust-format
@@ -938,6 +1122,47 @@ msgstr "광둥어"
 msgid "Chinese"
 msgstr "중국어"
 
+#: src/system_audio.rs
+msgid "not on this system yet"
+msgstr "이 시스템에서는 아직 지원되지 않음"
+
+#: src/system_audio/linux.rs
+msgid "no sound server"
+msgstr "사운드 서버 없음"
+
+#: src/system_audio/linux.rs src/system_audio/windows.rs
+msgid "no output"
+msgstr "출력 장치 없음"
+
+#: src/system_audio/linux.rs
+#, rust-format
+msgid "{name} has no monitor"
+msgstr "{name}에 모니터가 없음"
+
+#: src/system_audio/linux.rs
+msgid "the sound server stopped it"
+msgstr "사운드 서버가 중지함"
+
+#: src/system_audio/macos.rs
+msgid "needs macOS 14.4"
+msgstr "macOS 14.4 필요"
+
+#: src/system_audio/macos.rs
+msgid "not allowed"
+msgstr "허용되지 않음"
+
+#: src/system_audio/macos.rs
+msgid "blocked by a policy"
+msgstr "정책에 의해 차단됨"
+
+#: src/system_audio/macos.rs
+msgid "not allowed yet"
+msgstr "아직 허용되지 않음"
+
+#: src/system_audio/macos.rs
+msgid "All apps but Wavo"
+msgstr "Wavo를 제외한 모든 앱"
+
 #: src/transfer.rs
 #, rust-format
 msgid "no history in {folder}"
@@ -1045,10 +1270,6 @@ msgstr "재시도"
 msgid "OK"
 msgstr "확인"
 
-#: src/updater.rs src/window.rs
-msgid "Cancel"
-msgstr "취소"
-
 #: src/updater.rs
 msgid "Hide"
 msgstr "가리기"
@@ -1056,6 +1277,10 @@ msgstr "가리기"
 #: src/window.rs
 msgid "General"
 msgstr "일반"
+
+#: src/window.rs
+msgid "Meetings"
+msgstr "회의"
 
 #: src/window.rs
 msgid "Models"
@@ -1084,10 +1309,6 @@ msgid "{chosen} is not on disk: download it again in Models, or pick another."
 msgstr ""
 "{chosen}이(가) 디스크에 없습니다. ‘모델’에서 다시 다운로드하거나 다른 모델을 "
 "선택하세요."
-
-#: src/window.rs
-msgid "Delete"
-msgstr "삭제"
 
 #: src/window.rs
 msgid ""
@@ -1160,6 +1381,26 @@ msgstr "작업 관리자 › 시작 앱에서 Wavo를 사용으로 설정하세�
 #: src/window.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "시스템 설정 › 일반 › 로그인 항목에서 Wavo를 허용하세요."
+
+#: src/window.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"켬: 회의 중 받아쓰기는 그 시간과 입력된 앱, 붙여넣은 그대로의 텍스트와 함께 "
+"녹취록에 ‘나’의 줄로 들어갑니다. 끔: 받아쓴 내용은 녹취록에서 빠집니다. 어느 "
+"쪽이든 녹음에는 남습니다."
+
+#: src/window.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"Moonshine doesn’t time words, so with it most of the echo stays and some of "
+"your own words may go."
+msgstr ""
+"헤드폰 없이 사용하면 마이크가 스피커에서 나오는 통화 소리도 듣습니다. 잠시 후 ‘나’에 다시 들어온 ‘상대방’의 단어는 ‘나’에서 "
+"제거됩니다. Moonshine은 단어의 시간을 표시하지 않으므로 에코 대부분이 남고 내 단어 일부가 사라질 수 있습니다."
 
 #: src/window.rs
 msgid ""
@@ -1244,6 +1485,14 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"Wavo records the call's side of a meeting through it, the sound other apps "
+"play, only while the meeting records; the recording stays on this Mac."
+msgstr ""
+"회의를 녹음하는 동안에만 Wavo가 이를 통해 통화 상대 쪽 소리, 즉 다른 앱이 재"
+"생하는 소리를 녹음합니다. 녹음은 이 Mac에만 남습니다."
+
+#: src/window.rs
+msgid ""
 "You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
 "can turn on Keep the text on the clipboard and paste with ⌘V."
 msgstr ""
@@ -1307,12 +1556,111 @@ msgid "Startup"
 msgstr "시작"
 
 #: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavo에 두 가지 권한이 필요합니다"
+msgid "Transcript"
+msgstr "녹취록"
+
+#: src/window.rs
+msgid "Recordings"
+msgstr "녹음"
+
+#: src/window.rs
+msgid "Model"
+msgstr "모델"
+
+#: src/window.rs
+msgid "Language"
+msgstr "언어"
+
+#: src/window.rs
+msgid "Include dictations in the transcript"
+msgstr "녹취록에 받아쓰기 포함"
+
+#: src/window.rs
+msgid "Remove echo from my track"
+msgstr "내 트랙에서 에코 제거"
+
+#: src/window.rs
+#, rust-format
+msgid "Downloaded · {size}"
+msgstr "다운로드됨 · {size}"
+
+#: src/window.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "다운로드할 수 없음: {e}"
+
+#: src/window.rs
+msgid "Downloads with the first meeting"
+msgstr "첫 회의 때 다운로드됩니다"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
+"transcribes only that: silence and noise give no made-up words. Its {size} "
+"download comes with the first meeting, and a transcript waits for it."
+msgstr ""
+"GigaAM VAD는 회의 트랙에서 음성을 찾아 모델이 그 부분만 받아 적게 합니다. 무"
+"음과 잡음에서 지어낸 단어가 나오지 않습니다. 첫 회의 때 다운로드되며"
+"({size}), 녹취록은 이를 기다립니다."
+
+#: src/window.rs
+msgid "Speech detector"
+msgstr "음성 감지기"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
+"transcript. They stay on disk also while the history is kept until Wavo "
+"quits; delete a folder to remove its meeting.\n"
+"{dir}"
+msgstr ""
+"회의마다 폴더 하나: 두 트랙(‘나’와 ‘상대방’)과 녹취록. 기록을 Wavo 종료 시까"
+"지만 보관할 때도 디스크에 남습니다. 회의를 지우려면 폴더를 삭제하세요.\n"
+"{dir}"
+
+#: src/window.rs
+msgid "Folder"
+msgstr "폴더"
+
+#: src/window.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}에서 보기"
+
+#: src/window.rs
+msgid "Same as Dictation"
+msgstr "받아쓰기와 동일"
+
+#: src/window.rs
+msgid "Download more…"
+msgstr "더 다운로드…"
+
+#: src/window.rs
+msgid "Auto-detect"
+msgstr "자동 감지"
+
+#: src/window.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang}(이 모델의 대상 언어 아님)"
 
 #: src/window.rs
 msgid "Wavo needs a permission"
 msgstr "Wavo에 권한이 필요합니다"
+
+#: src/window.rs
+msgid "Wavo needs two permissions"
+msgstr "Wavo에 두 가지 권한이 필요합니다"
+
+#: src/window.rs
+msgid "Wavo needs three permissions"
+msgstr "Wavo에 세 가지 권한이 필요합니다"
+
+#: src/window.rs
+msgid "System Audio"
+msgstr "시스템 오디오"
 
 #: src/window.rs
 msgid "Accessibility"
@@ -1331,37 +1679,16 @@ msgid "Back to the default shortcut"
 msgstr "기본 단축키로 되돌리기"
 
 #: src/window.rs
-msgid "Download more…"
-msgstr "더 다운로드…"
-
-#: src/window.rs
-msgid "Auto-detect"
-msgstr "자동 감지"
-
-#: src/window.rs
 msgid "Keyboard layout"
 msgstr "입력 소스"
-
-#: src/window.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang}(이 모델의 대상 언어 아님)"
 
 #: src/window.rs
 msgid "Default model"
 msgstr "기본 모델"
 
 #: src/window.rs
-msgid "Model"
-msgstr "모델"
-
-#: src/window.rs
 msgid "Download a Model…"
 msgstr "모델 다운로드…"
-
-#: src/window.rs
-msgid "Language"
-msgstr "언어"
 
 #: src/window.rs
 #, rust-format
@@ -1607,11 +1934,6 @@ msgstr "기록 보관"
 
 #: src/window.rs
 #, rust-format
-msgid "Show in {app}"
-msgstr "{app}에서 보기"
-
-#: src/window.rs
-#, rust-format
 msgid "Exported · {size}"
 msgstr "내보냄 · {size}"
 
@@ -1683,10 +2005,6 @@ msgstr ""
 "녹음: 기록에 있는 모든 받아쓰기의 오디오로, 하루에 폴더 하나씩 저장됩니다. 기"
 "록에서 받아쓰기를 삭제하면 녹음도 함께 삭제됩니다.\n"
 "{recordings}"
-
-#: src/window.rs
-msgid "Recordings"
-msgstr "녹음"
 
 #: src/window.rs
 msgid "Launch at login"
@@ -1981,11 +2299,6 @@ msgstr " · {rate}MB/s"
 #: src/window.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine용으로 준비 중…"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "다운로드할 수 없음: {e}"
 
 #: src/window.rs
 msgid "Download"
