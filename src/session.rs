@@ -1919,6 +1919,11 @@ impl<O: TextOutput> Controller<O> {
         self.waits_for = Some(engine::detector());
         return;
       };
+      let diarizer = self.config.hub.find(engine::diarizer().name);
+      if self.settings.meetings_speakers && diarizer.is_none() {
+        self.waits_for = Some(engine::diarizer());
+        return;
+      }
 
       let shared = self.engine().is_ok_and(|l| l.path == path);
       if !shared && self.dictation.is_some() {
@@ -1945,7 +1950,7 @@ impl<O: TextOutput> Controller<O> {
           files.done(&chunk, Vec::new()).map(|()| None)
         }
         Ok(Some(chunk)) => Ok(Some(chunk)),
-        Ok(None) if !self.diarized() => return,
+        Ok(None) if !self.diarized(diarizer.as_deref()) => return,
         Ok(None) if self.meeting_transcribed() => continue,
         Ok(None) => return,
         Err(e) => Err(e),
@@ -1995,19 +2000,12 @@ impl<O: TextOutput> Controller<O> {
   }
 
   /// The meeting's "Them" is told apart by voice as [Settings::meetings_speakers] asks: its turns
-  /// are on disk, or it needs none (no words); else the diarizer runs over it on a thread of its
-  /// own, which a dictation needn't wait for, once the model is downloaded.
-  fn diarized(&mut self) -> bool {
+  /// are on disk, or it needs none (no words); else the diarizer's `model` runs over it on a thread
+  /// of its own, which a dictation needn't wait for.
+  fn diarized(&mut self, model: Option<&Path>) -> bool {
     let t = self.transcription.as_mut().unwrap();
-    if !self.settings.meetings_speakers || !t.files.needs_turns() {
-      return true;
-    }
-
-    let model = engine::diarizer();
-    let Some(path) = self.config.hub.find(model.name) else {
-      self.waits_for = Some(model);
-      return false;
-    };
+    let model = model.filter(|_| self.settings.meetings_speakers && t.files.needs_turns());
+    let Some(path) = model.map(Path::to_owned) else { return true };
 
     if !mem::replace(&mut t.diarizing, true) {
       let (dir, loader, tx) = (t.files.dir.clone(), self.config.loader.clone(), self.tx.clone());
@@ -4030,7 +4028,9 @@ mod tests {
 
     let dir = record_meeting(&s, 3.2);
     s.update_where("the wait", |u| u.status.meetings.waits_for == Some(diarizer));
-    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Transcribing);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
+    assert_eq!(s.models.runs().len(), 0);
     download(&s.hub, diarizer.name);
     s.handle.check_model();
     transcribed(&dir);
