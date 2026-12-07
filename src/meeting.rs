@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::audio::{self, Clip, SAMPLE_RATE, Source, Subscription, Tee, WavSink};
-use crate::engine::Word;
+use crate::engine::{Loader, Turn, Word};
 use crate::history::{local_time, now_ms};
 use crate::meeting_text::{self, Options};
 use crate::track::{self, Clock, Track};
@@ -28,6 +28,8 @@ pub const MANIFEST: &str = "meeting.json";
 pub const ME: &str = "me.wav";
 pub const THEM: &str = "them.wav";
 pub const TRANSCRIPT: &str = "transcript.md";
+/// Who speaks when in "Them": the diarizer's turns, kept for a transcript written again.
+pub const TURNS: &str = "them.turns.json";
 /// The files are synced and the manifest written this often: a power loss costs at most this.
 const SYNC: Duration = Duration::from_secs(10);
 /// Saves that fail in a row before the meeting stops: one is tried again at the next (a manifest a
@@ -816,11 +818,24 @@ impl Transcribing {
     (done * 50.0 / self.manifest.duration_ms.max(1) as f64).min(100.0) as u8
   }
 
-  /// The words into `transcript.md`, then `done`; the transcript's path. A `done` that wasn't
-  /// saved goes on from the last save at the next start, which writes the transcript again.
+  /// "Them" has words to tell apart by voice ([diarize]), and no turns yet.
+  pub fn needs_turns(&self) -> bool {
+    let words = fs::metadata(self.dir.join(Side::Them.words())).map_or(0, |m| m.len());
+    words > 0 && !self.dir.join(TURNS).exists()
+  }
+
+  /// The words into `transcript.md`, with "Them"'s voices as [Options::speakers] asks, then
+  /// `done`; the transcript's path. A `done` that wasn't saved goes on from the last save at the
+  /// next start, which writes the transcript again.
   pub fn finish(&mut self, options: Options) -> Result<PathBuf> {
     let (me, them) = (words(&self.dir, Side::Me)?, words(&self.dir, Side::Them)?);
-    let parts = meeting_text::parts(&self.manifest, &me, &them, options);
+    let file = self.dir.join(TURNS);
+    let turns: Vec<Turn> = match options.speakers && file.exists() {
+      true => serde_json::from_slice(&fs::read(&file)?)
+        .with_context(|| format!("parse {}", file.display()))?,
+      false => Vec::new(),
+    };
+    let parts = meeting_text::parts(&self.manifest, &me, &them, &turns, options);
     let text = meeting_text::markdown(&self.manifest, &parts);
     let path = self.dir.join(TRANSCRIPT);
     replace(&path, text.as_bytes())?;
@@ -828,6 +843,17 @@ impl Transcribing {
     self.save()?;
     Ok(path)
   }
+}
+
+/// Who speaks when in the meeting's "Them", by the diarization model in `model`, into [TURNS]:
+/// the whole track at once, as the model numbers the voices within one run.
+pub fn diarize(dir: &Path, loader: &dyn Loader, model: &Path) -> Result<()> {
+  let pcm = audio::read_wav(&dir.join(THEM))?;
+  let started = Instant::now();
+  let turns = loader.diarize(model, &pcm)?;
+  let seconds = pcm.len() / SAMPLE_RATE as usize;
+  info!("meeting: {seconds} s of \"Them\" diarized in {:.1?}", started.elapsed());
+  replace(&dir.join(TURNS), &serde_json::to_vec(&turns)?)
 }
 
 /// A track's words so far, in order.
@@ -884,7 +910,8 @@ mod tests {
   use crate::engine::{Loader, Wavo};
   use crate::meeting_text::Part;
   use crate::testing::{
-    TempDir, bursts, fixture, model_call, model_en, model_vad, poll, sounds, wer, write_wav,
+    TempDir, bursts, fixture, model_call, model_diarizer, model_en, model_vad, poll, sounds, wer,
+    write_wav,
   };
 
   /// `seconds` of a quiet floor, a click at `click` s.
@@ -1173,8 +1200,8 @@ mod tests {
         Part::NoMic { from_ms, to_ms } => Some((*from_ms, *to_ms)),
         _ => None,
       };
-      let options = Options { echo: true, dictations: true };
-      let parts = meeting_text::parts(&recovered, &[], &[], options);
+      let options = Options { echo: true, dictations: true, speakers: true };
+      let parts = meeting_text::parts(&recovered, &[], &[], &[], options);
       let got: Vec<_> = parts.iter().filter_map(no_mic).collect();
       let from = if first_ms.is_none() { Some(0) } else { want };
       assert_eq!(got, Vec::from_iter(from.map(|from| (from, 10_000))), "{name}");
@@ -1317,7 +1344,7 @@ mod tests {
     };
     near(starts(Side::Me), at(&me));
     near(starts(Side::Them), at(&them));
-    t.finish(Options { echo: true, dictations: true }).unwrap();
+    t.finish(Options { echo: true, dictations: true, speakers: true }).unwrap();
     assert_eq!(Manifest::load(&dir).unwrap().state, State::Done);
     assert!(fs::read_to_string(dir.join(TRANSCRIPT)).unwrap().contains("**Them** [00:00:05] w"));
 
@@ -1339,15 +1366,17 @@ mod tests {
   #[derive(Deserialize)]
   struct Turn {
     side: String,
+    voice: String,
     start_ms: u64,
   }
 
   /// The call of `make fixtures` through `model` cut by the voice activity detector, as the app's
-  /// meetings are, "Them" also in "Me" at ×0.4 and 60 ms later as a microphone hears the speakers:
-  /// each track's WER alone and in the transcript with the echo
-  /// dropped and kept, and the utterances' starts against the turns'. `strict`: with the echo
-  /// dropped "Me" is within 5 points of its WER alone, and kept it is far worse; "Them" too; the
-  /// utterances are the turns, in order and within ±0.5 s.
+  /// meetings are, "Them" also in "Me" at ×0.4 and 60 ms later as a microphone hears the speakers,
+  /// and "Them"'s two voices told apart by the diarizer: each track's WER alone and in the
+  /// transcript with the echo dropped and kept, and the utterances' starts and voices against the
+  /// turns'. `strict`: with the echo dropped "Me" is within 5 points of its WER alone, and kept it
+  /// is far worse; "Them" too; the utterances are the turns, in order and within ±0.5 s, and each
+  /// voice of "Them" is a speaker of its own.
   fn call(name: &str, model: &Path, strict: bool) {
     let home = TempDir::new(name);
     let dir = home.path().join("call");
@@ -1379,8 +1408,13 @@ mod tests {
     }
 
     let (me_words, them_words) = (words(&dir, Side::Me).unwrap(), words(&dir, Side::Them).unwrap());
+    let started = Instant::now();
+    let speakers = Wavo.diarize(&model_diarizer(), &them.pcm).unwrap();
+    let seconds = them.pcm.len() as f64 / 16000.0;
+    eprintln!("{name}: {seconds:.1} s of \"Them\" diarized in {:.2?}", started.elapsed());
     let parts = |echo| {
-      meeting_text::parts(&t.manifest, &me_words, &them_words, Options { echo, dictations: true })
+      let options = Options { echo, dictations: true, speakers: true };
+      meeting_text::parts(&t.manifest, &me_words, &them_words, &speakers, options)
     };
     let said = |parts: &[Part], side: Side| {
       let text = |p: &Part| match p {
@@ -1416,15 +1450,16 @@ mod tests {
         .unwrap(),
     )
     .unwrap();
-    let utterances: Vec<(Side, u64)> = (on.iter())
+    let utterances: Vec<(Side, u64, Option<u32>)> = (on.iter())
       .filter_map(|p| match p {
-        Part::Said { side, start_ms, .. } => Some((*side, *start_ms)),
+        Part::Said { side, start_ms, speaker, .. } => Some((*side, *start_ms, *speaker)),
         _ => None,
       })
       .collect();
-    for ((side, start), turn) in utterances.iter().zip(&turns) {
+    for ((side, start, speaker), turn) in utterances.iter().zip(&turns) {
       let off = *start as i64 - turn.start_ms as i64;
-      eprintln!("{name}: {side:?} at {start} ms, its turn at {} ms: {off:+} ms", turn.start_ms);
+      let at = turn.start_ms;
+      eprintln!("{name}: {side:?} {speaker:?} at {start} ms, its turn at {at} ms: {off:+} ms");
     }
 
     if strict {
@@ -1440,6 +1475,17 @@ mod tests {
       assert!(utterances.iter().map(|u| u.0).eq(sides), "{utterances:?}");
       let near = utterances.iter().zip(&turns).all(|(u, t)| u.1.abs_diff(t.start_ms) <= 500);
       assert!(near, "{utterances:?}");
+      // A speaker for each voice of "Them", another for each, none for "Me".
+      let mut voices: Vec<(&str, Option<u32>)> = Vec::new();
+      for (u, t) in utterances.iter().zip(&turns) {
+        assert_eq!(u.2.is_none(), u.0 == Side::Me, "{utterances:?}");
+        if u.0 == Side::Them && !voices.contains(&(&t.voice, u.2)) {
+          voices.push((&t.voice, u.2));
+        }
+      }
+
+      let speakers: std::collections::HashSet<_> = voices.iter().map(|v| v.1).collect();
+      assert!(voices.len() == 2 && speakers.len() == 2, "{voices:?}");
     }
   }
 

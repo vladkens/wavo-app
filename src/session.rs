@@ -393,8 +393,9 @@ pub struct Meetings {
   pub unfinished: Vec<Unfinished>,
   /// How much of the meeting being transcribed is done, in percent.
   pub transcribing: Option<u8>,
-  /// A stopped meeting waits for the voice activity detector ([engine::detector]) to download.
-  pub waits_for_vad: bool,
+  /// A stopped meeting waits for a model of meetings to download: the voice activity detector
+  /// ([engine::detector]), or the diarizer ([engine::diarizer]).
+  pub waits_for: Option<&'static ModelInfo>,
   /// Their transcription failed: each waits for the person's Try Again or Delete.
   pub failed: Vec<Failed>,
   /// The last one's transcript.
@@ -551,6 +552,8 @@ enum Msg {
   Prepared(PathBuf),
   /// The computer goes to sleep, or woke ([Handle::asleep]).
   Asleep(bool),
+  /// The meeting in this folder had its "Them" diarized, or why not.
+  Diarized(PathBuf, Result<(), String>),
   Quit,
 }
 
@@ -607,7 +610,7 @@ impl Session {
       stopped: Vec::new(),
       transcription: None,
       meeting_next: false,
-      waits_for_vad: false,
+      waits_for: None,
       meeting_engine: None,
       failed: Vec::new(),
       last_meeting: None,
@@ -746,6 +749,8 @@ struct Pasted<T> {
 struct MeetingText {
   files: Transcribing,
   chunk: Option<(Chunk, Job)>,
+  /// Its "Them" is being diarized on a thread of its own ([Msg::Diarized]).
+  diarizing: bool,
 }
 
 /// A dictation's span in the meeting recording meanwhile, on the meeting's clock.
@@ -840,8 +845,8 @@ struct Controller<O: TextOutput> {
   transcription: Option<MeetingText>,
   /// A chunk without speech was done: the loop comes back at once for the next, after what waits.
   meeting_next: bool,
-  /// [Meetings::waits_for_vad]
-  waits_for_vad: bool,
+  /// [Meetings::waits_for]
+  waits_for: Option<&'static ModelInfo>,
   /// The engine of the meetings' model when it is another than the dictation's.
   meeting_engine: Option<Loaded>,
   failed: Vec<Failed>,
@@ -1015,6 +1020,13 @@ impl<O: TextOutput> Controller<O> {
         (Some(m), false) => m.wake(),
         (None, _) => {}
       },
+      Msg::Diarized(dir, result) => {
+        let Some(t) = self.transcription.as_mut().filter(|t| t.files.dir == dir) else { return };
+        t.diarizing = false;
+        if let Err(e) = result {
+          self.meeting_failed(e);
+        }
+      }
       Msg::Quit => unreachable!("handled by the loop"),
     }
   }
@@ -1896,15 +1908,15 @@ impl<O: TextOutput> Controller<O> {
   /// The oldest stopped meeting's next chunk goes to the engine as a background job cut by the
   /// voice activity detector, one at a time: the dictation's engine when it has the meetings'
   /// model, else their own, which gets none while a dictation runs and ends with the meeting's
-  /// text. A chunk without speech is done as it is, one a turn of the loop. Without a model or the
-  /// detector it waits.
+  /// text. A chunk without speech is done as it is, one a turn of the loop. Its "Them" is diarized
+  /// last ([Controller::diarized]). Without a model, the detector or the diarizer it waits.
   fn transcribe_meetings(&mut self) {
-    self.waits_for_vad = false;
+    self.waits_for = None;
     while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) && !self.meeting_next {
       let Some(dir) = self.stopped.first().cloned() else { return };
       let Some((path, info)) = self.meeting_model() else { return };
       let Some(vad) = self.config.hub.find(engine::detector().name) else {
-        self.waits_for_vad = true;
+        self.waits_for = Some(engine::detector());
         return;
       };
 
@@ -1915,7 +1927,9 @@ impl<O: TextOutput> Controller<O> {
 
       if self.transcription.is_none() {
         match Transcribing::open(&dir) {
-          Ok(files) => self.transcription = Some(MeetingText { files, chunk: None }),
+          Ok(files) => {
+            self.transcription = Some(MeetingText { files, chunk: None, diarizing: false })
+          }
           Err(e) => {
             self.meeting_failed(format!("{e:#}"));
             continue;
@@ -1931,6 +1945,7 @@ impl<O: TextOutput> Controller<O> {
           files.done(&chunk, Vec::new()).map(|()| None)
         }
         Ok(Some(chunk)) => Ok(Some(chunk)),
+        Ok(None) if !self.diarized() => return,
         Ok(None) if self.meeting_transcribed() => continue,
         Ok(None) => return,
         Err(e) => Err(e),
@@ -1979,6 +1994,33 @@ impl<O: TextOutput> Controller<O> {
     }
   }
 
+  /// The meeting's "Them" is told apart by voice as [Settings::meetings_speakers] asks: its turns
+  /// are on disk, or it needs none (no words); else the diarizer runs over it on a thread of its
+  /// own, which a dictation needn't wait for, once the model is downloaded.
+  fn diarized(&mut self) -> bool {
+    let t = self.transcription.as_mut().unwrap();
+    if !self.settings.meetings_speakers || !t.files.needs_turns() {
+      return true;
+    }
+
+    let model = engine::diarizer();
+    let Some(path) = self.config.hub.find(model.name) else {
+      self.waits_for = Some(model);
+      return false;
+    };
+
+    if !mem::replace(&mut t.diarizing, true) {
+      let (dir, loader, tx) = (t.files.dir.clone(), self.config.loader.clone(), self.tx.clone());
+      let diarize = move || {
+        let result = engine::guarded(|| meeting::diarize(&dir, &*loader, &path));
+        let _ = tx.send(Msg::Diarized(dir, result));
+      };
+      thread::Builder::new().name("diarize".into()).spawn(diarize).expect("spawn the diarizer");
+    }
+
+    false
+  }
+
   /// Both tracks are transcribed: the meeting is done, unless a dictation in it has yet to go
   /// into its manifest.
   fn meeting_transcribed(&mut self) -> bool {
@@ -1988,8 +2030,12 @@ impl<O: TextOutput> Controller<O> {
     }
 
     let mut t = self.transcription.take().unwrap();
-    let options =
-      Options { echo: self.settings.meetings_echo, dictations: self.settings.meetings_dictations };
+    let s = &self.settings;
+    let options = Options {
+      echo: s.meetings_echo,
+      dictations: s.meetings_dictations,
+      speakers: s.meetings_speakers,
+    };
     match t.files.finish(options) {
       Ok(path) => self.last_meeting = Some(path),
       Err(e) => {
@@ -2303,7 +2349,7 @@ impl<O: TextOutput> Controller<O> {
       meetings: Meetings {
         unfinished: self.unfinished.clone(),
         transcribing: self.transcription.as_ref().map(|t| t.files.percent()),
-        waits_for_vad: self.waits_for_vad,
+        waits_for: self.waits_for,
         failed: self.failed.clone(),
         last: self.last_meeting.clone(),
       },
@@ -2601,8 +2647,8 @@ mod tests {
     }
   }
 
-  /// A session in a temp home recording `mic`, with `models` of wavo's and its voice activity
-  /// detector in its Hugging Face cache.
+  /// A session in a temp home recording `mic`, with `models` of wavo's, its voice activity detector
+  /// and its diarizer in its Hugging Face cache.
   struct InProcess {
     home: TempDir,
     hub: Hub,
@@ -2636,7 +2682,7 @@ mod tests {
       models: &[&str],
     ) -> Self {
       let hub = Hub::at(home.path().join("hub"));
-      for name in models.iter().chain(&[engine::detector().name]) {
+      for name in models.iter().chain(&[engine::detector().name, engine::diarizer().name]) {
         download(&hub, name);
       }
 
@@ -3952,7 +3998,7 @@ mod tests {
       InProcess::start("session-meeting-no-vad", &no_preview(), Some(&mic), "", &["gigaam-v3"]);
     fs::remove_file(s.hub.find(engine::detector().name).unwrap()).unwrap();
     let dir = record_meeting(&s, 1.5);
-    s.update_where("the wait", |u| u.status.meetings.waits_for_vad);
+    s.update_where("the wait", |u| u.status.meetings.waits_for == Some(engine::detector()));
     thread::sleep(Duration::from_millis(300));
     assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Stopped);
     assert_eq!(s.models.runs().len(), 0);
@@ -3960,7 +4006,42 @@ mod tests {
     s.handle.check_model();
     transcribed(&dir);
     assert_eq!(word_starts(&dir, Side::Me).len(), 1);
-    s.update_where("no wait", |u| !u.status.meetings.waits_for_vad);
+    s.update_where("no wait", |u| u.status.meetings.waits_for.is_none());
+  }
+
+  /// "Them" told apart by voice: a stopped meeting waits for the diarizer as for the detector, then
+  /// its two voices are "Them 1" and "Them 2", "Me" as it was. With the setting off it waits for
+  /// nothing, and "Them" is one.
+  #[test]
+  fn them_is_told_apart_by_voice() {
+    let mic = bursts(10.0, &[0.8]);
+    let s = InProcess::start("session-speakers", &no_preview(), Some(&mic), "hi", &["parakeet-v3"]);
+    // A quieter second voice for the fake diarizer; pauses past 400 ms, which the track keeps.
+    let mut them = bursts(10.0, &[0.2, 1.4, 2.6]);
+    them[22_400..30_400].iter_mut().for_each(|s| *s *= 0.6);
+    write_wav(&s.home.path().join("system.wav"), &them);
+    let diarizer = engine::diarizer();
+    fs::remove_file(s.hub.find(diarizer.name).unwrap()).unwrap();
+    let labels = |dir: &Path| -> Vec<String> {
+      let text = fs::read_to_string(dir.join(meeting::TRANSCRIPT)).unwrap();
+      let label = |l: &str| Some(l.strip_prefix("**")?.split_once("**")?.0.to_owned());
+      text.lines().filter_map(label).collect()
+    };
+
+    let dir = record_meeting(&s, 3.2);
+    s.update_where("the wait", |u| u.status.meetings.waits_for == Some(diarizer));
+    assert_eq!(Manifest::load(&dir).unwrap().state, meeting::State::Transcribing);
+    download(&s.hub, diarizer.name);
+    s.handle.check_model();
+    transcribed(&dir);
+    assert_eq!(labels(&dir), ["Them 1", "Me", "Them 2", "Them 1"]);
+    assert!(dir.join(meeting::TURNS).exists());
+
+    s.handle.edit_settings(|s| s.meetings_speakers = false);
+    let dir = record_meeting(&s, 3.2);
+    transcribed(&dir);
+    assert_eq!(labels(&dir), ["Them", "Me"]);
+    assert_eq!(s.models.diarizations(), 1);
   }
 
   /// Dictations during a meeting go through its microphone: their spans, apps and texts go into

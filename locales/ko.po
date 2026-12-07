@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 08:53+0200\n"
+"POT-Creation-Date: 2026-12-08 01:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -378,6 +378,12 @@ msgstr "회의 {date}"
 msgid "Me"
 msgstr "나"
 
+#. Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+#: src/meeting_text.rs
+#, rust-format
+msgid "Them {n}"
+msgstr "상대방 {n}"
+
 #: src/meeting_text.rs
 msgid "Them"
 msgstr "상대방"
@@ -479,8 +485,8 @@ msgid "Transcript of {when} failed…"
 msgstr "{when} 녹취록을 만들지 못했습니다…"
 
 #: src/menu.rs
-msgid "Transcript waits for the speech detector…"
-msgstr "녹취록이 음성 감지기를 기다리는 중…"
+msgid "Transcript waits for a download…"
+msgstr "녹취록이 다운로드를 기다리는 중…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1399,8 +1405,10 @@ msgid ""
 "Moonshine doesn’t time words, so with it most of the echo stays and some of "
 "your own words may go."
 msgstr ""
-"헤드폰 없이 사용하면 마이크가 스피커에서 나오는 통화 소리도 듣습니다. 잠시 후 ‘나’에 다시 들어온 ‘상대방’의 단어는 ‘나’에서 "
-"제거됩니다. Moonshine은 단어의 시간을 표시하지 않으므로 에코 대부분이 남고 내 단어 일부가 사라질 수 있습니다."
+"헤드폰 없이 사용하면 마이크가 스피커에서 나오는 통화 소리도 듣습니다. 잠시 "
+"후 ‘나’에 다시 들어온 ‘상대방’의 단어는 ‘나’에서 제거됩니다. Moonshine은 단어"
+"의 시간을 표시하지 않으므로 에코 대부분이 남고 내 단어 일부가 사라질 수 있습"
+"니다."
 
 #: src/window.rs
 msgid ""
@@ -1607,6 +1615,23 @@ msgstr ""
 #: src/window.rs
 msgid "Speech detector"
 msgstr "음성 감지기"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
+"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
+"“Me”, your microphone, is never split. Its {size} download comes with the "
+"first meeting, and a transcript waits for it."
+msgstr ""
+"Nemotron Diarization은 ‘상대방’에서 최대 8명의 목소리를 구분합니다. 목소리가 "
+"하나면 ‘상대방’ 그대로, 둘 이상이면 처음 말한 순서대로 ‘상대방 1’, ‘상대방 "
+"2’…가 됩니다. 내 마이크인 ‘나’는 나뉘지 않습니다. 첫 회의 때 다운로드되며"
+"({size}), 녹취록은 이를 기다립니다."
+
+#: src/window.rs
+msgid "Tell speakers apart"
+msgstr "화자 구분"
 
 #: src/window.rs
 #, rust-format

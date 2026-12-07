@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use wavo::Backend;
 
 use crate::audio::{Clip, SAMPLE_RATE, WavSink, read_wav};
-use crate::engine::{Heard, Loader, Model, SpeechModel, Vad, Word};
+use crate::engine::{Heard, Loader, Model, SpeechModel, Turn, Vad, Word};
 use crate::history::DB_FILE;
 
 /// A fresh directory under the system temp dir, removed on drop.
@@ -152,6 +152,12 @@ pub fn model_vad() -> PathBuf {
   test_model("WAVO_TEST_VAD", "gigaam-vad")
 }
 
+/// The diarizer meetings tell "Them"'s voices apart with: `$WAVO_TEST_DIARIZER`, else
+/// nemotron-diarization from the Hugging Face cache.
+pub fn model_diarizer() -> PathBuf {
+  test_model("WAVO_TEST_DIARIZER", "nemotron-diarization")
+}
+
 fn test_model(var: &str, name: &str) -> PathBuf {
   if let Some(path) = env::var_os(var) {
     return path.into();
@@ -177,8 +183,8 @@ pub fn download(hub: &wavo::hub::Hub, name: &str) -> PathBuf {
 
 /// A stand-in for wavo: it loads any file but one that is gone or starts with `BROKEN`, cuts the
 /// audio with [`wavo::split`] at its window, or with a voice activity detector into its stretches
-/// of sound ([sounds]) cut at its window, and answers each piece with its text. Clones share the
-/// counters.
+/// of sound ([sounds]) cut at its window, and answers each piece with its text. Its diarizer gives
+/// a turn per stretch of sound, the voice told by how loud it is. Clones share the counters.
 #[derive(Clone)]
 pub struct FakeModels {
   text: String,
@@ -190,6 +196,7 @@ pub struct FakeModels {
   /// Whether each job was cut by a voice activity detector, in order.
   vad_jobs: Arc<Mutex<Vec<bool>>>,
   vad_loads: Arc<AtomicUsize>,
+  diarizations: Arc<AtomicUsize>,
   panic_next: Arc<AtomicBool>,
   /// Runs of a model loaded for the Neural Engine fail, as Core ML may.
   ane_fails: Arc<AtomicBool>,
@@ -220,6 +227,7 @@ impl FakeModels {
       runs: Arc::default(),
       vad_jobs: Arc::default(),
       vad_loads: Arc::default(),
+      diarizations: Arc::default(),
       panic_next: Arc::default(),
       ane_fails: Arc::default(),
       ane_load_fails: Arc::default(),
@@ -267,6 +275,10 @@ impl FakeModels {
 
   pub fn vad_loads(&self) -> usize {
     self.vad_loads.load(Ordering::SeqCst)
+  }
+
+  pub fn diarizations(&self) -> usize {
+    self.diarizations.load(Ordering::SeqCst)
   }
 
   /// The next run panics, as a bug in wavo would.
@@ -337,6 +349,27 @@ impl Loader for FakeModels {
 
     self.vad_loads.fetch_add(1, Ordering::SeqCst);
     Ok(Vad::Fake)
+  }
+
+  /// A turn per stretch of sound ([sounds]), its voice by its loudest sample to a tenth, voices
+  /// numbered as they first come.
+  fn diarize(&self, path: &Path, pcm: &[f32]) -> anyhow::Result<Vec<Turn>> {
+    if fs::read(path)?.starts_with(b"BROKEN") {
+      anyhow::bail!("not a diarization model");
+    }
+
+    self.diarizations.fetch_add(1, Ordering::SeqCst);
+    let mut levels = Vec::new();
+    let mut turn = |w: Word| {
+      let samples = &pcm[w.start_ms as usize * 16..(w.end_ms as usize * 16).min(pcm.len())];
+      let level = (samples.iter().fold(0.0f32, |m, s| m.max(s.abs())) * 10.0).round() as u32;
+      let speaker = levels.iter().position(|l| *l == level).unwrap_or_else(|| {
+        levels.push(level);
+        levels.len() - 1
+      });
+      Turn { speaker: speaker as u32, start_ms: w.start_ms, end_ms: w.end_ms }
+    };
+    Ok(sounds(pcm, "").into_iter().map(&mut turn).collect())
   }
 
   fn ane_ready(&self, _path: &Path) -> bool {

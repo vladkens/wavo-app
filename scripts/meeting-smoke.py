@@ -10,8 +10,8 @@ same path there (Windows: to C:/src/<n>-<its folder's name>, the guest's config 
 macOS: `make bundle` on the host, target/Wavo.app copied to the guest and allowed to record
 the system's audio (`trivm os grant`, after every copy: macOS ties a grant to the build). The call
 fixtures come from `make fixtures`, the model (gigaam-multilingual-v2: English and a time for each
-word) from the host's Hugging Face cache into the guest's, the voice activity detector taken out of
-it, so the first meeting downloads it. Each run starts the app on the guest's
+word) from the host's Hugging Face cache into the guest's, the voice activity detector and the
+diarizer taken out of it, so the first meeting downloads them. Each run starts the app on the guest's
 desktop with a home of its own, `wavo-app meeting start`, then plays the call: "Me" into the
 guest's microphone with `trivm mic` (macOS: `WAVO_FAKE_MIC`, as a tap of every app would hear
 trivm's player too), "Them" into the default output with `pw-play` (`paplay`, `afplay`;
@@ -20,7 +20,8 @@ start there, and "Me" as it begins); `meeting stop`, and the transcript is waite
 
   main    each track holds its side's fixture whole, as long as the meeting, nothing dropped (in
           a macOS VM "Them" up to 2%: its Core Audio drops I/O cycles of the tap, which the app
-          fills with silence); the turns in order; each side's WER; no words of "Them" in "Me".
+          fills with silence); the turns in order; each side's WER; no words of "Them" in "Me";
+          each of the two voices of "Them" under a label of its own, "Me" never numbered.
   echo    `module-loopback` from the sink's monitor into the microphone, so "Me" hears the call:
           "Them" in "Me" about the loopback's latency later; with the echo setting on no words of
           "Them" in "Me", with it off they are there (two meetings). Linux only: on macOS the
@@ -73,7 +74,9 @@ TRIVM = os.environ.get("TRIVM", "trivm")
 MODEL = "gigaam-multilingual-v2"
 MODEL_REPO = "models--vladkens--gigaam-multilingual-v2-e2e-rnnt-gguf"
 VAD = "gigaam-vad"
-VAD_REPO = "models--vladkens--gigaam-vad-gguf"
+DIARIZER = "nemotron-diarization"
+# The models the first meeting downloads.
+MEETING_REPOS = ["models--vladkens--gigaam-vad-gguf", "models--mudler--Nemotron-3-Diarization-GGUF"]
 HF_HUB = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
 # In the guest, Linux's; main() sets macOS's or Windows'.
 MAC = False
@@ -375,12 +378,13 @@ def model(vm: str) -> None:
 
 
 def no_detector(vm: str) -> None:
-    """The voice activity detector out of the guest's Hugging Face cache."""
-    there = f"{HOME}/.cache/huggingface/hub/{VAD_REPO}"
-    if WIN:
-        sh(vm, f"if (Test-Path {q(there)}) {{ Remove-Item -Recurse -Force {q(there)} }}")
-    else:
-        sh(vm, f"rm -rf {there}")
+    """The voice activity detector and the diarizer out of the guest's Hugging Face cache."""
+    for repo in MEETING_REPOS:
+        there = f"{HOME}/.cache/huggingface/hub/{repo}"
+        if WIN:
+            sh(vm, f"if (Test-Path {q(there)}) {{ Remove-Item -Recurse -Force {q(there)} }}")
+        else:
+            sh(vm, f"rm -rf {there}")
 
 
 def reaches(vm: str) -> bool:
@@ -641,9 +645,31 @@ def wer(ref: str, hyp: str) -> float:
 
 
 def said(transcript: str) -> list[tuple[str, str]]:
-    """The transcript's utterances: (side, text)."""
-    found = re.findall(r"^\*\*(Me|Them)\*\* \[[\d:]+\] (?:\[[^\]]*\] )?(.*)$", transcript, re.M)
+    """The transcript's utterances: (side, text), "Them 1" and the others "them"."""
+    found = re.findall(r"^\*\*(Me|Them)(?: \d+)?\*\* \[[\d:]+\] (?:\[[^\]]*\] )?(.*)$", transcript,
+                       re.M)
     return [(side.lower(), text) for side, text in found]
+
+
+def speakers(c: Checks, out: Path, turns: list[dict], at: int) -> None:
+    """Each voice of "Them" under a label of its own, the label of the utterance that starts
+    nearest each of its turns ("Them"'s fixture `at` ms into its track); "Me" never numbered."""
+    text = (out / "transcript.md").read_text()
+    lines = re.findall(r"^\*\*(Me|Them)( \d+)?\*\* \[(\d+):(\d+):(\d+)\]", text, re.M)
+    c.check(not any(side == "Me" and n for side, n, *_ in lines), "\"Me\" never numbered")
+    them = [((int(h) * 60 + int(m)) * 60_000 + int(s) * 1000, f"Them{n}")
+            for side, n, h, m, s in lines if side == "Them"]
+    labels: dict[str, set[str]] = {}
+    for t in [t for t in turns if t["side"] == "them"]:
+        nearest = min(them, key=lambda u: abs(u[0] - t["start_ms"] - at), default=(0, "none"))
+        labels.setdefault(t["voice"], set()).add(nearest[1])
+
+    one = [next(iter(v)) for v in labels.values() if len(v) == 1]
+    c.check(len(one) == len(labels) == len(set(one)) and "Them" not in one,
+            f"each voice of \"Them\" under a label of its own: {labels}")
+    log_ = (out / "wavo.log").read_text(errors="replace") if (out / "wavo.log").is_file() else ""
+    for line in re.findall(r"\d+ s of \"Them\" diarized in \S+", log_):
+        print(f"       {line}")
 
 
 class Checks:
@@ -847,6 +873,7 @@ def main_run(vm: str, setup: dict, checks: list[Checks]) -> None:
     print(f"       \"Them\" played from {played:.0f} ms on the meeting's clock (the player's own "
           f"start included), in the track at {them_at} ms: {them_at - played:+.0f} ms")
     transcript(c, out, setup["turns"], None, {"me": me_at, "them": them_at})
+    speakers(c, out, setup["turns"], them_at)
     starts(out, setup["turns"], {"me": me_at, "them": them_at})
     checks.append(c)
 
@@ -964,7 +991,7 @@ def offline_run(vm: str, setup: dict, checks: list[Checks]) -> None:
         log("offline: skipped, Linux only")
         return
 
-    log(f"offline: no default route as the meeting records, no {VAD} in the cache")
+    log(f"offline: no default route as the meeting records, no {VAD} nor {DIARIZER} in the cache")
     no_detector(vm)
     route = sh(vm, "ip route show default").strip()
     c = Checks("offline")
@@ -1041,8 +1068,9 @@ def main() -> None:
         c = Checks("detector")
         first = RUNS[0] / "wavo.log"
         said_log = first.read_text(errors="replace") if first.is_file() else ""
-        c.check(f"model {VAD} downloaded" in said_log,
-                f"the first meeting downloaded {VAD} ({first})")
+        for name in [VAD, DIARIZER]:
+            c.check(f"model {name} downloaded" in said_log,
+                    f"the first meeting downloaded {name} ({first})")
         checks.append(c)
 
     failed = [f for c in checks for f in c.failed]

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 08:53+0200\n"
+"POT-Creation-Date: 2026-12-08 01:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -376,6 +376,12 @@ msgstr "会议 {date}"
 msgid "Me"
 msgstr "我"
 
+#. Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+#: src/meeting_text.rs
+#, rust-format
+msgid "Them {n}"
+msgstr "对方 {n}"
+
 #: src/meeting_text.rs
 msgid "Them"
 msgstr "对方"
@@ -477,8 +483,8 @@ msgid "Transcript of {when} failed…"
 msgstr "{when} 的转写失败…"
 
 #: src/menu.rs
-msgid "Transcript waits for the speech detector…"
-msgstr "转写正在等待语音检测器…"
+msgid "Transcript waits for a download…"
+msgstr "转写正在等待下载…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1388,9 +1394,9 @@ msgid ""
 "Moonshine doesn’t time words, so with it most of the echo stays and some of "
 "your own words may go."
 msgstr ""
-"不戴耳机时，麦克风也会听到扬声器里的通话：稍后回到“我”中的“对方”的词语会"
-"从“我”中去掉。Moonshine 不给词标时间，因此用它时大部分回声会留下"
-"，你自己的一些词也可能丢失。"
+"不戴耳机时，麦克风也会听到扬声器里的通话：稍后回到“我”中的“对方”的词语会从"
+"“我”中去掉。Moonshine 不给词标时间，因此用它时大部分回声会留下，你自己的一些"
+"词也可能丢失。"
 
 #: src/window.rs
 msgid ""
@@ -1586,6 +1592,22 @@ msgstr ""
 #: src/window.rs
 msgid "Speech detector"
 msgstr "语音检测器"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
+"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
+"“Me”, your microphone, is never split. Its {size} download comes with the "
+"first meeting, and a transcript waits for it."
+msgstr ""
+"Nemotron Diarization 会在“对方”中区分最多 8 个声音：只有一个声音时仍为“对"
+"方”，两个或以上时按首次发言的顺序标为“对方 1”“对方 2”…。“我”是你的麦克风，从"
+"不拆分。它（{size}）随第一次会议下载，转写会等待它。"
+
+#: src/window.rs
+msgid "Tell speakers apart"
+msgstr "区分说话人"
 
 #: src/window.rs
 #, rust-format
