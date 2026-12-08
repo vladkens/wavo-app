@@ -404,7 +404,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Unload => _ = with_app(App::unload),
     Action::RecordMeeting => {
       _ = with_app(|app| {
-        app.pull_vad();
+        app.pull_meetings();
         app.request(Request::StartMeeting);
       })
     }
@@ -423,7 +423,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Models))
     }
-    Action::Warning(Warn::Vad) => open_window(main, Some(Page::Meetings)),
+    Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
     Action::History => open_window(main, Some(Page::History)),
     Action::Settings => open_window(main, None),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
@@ -633,8 +633,8 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 
 /// Redraws the settings window if it is open, for progress: not retried while the window is busy,
 /// where it piles up.
-/// Downloads `model` into `hub`, as the Models page shows it; the voice activity detector's end
-/// tells the session too, whose meetings may wait for it.
+/// Downloads `model` into `hub`, as the Models page shows it; the end of a model of meetings, the
+/// voice activity detector or the diarizer, tells the session too, whose meetings may wait for it.
 fn pull(downloads: &Downloads, hub: Hub, handle: &Handle, model: &'static ModelInfo) {
   let handle = handle.clone();
   downloads.pull(hub, model, move |ended| {
@@ -642,7 +642,7 @@ fn pull(downloads: &Downloads, hub: Hub, handle: &Handle, model: &'static ModelI
       return redraw();
     }
 
-    if model.vad() {
+    if model.vad() || model.diarization() {
       handle.check_model();
     }
 
@@ -719,10 +719,11 @@ impl App {
       self.ask_system_audio();
     }
 
-    // A meeting that waits for the voice activity detector gets its download again after a
-    // restart; a failed one waits for Retry or the next Record Meeting.
-    if status.meetings.waits_for_vad && self.downloads.get(engine::detector().name).is_none() {
-      self.pull_vad();
+    // Its download again after a restart or the setting turned on; a failed one waits for Retry.
+    if let Some(model) = status.meetings.waits_for
+      && self.downloads.get(model.name).is_none()
+    {
+      pull(&self.downloads, self.hub.clone(), &self.handle, model);
     }
 
     // No idle sleep nor App Nap while a meeting records or is transcribed.
@@ -850,11 +851,14 @@ impl App {
   }
 
   /// `request` to the session on a thread: a meeting opens its sources meanwhile.
-  /// Downloads the voice activity detector meetings are cut by, unless it is on disk.
-  fn pull_vad(&self) {
-    let vad = engine::detector();
-    if self.hub.find(vad.name).is_none() {
-      pull(&self.downloads, self.hub.clone(), &self.handle, vad);
+  /// Downloads the models of meetings not on disk: the voice activity detector they are cut by,
+  /// and the diarizer while [Settings::meetings_speakers] is on.
+  fn pull_meetings(&self) {
+    let speakers = self.update.as_ref().is_some_and(|u| u.settings.meetings_speakers);
+    for model in [engine::detector()].into_iter().chain(speakers.then(engine::diarizer)) {
+      if self.hub.find(model.name).is_none() {
+        pull(&self.downloads, self.hub.clone(), &self.handle, model);
+      }
     }
   }
 

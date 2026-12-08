@@ -84,10 +84,8 @@ fn folders(info: &AppInfo, home: PathBuf) -> Vec<PathBuf> {
 pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
   let home = crate::home();
   let hub = Hub::new();
-  let mut models = if shares(&INFO) { crate::engine::downloaded(&hub) } else { Vec::new() };
-  // The voice activity detector meetings downloaded.
-  let vad = crate::engine::detector();
-  models.extend(hub.find(vad.name).filter(|_| shares(&INFO)).map(|path| (vad, path)));
+  // With the voice activity detector and the diarizer meetings downloaded.
+  let models = if shares(&INFO) { hub.downloaded() } else { Vec::new() };
   let mut paths: Vec<PathBuf> =
     folders(&INFO, home.clone()).into_iter().filter(|p| p.exists()).collect();
   paths.extend(uninstall::app_path().filter(|_| shares(&INFO)));

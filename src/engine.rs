@@ -46,6 +46,14 @@ pub fn detector() -> &'static ModelInfo {
   hub::MODELS.iter().find(|m| m.vad()).expect("wavo's voice activity detector")
 }
 
+/// wavo's speaker diarization model, `nemotron-diarization`, which tells the voices of a meeting's
+/// "Them" apart: it downloads with the first meeting while [Settings::meetings_speakers] is on.
+///
+/// [Settings::meetings_speakers]: crate::settings::Settings::meetings_speakers
+pub fn diarizer() -> &'static ModelInfo {
+  hub::MODELS.iter().find(|m| m.diarization()).expect("wavo's speaker diarization model")
+}
+
 /// A voice activity detector long audio is cut by, loaded by a [Loader]: wavo's, or the tests'
 /// stand-in.
 #[derive(Clone)]
@@ -63,6 +71,13 @@ pub trait Loader: Send + Sync {
   /// The voice activity detector in `path`, on the GPU or the CPU as a model's.
   fn load_vad(&self, path: &Path) -> Result<Vad> {
     Ok(Vad::Wavo(Arc::new(wavo::Vad::load(path)?)))
+  }
+
+  /// Who speaks when in 16 kHz mono `pcm`, by the diarization model in `path`, on the GPU or the
+  /// CPU as a model's.
+  fn diarize(&self, path: &Path, pcm: &[f32]) -> Result<Vec<Turn>> {
+    let turns = wavo::Diarizer::load(path)?.diarize(pcm)?;
+    Ok(turns.into_iter().map(Turn::from).collect())
   }
 
   /// The file is prepared for the Neural Engine of this Mac: its load goes on a thread of its own.
@@ -114,6 +129,21 @@ pub struct Word {
 impl From<wavo::Word> for Word {
   fn from(w: wavo::Word) -> Self {
     Self { start_ms: w.start_ms.into(), end_ms: w.end_ms.into(), text: w.text }
+  }
+}
+
+/// A stretch where one voice talks, in ms from the start of the audio ([wavo::Turn]'s): voices are
+/// numbered from 0 in the order they first talk.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Turn {
+  pub speaker: u32,
+  pub start_ms: u64,
+  pub end_ms: u64,
+}
+
+impl From<wavo::Turn> for Turn {
+  fn from(t: wavo::Turn) -> Self {
+    Self { speaker: t.speaker, start_ms: t.start_ms.into(), end_ms: t.end_ms.into() }
   }
 }
 
@@ -760,8 +790,8 @@ impl Worker {
   }
 }
 
-/// A load, a panic in it as its error.
-fn guarded<T>(load: impl FnOnce() -> Result<T>) -> Result<T, String> {
+/// A call into wavo (a load, a diarization), a panic in it as its error.
+pub fn guarded<T>(load: impl FnOnce() -> Result<T>) -> Result<T, String> {
   match panic::catch_unwind(AssertUnwindSafe(load)) {
     Ok(Ok(model)) => Ok(model),
     Ok(Err(e)) => Err(format!("{e:#}")),

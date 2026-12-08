@@ -78,6 +78,8 @@ pub struct Settings {
   pub meetings_dictations: bool,
   /// Words of "Them" that come back through the microphone are dropped from "Me".
   pub meetings_echo: bool,
+  /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
+  pub meetings_speakers: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -149,6 +151,7 @@ impl Default for Settings {
       meetings_language: "auto".into(),
       meetings_dictations: true,
       meetings_echo: true,
+      meetings_speakers: true,
     }
   }
 }

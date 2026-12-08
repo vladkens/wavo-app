@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 08:53+0200\n"
+"POT-Creation-Date: 2026-12-08 01:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -378,6 +378,12 @@ msgstr "Riunione {date}"
 msgid "Me"
 msgstr "Io"
 
+#. Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+#: src/meeting_text.rs
+#, rust-format
+msgid "Them {n}"
+msgstr "Interlocutore {n}"
+
 #: src/meeting_text.rs
 msgid "Them"
 msgstr "Loro"
@@ -479,8 +485,8 @@ msgid "Transcript of {when} failed…"
 msgstr "Trascrizione di {when} non riuscita…"
 
 #: src/menu.rs
-msgid "Transcript waits for the speech detector…"
-msgstr "La trascrizione attende il rilevatore vocale…"
+msgid "Transcript waits for a download…"
+msgstr "La trascrizione attende un download…"
 
 #: src/menu.rs
 msgid "unknown error"
@@ -1623,6 +1629,24 @@ msgstr ""
 #: src/window.rs
 msgid "Speech detector"
 msgstr "Rilevatore vocale"
+
+#: src/window.rs
+#, rust-format
+msgid ""
+"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
+"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
+"“Me”, your microphone, is never split. Its {size} download comes with the "
+"first meeting, and a transcript waits for it."
+msgstr ""
+"Nemotron Diarization distingue fino a 8 voci in “Loro”: una sola voce resta "
+"“Loro”, due o più diventano “Interlocutore 1”, “Interlocutore 2”… "
+"nell’ordine in cui parlano la prima volta. “Io”, il tuo microfono, non viene "
+"mai diviso. Si scarica ({size}) con la prima riunione, e la trascrizione lo "
+"attende."
+
+#: src/window.rs
+msgid "Tell speakers apart"
+msgstr "Distinguere gli interlocutori"
 
 #: src/window.rs
 #, rust-format

@@ -5,11 +5,12 @@
 
 Texts live in scripts/fixtures/*.txt; blank lines between paragraphs become 2.5 s pauses. Lengths
 follow real dictations (median ~4 s, p99 ~27 s): nothing is longer than ~30 s. Needs the macOS
-`say` voices Milena (ru), Samantha and Daniel (en), and ffmpeg.
+`say` voices Milena (ru), Samantha, Daniel and Karen (en), and ffmpeg.
 
-A call of two voices taking turns (scripts/fixtures/call.txt, a `side: text` line per turn) is one
-WAV per side of the same length, `call-me.wav` and `call-them.wav`, each side's text in
-`call-<side>.txt` and the turns' times in `call.json`.
+A call taking turns (scripts/fixtures/call.txt, a `side: text` line per turn), "me" in one voice
+and "them" in two by turns, is one WAV per side of the same length, `call-me.wav` and
+`call-them.wav`, each side's text in `call-<side>.txt` and the turns' times and voices in
+`call.json`.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from pathlib import Path
 SRC = Path(__file__).parent / "fixtures"
 VOICES = {"ru-short": "Milena", "ru-typical": "Milena", "ru-long": "Milena",
           "en-short": "Samantha", "en-paragraph": "Daniel"}
-CALL_VOICES = {"me": "Samantha", "them": "Daniel"}
+CALL_VOICES = {"me": ["Samantha"], "them": ["Daniel", "Karen"]}
 # Silence before the first turn and after each one, in bytes of 16 kHz 16-bit audio.
 CALL_GAP = 32_000
 
@@ -39,18 +40,20 @@ def call(tmp: Path, out: Path) -> None:
     turns = []
     for i, line in enumerate((SRC / "call.txt").read_text().splitlines()):
         side, text = line.split(": ", 1)
+        voices = CALL_VOICES[side]
+        voice = voices[sum(t[0] == side for t in turns) % len(voices)]
         aiff, raw = tmp / f"call-{i}.aiff", tmp / f"call-{i}.raw"
-        subprocess.run(["say", "-v", CALL_VOICES[side], "-o", aiff, text], check=True)
+        subprocess.run(["say", "-v", voice, "-o", aiff, text], check=True)
         ff("-i", aiff, "-ar", "16000", "-ac", "1", "-f", "s16le", raw)
-        turns.append((side, text, raw.read_bytes()))
+        turns.append((side, voice, text, raw.read_bytes()))
 
-    total = CALL_GAP + sum(len(pcm) + CALL_GAP for _, _, pcm in turns)
+    total = CALL_GAP + sum(len(pcm) + CALL_GAP for *_, pcm in turns)
     tracks = {side: bytearray(total) for side in CALL_VOICES}
     at, listed = CALL_GAP, []
-    for side, text, pcm in turns:
+    for side, voice, text, pcm in turns:
         tracks[side][at:at + len(pcm)] = pcm
-        listed.append({"side": side, "start_ms": at // 32, "end_ms": (at + len(pcm)) // 32,
-                       "text": text})
+        listed.append({"side": side, "voice": voice, "start_ms": at // 32,
+                       "end_ms": (at + len(pcm)) // 32, "text": text})
         at += len(pcm) + CALL_GAP
 
     for side, pcm in tracks.items():

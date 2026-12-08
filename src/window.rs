@@ -202,8 +202,9 @@ pub struct Prefs {
   /// [Shell::keyboard_layouts].
   layouts: Vec<(String, String)>,
   found: Vec<Found>,
-  /// The voice activity detector meetings are cut by is on disk.
+  /// The models of meetings on disk: the voice activity detector and the diarizer.
   vad: bool,
+  diarizer: bool,
   pick: Pick,
   access: Access,
   login: Login,
@@ -247,6 +248,7 @@ impl Prefs {
       layouts: Vec::new(),
       found: Vec::new(),
       vad: false,
+      diarizer: false,
       pick: Pick::default(),
       access,
       login: Login { state: Err(String::new()), busy: None, error: None },
@@ -300,6 +302,7 @@ impl Prefs {
   pub fn models_changed(&mut self) {
     self.found = ready(engine::downloaded(&self.hub), |name| self.shell.download_state(name));
     self.vad = self.hub.find(engine::detector().name).is_some();
+    self.diarizer = self.hub.find(engine::diarizer().name).is_some();
     self.repick();
   }
 
@@ -842,7 +845,7 @@ impl Prefs {
       self.edit(move |s| s.meetings_language = code.clone());
     }
 
-    self.meetings_vad(ui, fs);
+    self.meetings_downloads(ui, fs);
 
     let toggles = [
       ("meetings-dictations", t!("Include dictations in the transcript"), DICTATIONS_HELP),
@@ -864,15 +867,25 @@ impl Prefs {
     }
   }
 
-  /// The voice activity detector meetings are cut by: on disk, downloading, failed with Retry, or
-  /// to come with the first meeting.
-  fn meetings_vad(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let vad = engine::detector();
-    let state = if self.vad { None } else { self.shell.download_state(vad.name) };
+  /// A model of meetings, and whether it is on disk: there, downloading, failed with Retry, or to
+  /// come with the first meeting; with the switch of the setting that needs it, if any, which
+  /// says whether it changed. Turned off, a model not on disk shows nothing: it won't come.
+  fn meetings_download(
+    &mut self,
+    ui: &mut Ui,
+    fs: &FormStyle,
+    id: &str,
+    row: FormRow,
+    (model, on_disk): (&'static ModelInfo, bool),
+    on: Option<&mut bool>,
+  ) -> bool {
+    let off = on.as_deref() == Some(&false);
+    let state = if on_disk { None } else { self.shell.download_state(model.name) };
     let (caption, progress) = match &state {
-      _ if self.vad => (Some(t!("Downloaded · {size}", size = size_text(vad.size))), None),
+      _ if on_disk => (Some(t!("Downloaded · {size}", size = size_text(model.size))), None),
       Some(Download::Running { done, total, .. }) => (None, Some(share(*done, *total))),
       Some(Download::Failed(e)) => (Some(t!("Could not download: {e}", e)), None),
+      _ if off => (None, None),
       Some(Download::Preparing) | None => {
         (Some(t!("Downloads with the first meeting").to_string()), None)
       }
@@ -881,6 +894,23 @@ impl Prefs {
     let failed = matches!(state, Some(Download::Failed(_)));
     let progress = progress.map(|(k, text)| (Some(k), text));
     let shown = Shown { caption, progress, failed };
+    let mut changed = false;
+    data_row(ui, fs, Id::of(id), row, &shown, |ui| {
+      if failed && ui.with_id(Id::of(id).key("retry")).button(t!("Retry").as_str()).clicked {
+        self.shell.download(model);
+      }
+
+      if let Some(on) = on {
+        changed = ui.with_id(Id::of(id).key("switch")).toggle(on, ()).changed;
+      }
+    });
+    changed
+  }
+
+  /// The models meetings download with the first one: the voice activity detector they are cut
+  /// by, and the diarizer with the switch of [Settings::meetings_speakers].
+  fn meetings_downloads(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let vad = engine::detector();
     let help = t!(
       "GigaAM VAD finds the speech in a meeting’s tracks, so that the model transcribes only that: \
       silence and noise give no made-up words. Its {size} download comes with the first meeting, \
@@ -888,11 +918,21 @@ impl Prefs {
       size = size_text(vad.size)
     );
     let row = FormRow::new(marked(t!("Speech detector"), Mark::Info(&help), None));
-    data_row(ui, fs, Id::of("meetings-vad"), row, &shown, |ui| {
-      if failed && ui.id("meetings-vad-retry").button(t!("Retry").as_str()).clicked {
-        self.shell.download(vad);
-      }
-    });
+    self.meetings_download(ui, fs, "meetings-vad", row, (vad, self.vad), None);
+
+    let diarizer = engine::diarizer();
+    let help = t!(
+      "Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays “Them”, two or \
+      more are “Them 1”, “Them 2”… in the order they first speak. “Me”, your microphone, is never \
+      split. Its {size} download comes with the first meeting, and a transcript waits for it.",
+      size = size_text(diarizer.size)
+    );
+    let row = FormRow::new(marked(t!("Tell speakers apart"), Mark::Info(&help), None));
+    let mut on = self.settings.meetings_speakers;
+    let model = (diarizer, self.diarizer);
+    if self.meetings_download(ui, fs, "meetings-speakers", row, model, Some(&mut on)) {
+      self.edit(move |s| s.meetings_speakers = on);
+    }
   }
 
   /// The meetings' folder, in the file manager once there is one.
@@ -5478,20 +5518,27 @@ mod tests {
   }
 
   /// The Meetings tab: the model (Same as Dictation, those on disk, Download more…), that model's
-  /// languages, the two switches as stored, and the meetings' folder in the file manager once it
+  /// languages, the three switches as stored, and the meetings' folder in the file manager once it
   /// is there.
   #[test]
   fn the_meetings_page_shows_what_is_stored() {
     let home = Home::new("window-meetings", &TWO);
     let fake = Fake::default();
+    // On or off after its name, before a description.
     let state = |h: &Harness<Prefs>, name: &str| {
       let line = a11y_line(h, &format!(r#"switch "{name}""#)).unwrap();
-      line.rsplit_once('"').unwrap().1.trim().to_owned()
+      let after = line.split_once(&format!(r#""{name}""#)).unwrap().1;
+      after.split_whitespace().next().unwrap().to_owned()
     };
     let (dictations, echo) = ("Include dictations in the transcript", "Remove echo from my track");
     let mut h = home.harness(&fake, Settings::default());
     tab(&mut h, Page::Meetings);
     assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "on"]);
+    let speakers = "Tell speakers apart";
+    assert_eq!(state(&h, speakers), "on");
+    click(&mut h, Id::of("meetings-speakers").key("switch"));
+    assert!(!fake.log().settings.meetings_speakers);
+    assert_eq!(state(&h, speakers), "off");
     click(&mut h, Id::of("meetings-echo"));
     assert!(!fake.log().settings.meetings_echo);
     assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "off"]);
@@ -5521,38 +5568,46 @@ mod tests {
     assert_eq!(fake.log().revealed, [dir]);
   }
 
-  /// The Meetings tab's speech detector: to come with the first meeting, its download, Retry after
-  /// a failure, and on disk.
+  /// The Meetings tab's models, the speech detector and the diarizer: to come with the first
+  /// meeting, its download, Retry after a failure, and on disk. The diarizer's setting off, nothing
+  /// is to come.
   #[test]
-  fn the_meetings_page_shows_the_detector() {
-    let home = Home::new("window-meetings-vad", &TWO);
+  fn the_meetings_page_shows_its_models() {
+    let home = Home::new("window-meetings-models", &TWO);
     let fake = Fake::default();
-    let vad = engine::detector().name;
-    let open = || {
-      let mut h = home.harness(&fake, Settings::default());
+    let open = |settings: Settings| {
+      let mut h = home.harness(&fake, settings);
       tab(&mut h, Page::Meetings);
       h
     };
     let shows = |h: &Harness<Prefs>, text: &str| h.a11y().contains(&format!("\"{text}"));
-    let h = open();
-    assert!(shows(&h, "Downloads with the first meeting"), "{}", h.a11y());
-    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
+    let firsts =
+      |h: &Harness<Prefs>| h.a11y().matches("\"Downloads with the first meeting").count();
+    assert_eq!(firsts(&open(Settings::default())), 2);
+    let off = Settings { meetings_speakers: false, ..Settings::default() };
+    assert_eq!(firsts(&open(off)), 1, "the diarizer's setting off");
 
-    let running = Download::Running { done: 1_000_000, total: 2_914_848, rate: None };
-    fake.log().states.insert(vad, running);
-    let h = open();
-    assert!(shows(&h, "34% · "), "{}", h.a11y());
+    let models = [(engine::detector(), "meetings-vad"), (engine::diarizer(), "meetings-speakers")];
+    for (i, (model, id)) in models.into_iter().enumerate() {
+      let retry = Id::of(id).key("retry");
+      assert!(open(Settings::default()).rect(retry).is_none());
+      let running = Download::Running { done: model.size / 2, total: model.size, rate: None };
+      fake.log().states.insert(model.name, running);
+      let h = open(Settings::default());
+      assert!(shows(&h, "50% · "), "{}", h.a11y());
 
-    fake.log().states.insert(vad, Download::Failed("offline".into()));
-    let mut h = open();
-    assert!(shows(&h, "Could not download: offline"), "{}", h.a11y());
-    click(&mut h, Id::of("meetings-vad-retry"));
-    assert_eq!(fake.log().downloads, [vad]);
+      fake.log().states.insert(model.name, Download::Failed("offline".into()));
+      let mut h = open(Settings::default());
+      assert!(shows(&h, "Could not download: offline"), "{}", h.a11y());
+      click(&mut h, retry);
+      assert_eq!(fake.log().downloads[i], model.name);
 
-    crate::testing::download(&home.hub, vad);
-    let h = open();
-    assert!(shows(&h, "Downloaded · 3 MB"), "{}", h.a11y());
-    assert!(h.rect(Id::of("meetings-vad-retry")).is_none());
+      crate::testing::download(&home.hub, model.name);
+      let h = open(Settings::default());
+      let size = size_text(model.size);
+      assert!(shows(&h, &format!("Downloaded · {size}")), "{}", h.a11y());
+      assert!(h.rect(retry).is_none());
+    }
   }
 
   /// The Output switches show what is stored and take a click; where only an administrator can
