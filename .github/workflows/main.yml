@@ -25,8 +25,12 @@ jobs:
       # ALSA for cpal; fonts and text libraries for the HUD's tests in nimbo's harness.
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libfontconfig1 libfreetype6 libharfbuzz0b fonts-dejavu-core
       - run: rustup toolchain install nightly --profile minimal --component rustfmt
-      - run: rustup target add aarch64-apple-darwin x86_64-pc-windows-gnu
-      - run: python3 -m venv ~/zig && ~/zig/bin/pip install -q cargo-zigbuild==0.23.4 ziglang==0.16.0 && echo ~/zig/bin >> "$GITHUB_PATH"
+      # cargo-solo, for the cross clippy, adds the targets; its cache holds their sysroots.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/cargo-solo
+          key: cargo-solo-${{ runner.os }}-0.2.0
+      - run: cargo install --locked cargo-solo@0.2.0
       - run: make check CROSS="aarch64-apple-darwin x86_64-pc-windows-gnu"
       - run: make test
 

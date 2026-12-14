@@ -11,7 +11,7 @@ prepare:
 check:
 	cargo +nightly fmt --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
-	$(if $(CROSS),cargo-zigbuild clippy $(CARGO_FLAGS) --keep-going --all-targets \
+	$(if $(CROSS),cargo solo clippy $(CARGO_FLAGS) --keep-going --all-targets \
 	  $(addprefix --target ,$(CROSS)) -- -D warnings)
 
 test:
