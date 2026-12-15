@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: German\n"
@@ -1424,6 +1424,28 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"Ein Anruf ist eine App außer Wavo, die 5 s lang das Mikrofon nutzt und Ton "
+"abspielt: Dann drückt Wavo „Meeting aufnehmen“, sofern nicht schon ein "
+"Meeting aufgenommen wird. Eine Aufnahme, die du während eines Anrufs "
+"beendest, startet erst mit dem nächsten Anruf wieder."
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"Hat die App des Anrufs das Mikrofon 20 s lang nicht genutzt, drückt Wavo "
+"„Aufnahme beenden“, auch wenn du die Aufnahme selbst gestartet hast. Manche "
+"Apps geben das Mikrofon frei, solange du stummgeschaltet bist: 20 s stumm "
+"beenden den Anruf ebenfalls."
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1582,12 +1604,24 @@ msgid "Startup"
 msgstr "Start"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "Anrufe"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "Transkript"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "Aufnahmen"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "Anrufe automatisch aufnehmen"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "Aufnahme beenden, wenn der Anruf endet"
 
 #: src/window.rs
 msgid "Model"

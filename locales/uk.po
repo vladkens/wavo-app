@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Ukrainian\n"
@@ -1423,6 +1423,28 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"Дзвінок — це застосунок, крім Wavo, який 5 с використовує мікрофон і "
+"відтворює звук: тоді Wavo натискає «Записати зустріч», якщо зустріч ще не "
+"записується. Запис, зупинений під час дзвінка, знову почнеться лише з "
+"наступним дзвінком."
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"Коли застосунок дзвінка 20 с не використовує мікрофон, Wavo натискає "
+"«Зупинити запис», навіть якщо запис ви почали самі. Деякі застосунки "
+"відпускають мікрофон, поки він у вас вимкнений у дзвінку: 20 с із вимкненим "
+"мікрофоном теж завершують дзвінок."
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1578,12 +1600,24 @@ msgid "Startup"
 msgstr "Запуск"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "Дзвінки"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "Розшифровка"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "Записи"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "Записувати дзвінки автоматично"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "Зупиняти запис наприкінці дзвінка"
 
 #: src/window.rs
 msgid "Model"

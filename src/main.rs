@@ -8,6 +8,8 @@
 
 mod app;
 mod audio;
+#[cfg(any(target_os = "macos", test))]
+mod call_detect;
 mod cleanup;
 mod cli;
 mod engine;

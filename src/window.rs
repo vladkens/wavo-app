@@ -656,6 +656,16 @@ const ECHO_HELP: Localized = t!(
   come back in “Me” a moment later are left out of “Me”. Moonshine doesn’t time words, so with it \
   most of the echo stays and some of your own words may go."
 );
+const RECORD_CALLS_HELP: Localized = t!(
+  "A call is an app other than Wavo that uses the microphone and plays sound for 5 s: Wavo then \
+  presses Record Meeting, unless a meeting already records. A recording you stop during a call \
+  starts again only with the next call."
+);
+const STOP_WITH_CALL_HELP: Localized = t!(
+  "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
+  you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
+  of 20 s ends the call too."
+);
 const KEEP_HELP: Localized = t!(
   "On: the dictated text stays on the clipboard, pasted or not. Off: after \
   a paste the clipboard gets back what it held, and a text that couldn’t be pasted stays on it; \
@@ -812,10 +822,37 @@ impl Prefs {
     ui.form_section(fs, t!("Startup"), |ui| self.login(ui, fs));
   }
 
-  /// The meetings' model and language and what goes into their transcripts, then their folder.
+  /// Calls on macOS, where Wavo sees them; the meetings' model and language and what goes into
+  /// their transcripts, then their folder.
   fn meetings(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    if cfg!(target_os = "macos") {
+      ui.form_section(fs, t!("Calls"), |ui| self.meetings_calls(ui, fs));
+    }
+
     ui.form_section(fs, t!("Transcript"), |ui| self.meetings_transcript(ui, fs));
     ui.form_section(fs, t!("Recordings"), |ui| self.meetings_folder(ui, fs));
+  }
+
+  /// A call's start and end press Record Meeting and Stop Recording.
+  fn meetings_calls(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let rows = [
+      ("meetings-record-calls", t!("Record calls automatically"), RECORD_CALLS_HELP),
+      ("meetings-stop-with-call", t!("Stop recording when the call ends"), STOP_WITH_CALL_HELP),
+    ];
+    for (id, name, help) in rows {
+      let row = FormRow::new(marked(name, Mark::Info(help.as_str()), None));
+      ui.form_row(fs, row, |ui| {
+        let record = id == "meetings-record-calls";
+        let s = &self.settings;
+        let mut on = if record { s.meetings_record_calls } else { s.meetings_stop_with_call };
+        if ui.id(id).toggle(&mut on, ()).changed {
+          match record {
+            true => self.edit(move |s| s.meetings_record_calls = on),
+            false => self.edit(move |s| s.meetings_stop_with_call = on),
+          }
+        }
+      });
+    }
   }
 
   fn meetings_transcript(&mut self, ui: &mut Ui, fs: &FormStyle) {
@@ -5517,9 +5554,9 @@ mod tests {
     assert!(state(&h).ends_with("off"), "{}", state(&h));
   }
 
-  /// The Meetings tab: the model (Same as Dictation, those on disk, Download more…), that model's
-  /// languages, the three switches as stored, and the meetings' folder in the file manager once it
-  /// is there.
+  /// The Meetings tab: the calls' switches on macOS, the model (Same as Dictation, those on disk,
+  /// Download more…), that model's languages, the three switches as stored, and the meetings'
+  /// folder in the file manager once it is there.
   #[test]
   fn the_meetings_page_shows_what_is_stored() {
     let home = Home::new("window-meetings", &TWO);
@@ -5533,6 +5570,18 @@ mod tests {
     let (dictations, echo) = ("Include dictations in the transcript", "Remove echo from my track");
     let mut h = home.harness(&fake, Settings::default());
     tab(&mut h, Page::Meetings);
+    let (record, stop) = ("Record calls automatically", "Stop recording when the call ends");
+    if cfg!(target_os = "macos") {
+      assert_eq!([state(&h, record), state(&h, stop)], ["off", "on"]);
+      click(&mut h, Id::of("meetings-record-calls"));
+      assert!(fake.log().settings.meetings_record_calls);
+      click(&mut h, Id::of("meetings-stop-with-call"));
+      assert!(!fake.log().settings.meetings_stop_with_call);
+      assert_eq!([state(&h, record), state(&h, stop)], ["on", "off"]);
+    } else {
+      assert!(a11y_line(&h, &format!(r#"switch "{record}""#)).is_none(), "no calls seen there");
+    }
+
     assert_eq!([state(&h, dictations), state(&h, echo)], ["on", "on"]);
     let speakers = "Tell speakers apart";
     assert_eq!(state(&h, speakers), "on");

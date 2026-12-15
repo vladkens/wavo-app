@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -1422,6 +1422,28 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"Звонок — это приложение, кроме Wavo, которое 5 с использует микрофон и "
+"воспроизводит звук: тогда Wavo нажимает «Записать встречу», если встреча ещё "
+"не записывается. Запись, остановленная во время звонка, снова начнётся "
+"только со следующим звонком."
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"Когда приложение звонка 20 с не использует микрофон, Wavo нажимает "
+"«Остановить запись», даже если запись вы начали сами. Некоторые приложения "
+"отпускают микрофон, пока он у вас выключен в звонке: 20 с с выключенным "
+"микрофоном тоже завершают звонок."
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1578,12 +1600,24 @@ msgid "Startup"
 msgstr "Запуск"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "Звонки"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "Расшифровка"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "Записи"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "Записывать звонки автоматически"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "Останавливать запись в конце звонка"
 
 #: src/window.rs
 msgid "Model"

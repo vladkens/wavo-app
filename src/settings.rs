@@ -80,6 +80,10 @@ pub struct Settings {
   pub meetings_echo: bool,
   /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
   pub meetings_speakers: bool,
+  /// A call's start records a meeting (`call_detect`, macOS).
+  pub meetings_record_calls: bool,
+  /// A call's end stops the recording that saw it (`call_detect`, macOS).
+  pub meetings_stop_with_call: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -152,6 +156,8 @@ impl Default for Settings {
       meetings_dictations: true,
       meetings_echo: true,
       meetings_speakers: true,
+      meetings_record_calls: false,
+      meetings_stop_with_call: true,
     }
   }
 }

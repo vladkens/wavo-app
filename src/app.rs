@@ -131,6 +131,9 @@ struct App {
   quitting: bool,
   /// Held while a meeting records.
   awake: Option<Activity>,
+  /// The calls other apps are in, which may press Record Meeting and Stop Recording.
+  #[cfg(target_os = "macos")]
+  calls: crate::call_detect::Calls,
   /// Secure Input was on at the last refresh: looked at again every [ACCESS_POLL] until it is off,
   /// as nothing tells when it ends. The lock screen after a sleep turns it on, and a refresh then
   /// (a timer due during the sleep) left the warning icon until the menu opened.
@@ -303,6 +306,8 @@ fn start(
     staged: None,
     quitting: false,
     awake: None,
+    #[cfg(target_os = "macos")]
+    calls: Default::default(),
     secure_poll: false,
     session,
   };
@@ -358,12 +363,30 @@ fn start(
   }
 
   _ = with_app(App::tell_keyboard);
+  #[cfg(target_os = "macos")]
+  watch_calls();
 
   if missing {
     proxy().post(|main| open_window(main, Some(Page::General)));
   }
 
   Ok(())
+}
+
+/// Each look at the apps' sound goes through the call rule, which presses what the menu has.
+#[cfg(target_os = "macos")]
+fn watch_calls() {
+  let watched = crate::call_detect::macos::watch(|now, samples| {
+    proxy().post(move |main| {
+      if let Some(Some(action)) = with_app(|app| app.call(now, &samples)) {
+        info!("calls: {action:?}");
+        chosen(main, action);
+      }
+    })
+  });
+  if let Err(e) = watched {
+    warn!("calls: {e}");
+  }
 }
 
 /// nimbo does not tell a launch at login from the person's: a login item may be one.
@@ -843,6 +866,14 @@ impl App {
     if let Some(last) = last.filter(|l| !l.text.is_empty()) {
       SystemClipboard.write(last.text.as_str().into());
     }
+  }
+
+  /// The rule's button for a look at the apps' sound, as the settings and the meeting are now.
+  #[cfg(target_os = "macos")]
+  fn call(&mut self, now: Instant, samples: &[crate::call_detect::Sample]) -> Option<Action> {
+    let u = self.update.as_ref()?;
+    let settings = (u.settings.meetings_record_calls, u.settings.meetings_stop_with_call);
+    self.calls.step(now, samples, u.status.meeting.is_some(), settings)
   }
 
   /// A meeting records.
