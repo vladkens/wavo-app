@@ -2,9 +2,9 @@
 
 //! macOS: Core Audio's process objects, each with its pid, bundle id and whether it records and
 //! plays, read with no permission and no microphone opened. A listener on a process's own
-//! properties doesn't fire on macOS 26–27, so the default input's "running somewhere" wakes the
-//! reader, which then reads the list every [POLL] while that input runs, and [END] after it
-//! stopped: the call's app let go of it. Nothing is read while no app records.
+//! properties doesn't fire on macOS 26–27, so each input's "running somewhere" wakes the reader,
+//! which then reads the list every [POLL] while an input runs, and [END] after the last stopped:
+//! the call's app let go of it. Nothing is read while no app records.
 
 use std::ffi::{OsString, c_void};
 use std::os::unix::ffi::OsStringExt;
@@ -18,10 +18,11 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use objc2::available;
 use objc2_core_audio::{
   AudioObjectAddPropertyListener, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
-  AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertySelector,
+  AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
   AudioObjectRemovePropertyListener, kAudioDevicePropertyDeviceIsRunningSomewhere,
-  kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyProcessObjectList,
-  kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
+  kAudioDevicePropertyStreams, kAudioHardwarePropertyDevices,
+  kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
+  kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
   kAudioProcessPropertyBundleID, kAudioProcessPropertyIsRunningInput,
   kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
 };
@@ -34,6 +35,7 @@ use crate::{DEV, RELEASE};
 
 const POLL: Duration = Duration::from_secs(2);
 const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
+const RUNNING: AudioObjectPropertySelector = kAudioDevicePropertyDeviceIsRunningSomewhere;
 
 /// On a thread of its own for the app's life: `send` gets the apps that record or play, at each
 /// look.
@@ -51,25 +53,22 @@ pub fn watch(send: impl Fn(Instant, Vec<Sample>) + Send + 'static) -> Result<()>
 fn run(send: &impl Fn(Instant, Vec<Sample>), wake: Sender<()>, woken: &Receiver<()>) {
   // The listeners' data for the app's life.
   let wake: *mut c_void = Box::into_raw(Box::new(wake)).cast();
-  listen(SYSTEM, kAudioHardwarePropertyDefaultInputDevice, wake, true);
-  let (mut device, mut ran) = (0, None);
+  listen(SYSTEM, kAudioHardwarePropertyDevices, wake, true);
+  let (mut devices, mut ran) = (Vec::new(), None);
   loop {
-    let default = property::<AudioObjectID>(SYSTEM, kAudioHardwarePropertyDefaultInputDevice);
-    let default = default.unwrap_or(0);
-    if default != device {
-      if device != 0 {
-        listen(device, kAudioDevicePropertyDeviceIsRunningSomewhere, wake, false);
-      }
-
-      if default != 0 {
-        listen(default, kAudioDevicePropertyDeviceIsRunningSomewhere, wake, true);
-      }
-
-      device = default;
+    // An app may record from any input, not only the default one.
+    let now_devices = inputs();
+    for &d in devices.iter().filter(|d| !now_devices.contains(d)) {
+      listen(d, RUNNING, wake, false);
     }
 
+    for &d in now_devices.iter().filter(|d| !devices.contains(d)) {
+      listen(d, RUNNING, wake, true);
+    }
+
+    devices = now_devices;
     let now = Instant::now();
-    if property::<u32>(device, kAudioDevicePropertyDeviceIsRunningSomewhere).is_ok_and(|r| r != 0) {
+    if devices.iter().any(|&d| property::<u32>(d, RUNNING).is_ok_and(|r| r != 0)) {
       ran = Some(now);
     }
 
@@ -83,14 +82,14 @@ fn run(send: &impl Fn(Instant, Vec<Sample>), wake: Sender<()>, woken: &Receiver<
   }
 }
 
-/// Adds or removes the listener that wakes the reader.
+/// Adds or removes the listener that wakes the reader; a device gone has none to remove.
 fn listen(
   object: AudioObjectID,
   selector: AudioObjectPropertySelector,
   wake: *mut c_void,
   on: bool,
 ) {
-  let address = address(selector);
+  let address = address(selector, kAudioObjectPropertyScopeGlobal);
   // SAFETY: the address, and the listener with its channel, which lives as long as the app.
   let status = unsafe {
     match on {
@@ -98,7 +97,9 @@ fn listen(
       false => AudioObjectRemovePropertyListener(object, NonNull::from(&address), Some(woke), wake),
     }
   };
-  if let Err(e) = check(status, "the listener") {
+  if let Err(e) = check(status, "the listener")
+    && on
+  {
     warn!("calls: {e}");
   }
 }
@@ -119,13 +120,14 @@ unsafe extern "C-unwind" fn woke(
 /// The apps that record or play now, but Wavo (this process, Wavo and Wavo Dev): each helper's
 /// sound is its outermost `.app`'s.
 fn processes() -> Vec<Sample> {
-  let ids = match objects() {
-    Ok(ids) => ids,
-    Err(e) => {
-      warn!("calls: the processes: {e}");
-      return Vec::new();
-    }
-  };
+  let ids =
+    match list(SYSTEM, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal) {
+      Ok(ids) => ids,
+      Err(e) => {
+        warn!("calls: the processes: {e}");
+        return Vec::new();
+      }
+    };
 
   let me = std::process::id() as i32;
   let mut apps: Vec<Sample> = Vec::new();
@@ -154,14 +156,29 @@ fn processes() -> Vec<Sample> {
   apps
 }
 
-/// Core Audio's process objects.
-fn objects() -> Result<Vec<AudioObjectID>> {
-  let address = address(kAudioHardwarePropertyProcessObjectList);
+/// The devices with an input stream: microphones, virtual and aggregate inputs.
+fn inputs() -> Vec<AudioObjectID> {
+  let devices = list(SYSTEM, kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal);
+  let devices = devices.inspect_err(|e| warn!("calls: the devices: {e}")).unwrap_or_default();
+  let input = |d: &AudioObjectID| {
+    list(*d, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)
+      .is_ok_and(|s| !s.is_empty())
+  };
+  devices.into_iter().filter(input).collect()
+}
+
+/// A property that is a list of objects in that scope: processes, devices, streams.
+fn list(
+  object: AudioObjectID,
+  selector: AudioObjectPropertySelector,
+  scope: AudioObjectPropertyScope,
+) -> Result<Vec<AudioObjectID>> {
+  let address = address(selector, scope);
   let mut size = 0;
   // SAFETY: the address and a place for the size.
   let status = unsafe {
     AudioObjectGetPropertyDataSize(
-      SYSTEM,
+      object,
       NonNull::from(&address),
       0,
       ptr::null(),
@@ -175,7 +192,7 @@ fn objects() -> Result<Vec<AudioObjectID>> {
   // SAFETY: room for `size` bytes of ids.
   let status = unsafe {
     AudioObjectGetPropertyData(
-      SYSTEM,
+      object,
       NonNull::from(&address),
       0,
       ptr::null(),
@@ -211,10 +228,13 @@ fn exe(pid: i32) -> Option<PathBuf> {
   Some(PathBuf::from(OsString::from_vec(path)))
 }
 
-fn address(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+fn address(
+  selector: AudioObjectPropertySelector,
+  scope: AudioObjectPropertyScope,
+) -> AudioObjectPropertyAddress {
   AudioObjectPropertyAddress {
     mSelector: selector,
-    mScope: kAudioObjectPropertyScopeGlobal,
+    mScope: scope,
     mElement: kAudioObjectPropertyElementMain,
   }
 }
@@ -231,11 +251,12 @@ mod tests {
   #[test]
   #[ignore = "reads this Mac's audio processes"]
   fn reads_this_macs_processes() {
-    let device =
-      property::<AudioObjectID>(SYSTEM, kAudioHardwarePropertyDefaultInputDevice).unwrap();
-    let running = property::<u32>(device, kAudioDevicePropertyDeviceIsRunningSomewhere).unwrap();
-    println!("default input {device:?}, running somewhere {running:?}");
-    for id in objects().unwrap() {
+    for d in inputs() {
+      println!("input {d}: running somewhere {:?}", property::<u32>(d, RUNNING));
+    }
+
+    let global = kAudioObjectPropertyScopeGlobal;
+    for id in list(SYSTEM, kAudioHardwarePropertyProcessObjectList, global).unwrap() {
       let pid = property::<i32>(id, kAudioProcessPropertyPID).unwrap_or(0);
       let running = |selector| property::<u32>(id, selector).unwrap_or(0);
       let (input, output) = (
