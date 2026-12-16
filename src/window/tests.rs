@@ -255,6 +255,45 @@ const CALL: &[(Option<u32>, u64, &str)] = &[
   (Some(0), 50, "Fine with me ship the split totals on Monday"),
 ];
 
+/// A long call of `n` lines: "Me" and `voices` voices of "Them", the first ones speaking most, in
+/// turns of one to four lines of 3 to 16 words (every 17th a long one), each line 2 s after the
+/// last ends: 1,600 lines are two hours.
+fn long_call(n: usize, voices: u32) -> Vec<(Option<u32>, u64, String)> {
+  const WORDS: &[&str] = &[
+    "the", "export", "totals", "per", "currency", "are", "still", "off", "by", "a", "few", "cents",
+    "on", "mixed", "carts", "so", "we", "round", "once", "at", "end", "and", "ship", "it",
+    "Monday", "after", "review", "with", "Anna", "Marco", "release", "ticket", "numbers", "again",
+  ];
+  let (mut lines, mut at, mut turn, mut them) = (Vec::new(), 0, 0usize, 0);
+  while lines.len() < n {
+    // Every fourth turn is "Me"'s; each voice speaks once, then the first ones most.
+    let r = (them * 37 + 11) % 100;
+    let voice = match turn % 4 {
+      3 => None,
+      _ if them < voices as usize => Some(them as u32),
+      _ => Some((r * r * voices as usize / 10_000) as u32),
+    };
+    them += usize::from(voice.is_some());
+    for _ in 0..1 + turn * 5 % 4 {
+      let i = lines.len();
+      let count = if i % 17 == 16 { 60 } else { 3 + i * 7 % 14 };
+      let text: Vec<&str> = (0..count).map(|w| WORDS[(i * 5 + w * 3) % WORDS.len()]).collect();
+      lines.push((voice, at, text.join(" ")));
+      at += (count as u64 * 300 + 2000).div_ceil(1000);
+    }
+
+    turn += 1;
+  }
+
+  lines.truncate(n);
+  lines
+}
+
+/// [long_call]'s lines as [Home::meeting] takes them.
+fn borrowed(lines: &[(Option<u32>, u64, String)]) -> Vec<(Option<u32>, u64, &str)> {
+  lines.iter().map(|(v, at, text)| (*v, *at, text.as_str())).collect()
+}
+
 /// Clicks `id` and lets the frames after it settle.
 fn click(h: &mut Harness<Wavo>, id: Id) {
   assert!(h.rect(id).is_some(), "{id:?} is not shown");
@@ -444,8 +483,224 @@ fn a_search_opens_a_meeting_at_the_line() {
   h.frame();
   click(&mut h, Id::of(meetings::LIST).key(("row", meetings::key(&older))));
   h.frame();
-  let r = h.rect(Id::of(("part", long.len() - 1))).expect("the line laid out");
+  let r = h.rect(meetings::part_id(meetings::key(&older), long.len() - 1));
+  let r = r.expect("the line laid out");
   assert!(r.y > 0.0 && r.y + r.h < h.size().h, "in view: {r:?}");
+}
+
+/// A search that finds a line deep in a two-hour meeting opens it there: built and in view.
+#[test]
+fn a_search_opens_a_long_meeting_at_the_line() {
+  let home = Home::new("window-search-long", &["parakeet-v3"]);
+  let mut lines = long_call(1600, 8);
+  lines[1234].2 = "the invoice of Wolfgang goes out on Friday".into();
+  let dir = home.meeting(90, &borrowed(&lines));
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click(&mut h, Id::of("meeting-search"));
+  h.type_text("wolfgang");
+  h.frame();
+  click(&mut h, Id::of(meetings::LIST).key(("row", meetings::key(&dir))));
+  for _ in 0..6 {
+    h.frame();
+  }
+
+  let r = h.rect(meetings::part_id(meetings::key(&dir), 1234)).expect("the line laid out");
+  let mid = r.y + r.h / 2.0;
+  assert!(mid > h.size().h * 0.3 && mid < h.size().h * 0.8, "in the middle: {r:?}");
+}
+
+/// The voices of a meeting: each its whole name and how long it speaks, the one speaking longest
+/// first; on two lines at most, the rest under "+N more", whose popover names them too.
+#[test]
+fn every_voice_shows_whole_or_under_more() {
+  let home = Home::new("window-voices", &["parakeet-v3"]);
+  let fake = Fake::default();
+  for (voices, ago) in [(1, 30), (2, 40), (8, 50), (19, 60)] {
+    let lines = long_call(120, voices);
+    let dir = home.meeting(ago, &borrowed(&lines));
+    if voices == 8 {
+      for (v, name) in [(0, "Hans-Joachim Müller-Lüdenscheidt"), (1, "Екатерина Соколова")]
+      {
+        crate::meeting::name_voice(&dir, v, name).unwrap();
+      }
+    }
+
+    let mut h = home.harness(&fake, Settings::default());
+    h.app_mut().show(Page::Meetings);
+    h.frame();
+    click(&mut h, Id::of(meetings::LIST).key(("row", meetings::key(&dir))));
+    let manifest = Manifest::load(&dir).unwrap();
+    let parts = crate::meeting::parts(&dir, &manifest).unwrap();
+    let (people, _) = crate::meeting_text::people(&manifest, &parts);
+    let font = nimbo::Theme::system(Appearance::LIGHT).bold().size(12.0);
+    let fits = |h: &mut Harness<Wavo>| {
+      let strip = h.rect(Id::of(meetings::VOICES)).expect("the strip");
+      let shown: Vec<_> = people.iter().filter_map(|p| h.rect(meetings::chip_id(p))).collect();
+      for (p, r) in people.iter().zip(&shown) {
+        assert!(r.w >= h.measure(&p.name, font), "{} whole: {r:?}", p.name);
+        assert!(r.x + r.w <= strip.x + strip.w, "{} in the strip: {r:?} of {strip:?}", p.name);
+      }
+
+      let mut lines: Vec<f32> = shown.iter().map(|r| r.y).collect();
+      lines.dedup();
+      assert!(lines.len() <= 2, "{voices}: {lines:?}");
+      assert!(strip.x + strip.w <= h.size().w, "{voices}: the strip in the window: {strip:?}");
+      (shown, lines.len())
+    };
+
+    // A wider window packs the strip again, on as many lines or fewer, and back.
+    let size = h.size();
+    let (_, before) = fits(&mut h);
+    h.resize(nimbo::Size::new(size.w + 400.0, size.h), 2.0);
+    h.frame();
+    h.frame();
+    let (_, lines) = fits(&mut h);
+    assert!(lines <= before, "{voices}: {lines} lines wide, {before} before");
+    h.resize(size, 2.0);
+    h.frame();
+    h.frame();
+    let (shown, _) = fits(&mut h);
+    let more = Id::of(meetings::MORE_VOICES);
+    assert_eq!(h.rect(more).is_some(), shown.len() < people.len(), "{voices} voices");
+    if shown.len() == people.len() {
+      continue;
+    }
+
+    click(&mut h, more);
+    h.frame();
+    let rest = &people[shown.len()..];
+    for p in rest {
+      assert!(h.rect(meetings::chip_id(p).key("more")).is_some(), "{} in the popover", p.name);
+    }
+
+    let them = rest.iter().find(|p| !p.voices.is_empty()).unwrap();
+    click(&mut h, meetings::chip_id(them).key("more"));
+    h.frame();
+    assert!(h.rect(more.key("popover")).is_none(), "the list closed");
+    assert!(h.rect(more.key("frame").key("popover")).is_some(), "naming {}", them.name);
+    h.type_text("Lena");
+    h.key(NamedKey::Enter, Modifiers::empty());
+    h.frame();
+    let names = Manifest::load(&dir).unwrap().names;
+    assert_eq!(names.get(&them.voices[0]).map(String::as_str), Some("Lena"));
+  }
+}
+
+/// A click on a turn's name names its voice, in every turn of it and the strip; a line's menu
+/// copies it, or names its voice.
+#[test]
+fn a_turn_names_its_voice_and_a_line_copies() {
+  let home = Home::new("window-turn", &["parakeet-v3"]);
+  let dir = home.meeting(30, CALL);
+  let key = meetings::key(&dir);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let who = Id::of(("who", key, 0usize));
+  click(&mut h, who);
+  h.frame();
+  assert!(h.rect(who.key("popover")).is_some(), "the popover");
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  assert!(h.rect(who.key("popover")).is_none(), "Escape closes it");
+  click(&mut h, who);
+  h.frame();
+  h.type_text("Anna");
+  h.key(NamedKey::Enter, Modifiers::empty());
+  h.frame();
+  h.frame();
+  let names = Manifest::load(&dir).unwrap().names;
+  assert_eq!(names.values().collect::<Vec<_>>(), ["Anna"]);
+  let tree = h.a11y();
+  assert_eq!(tree.matches("\"Anna\"").count(), 4, "the strip and three turns:\n{tree}");
+
+  let r = h.rect(meetings::part_id(key, 1)).expect("Me's line");
+  h.right_click(r.x + 20.0, r.y + r.h / 2.0);
+  h.frame();
+  h.click_menu_item("Copy");
+  h.frame();
+  assert_eq!(h.clipboard().read().as_deref(), Some("Off how much"));
+
+  let r = h.rect(meetings::part_id(key, 3)).expect("Them 2's line");
+  h.right_click(r.x + 20.0, r.y + r.h / 2.0);
+  h.frame();
+  h.click_menu_item("Rename Them 2…");
+  h.frame();
+  assert!(h.rect(meetings::part_id(key, 3).key("popover")).is_some(), "naming from the line");
+}
+
+/// A meeting waiting for a download shows its progress, or why it failed and Retry, which
+/// downloads it again; the tray's item opens that meeting.
+#[test]
+fn a_waiting_meeting_shows_its_download() {
+  let home = Home::new("window-waits", &["parakeet-v3"]);
+  let waiting = home.meeting(90, &CALL[..2]);
+  let manifest = Manifest { state: State::Stopped, ..Manifest::load(&waiting).unwrap() };
+  manifest.save(&waiting).unwrap();
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let vad = engine::detector();
+  fake.log().states.insert(vad.name, Download::Failed("the network is down".into()));
+  let mut h = home.harness(&fake, Settings::default());
+  let meetings = session::Meetings { waits_for: Some(vad), ..session::Meetings::default() };
+  let status = Status { meetings, ..Status::default() };
+  h.app_mut().update(&Settings::default(), &status, 0);
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  assert!(h.rect(Id::of("meeting-retry-download")).is_none(), "the newest is shown");
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.app_mut().show_waiting();
+  h.frame();
+  h.frame();
+  assert_eq!(h.app().tab, None);
+  let tree = h.a11y();
+  assert!(tree.contains("Could not download: the network is down"), "{tree}");
+  click(&mut h, Id::of("meeting-retry-download"));
+  assert_eq!(fake.log().downloads, [vad.name]);
+  h.frame();
+  assert!(h.a11y().contains(" MB / "), "its progress");
+}
+
+/// A two-hour meeting builds only the lines in view while it scrolls end to end, each frame in
+/// a few milliseconds.
+#[test]
+fn a_long_meeting_scrolls_in_view_only() {
+  let home = Home::new("window-long", &["parakeet-v3"]);
+  let dir = home.meeting(150, &borrowed(&long_call(1600, 8)));
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let area = Id::of(("transcript", meetings::key(&dir)));
+  let r = h.rect(area).expect("the transcript");
+  let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+  let (mut times, mut built) = (Vec::new(), 0);
+  for _ in 0..400 {
+    let (delta, mods) = (nimbo::Point::new(0.0, -480.0), Modifiers::empty());
+    let (phase, momentum) = (nimbo::Phase::Changed, nimbo::Phase::None);
+    h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
+    let at = Instant::now();
+    h.frame();
+    times.push(at.elapsed());
+    built = built.max(h.built());
+  }
+
+  let sc = h.scroll(area).unwrap();
+  assert!(sc.offset.y >= sc.max().y - 1.0, "at the end: {sc:?}");
+  times.sort();
+  let mean = times.iter().sum::<Duration>() / times.len() as u32;
+  let (p95, max) = (times[times.len() * 95 / 100], times[times.len() - 1]);
+  eprintln!(
+    "1600 lines: {built} elements at most, a frame {mean:.2?} on average, {p95:.2?} p95, {max:.2?} at most"
+  );
+  assert!(built < 3000, "{built} elements");
+  assert!(mean < Duration::from_millis(16), "{mean:?} a frame");
 }
 
 /// At first launch Setup asks for what is missing: a click on Allow… asks the system.
@@ -550,6 +805,151 @@ fn every_page_renders() {
     h.app_mut().show(Page::Meetings);
     h.frame();
     shot(&mut h, &format!("no-meetings-{look}"));
+  }
+}
+
+/// A meeting's states: few voices and many (long names, 20 voices under "+N more" and its
+/// popover), named, a turn's popover and a line's menu, a search's line, a narrow window, one
+/// recording, one waiting for a download; with `WAVO_SHOTS` set (`make shots`), written there as
+/// `window-meeting-*.png`.
+#[test]
+fn every_page_renders_meetings() {
+  let home = Home::new("window-shots-meetings", &["parakeet-v3"]);
+  let named = home.meeting(30, CALL);
+  for (v, name) in [(0, "Anna"), (1, "Marco")] {
+    crate::meeting::name_voice(&named, v, name).unwrap();
+  }
+
+  let me = home.meeting(40, &[(None, 3, "Notes for Monday the export splits totals per currency")]);
+  // With a dictation and a pause of the microphone.
+  let few = home.meeting(50, CALL);
+  let mut manifest = Manifest::load(&few).unwrap();
+  manifest.mic_paused = vec![[29_000, 33_000]];
+  manifest.dictations = vec![crate::meeting::Dictation {
+    from_ms: 44_000,
+    to_ms: 48_000,
+    at: manifest.started_at + 44_000,
+    app: Some("Linear".into()),
+    text: "Export: split totals per currency. Conversion goes to a follow-up.".into(),
+  }];
+  manifest.save(&few).unwrap();
+  let mut lines = long_call(1600, 8);
+  lines[1234].2 = "the invoice of Wolfgang goes out on Friday after the review".into();
+  let many = home.meeting(150, &borrowed(&lines));
+  let names = [
+    (0, "Hans-Joachim Müller-Lüdenscheidt"),
+    (1, "Екатерина Владимировна Соколова"),
+    (2, "Lena"),
+    (3, "Marco"),
+    (5, "Jürgen"),
+  ];
+  for (v, name) in names {
+    crate::meeting::name_voice(&many, v, name).unwrap();
+  }
+
+  let crowd = home.meeting(200, &borrowed(&long_call(400, 19)));
+  let waiting = home.meeting(260, &CALL[..2]);
+  let manifest = Manifest { state: State::Stopped, ..Manifest::load(&waiting).unwrap() };
+  manifest.save(&waiting).unwrap();
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  let shot = |h: &mut Harness<Wavo>, name: &str| {
+    h.wait(Duration::from_millis(400));
+    if let Some(dir) = &dir {
+      std::fs::create_dir_all(dir).unwrap();
+      h.shot(&dir.join(format!("window-meeting-{name}.png"))).unwrap();
+    }
+  };
+  let open = |h: &mut Harness<Wavo>, dir: &Path| {
+    h.app_mut().meetings.search.clear();
+    h.frame();
+    click(h, Id::of(meetings::LIST).key(("row", meetings::key(dir))));
+    h.leave();
+    h.frame();
+  };
+
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let fake = Fake::default();
+    let vad = engine::detector();
+    let running = Download::Running { done: vad.size * 42 / 100, total: vad.size, rate: None };
+    fake.log().states.insert(vad.name, running);
+    let mut h = home.harness(&fake, Settings::default());
+    h.event(Event::Appearance(appearance));
+    h.app_mut().show(Page::Meetings);
+    h.frame();
+    for (dir, name) in [(&me, "one"), (&few, "few"), (&named, "named"), (&many, "many")] {
+      open(&mut h, dir);
+      shot(&mut h, &format!("{name}-{look}"));
+    }
+
+    // Halfway through, the mouse on a turn's name.
+    let area = Id::of(("transcript", meetings::key(&many)));
+    let r = h.rect(area).unwrap();
+    let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    for _ in 0..60 {
+      let (delta, mods) = (nimbo::Point::new(0.0, -480.0), Modifiers::empty());
+      let (phase, momentum) = (nimbo::Phase::Changed, nimbo::Phase::None);
+      h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
+      h.frame();
+    }
+
+    // A turn's name in view: a button in the transcript.
+    let strip = h.rect(Id::of(meetings::VOICES)).unwrap();
+    let them = h
+      .find_all(nimbo::a11y::Role::Button)
+      .into_iter()
+      .find(|e| h.rect(e.id).is_some_and(|r| r.x > strip.x && r.y > strip.y + strip.h + 40.0));
+    let them = them.expect("a turn of Them in view").id;
+    let r = h.rect(them).unwrap();
+    h.move_to(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.frame();
+    shot(&mut h, &format!("many-scrolled-{look}"));
+    click(&mut h, them);
+    shot(&mut h, &format!("many-name-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+
+    // A line's menu.
+    open(&mut h, &named);
+    let r = h.rect(meetings::part_id(meetings::key(&named), 3)).unwrap();
+    h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+    h.frame();
+    shot(&mut h, &format!("menu-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+
+    // The search's line deep in the long one.
+    h.app_mut().meetings.search = "wolfgang".into();
+    h.frame();
+    click(&mut h, Id::of(meetings::LIST).key(("row", meetings::key(&many))));
+    for _ in 0..6 {
+      h.frame();
+    }
+
+    shot(&mut h, &format!("search-{look}"));
+    open(&mut h, &crowd);
+    shot(&mut h, &format!("crowd-{look}"));
+    click(&mut h, Id::of(meetings::MORE_VOICES));
+    shot(&mut h, &format!("crowd-more-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+
+    // The narrowest window.
+    let size = h.size();
+    h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+    open(&mut h, &many);
+    shot(&mut h, &format!("narrow-{look}"));
+    h.resize(size, 2.0);
+
+    let meetings = session::Meetings { waits_for: Some(vad), ..session::Meetings::default() };
+    let status = Status { meetings, ..Status::default() };
+    h.app_mut().update(&Settings::default(), &status, 0);
+    h.app_mut().show_waiting();
+    h.frame();
+    shot(&mut h, &format!("waiting-{look}"));
+    fake.log().states.insert(vad.name, Download::Failed("the network is down".into()));
+    h.frame();
+    h.redraw();
+    shot(&mut h, &format!("waiting-failed-{look}"));
   }
 }
 
