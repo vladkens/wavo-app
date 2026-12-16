@@ -321,10 +321,12 @@ fn start(
     proxy().post(|_| _ = with_app(App::update_tick));
   }
 
-  // Nothing is asked at launch: General's buttons ask. Never at a launch at login.
+  // Nothing is asked at launch: Setup's buttons ask. Never at a launch at login. Where the desktop
+  // shows no tray icon, the window is the only way in.
   let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
   let missing = !app.accessibility && !needs_admin() || app.mic() != Access::Granted || no_model;
+  let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -587,6 +589,11 @@ fn allow(pane: Pane) {
       with_window(Wavo::access_changed);
     }
     Pane::Microphone if permissions::microphone() == Access::NotDetermined => request_microphone(),
+    // Setup's Allow…: the pane lists the app only once the system asked.
+    Pane::SystemAudio if permissions::system_audio() == Access::NotDetermined => {
+      with_app(|app| app.asked_system_audio = true);
+      request_system_audio();
+    }
     _ => {
       if let Err(e) = permissions::open_pane(pane) {
         warn!("open {pane:?}: {e}");
@@ -618,6 +625,21 @@ fn needs_admin() -> bool {
   false
 }
 
+/// The system's prompt for other apps' sound; the menu and the window hear the answer.
+fn request_system_audio() {
+  info!("asking for system audio access");
+  permissions::request_system_audio(|granted| {
+    info!("system audio access {}", if granted { "granted" } else { "denied" });
+    proxy().post(|_| {
+      with_app(|app| {
+        app.system_audio = permissions::system_audio();
+        app.refresh();
+      });
+      with_window(Wavo::access_changed);
+    });
+  });
+}
+
 fn request_microphone() {
   info!("asking for microphone access");
   permissions::request_microphone(|granted| {
@@ -627,6 +649,25 @@ fn request_microphone() {
       with_window(Wavo::access_changed);
     });
   });
+}
+
+/// Why the desktop shows no tray icon, as [look_at_tray] last found.
+static NO_TRAY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Asks the desktop whether it shows a tray icon (Linux: a D-Bus call); elsewhere it always does.
+fn look_at_tray() -> Option<String> {
+  let why = match cfg!(target_os = "linux") {
+    true => nimbo::tray::available().err().map(|e| e.to_string()),
+    false => None,
+  };
+  let was = std::mem::replace(&mut *NO_TRAY.lock().unwrap(), why.clone());
+  match &why {
+    Some(why) if was.is_none() => warn!("no tray icon: {why}"),
+    None if was.is_some() => info!("the tray icon shows"),
+    _ => {}
+  }
+
+  why
 }
 
 /// The person's Wavo, not a test or a build run with its own `WAVO_HOME`: only it writes the
@@ -999,17 +1040,7 @@ impl App {
     }
 
     self.asked_system_audio = true;
-    info!("asking for system audio access");
-    permissions::request_system_audio(|granted| {
-      info!("system audio access {}", if granted { "granted" } else { "denied" });
-      proxy().post(|_| {
-        with_app(|app| {
-          app.system_audio = permissions::system_audio();
-          app.refresh();
-        });
-        with_window(Wavo::access_changed);
-      });
-    });
+    request_system_audio();
   }
 
   /// Denied during the recording that asked: the HUD says so, as for a press without access.
@@ -1471,7 +1502,15 @@ impl window::Shell for AppShell {
     });
   }
 
+  /// Also the tray, again off the main thread: the desktop may show tray icons by now.
   fn access(&self) -> window::Access {
+    if cfg!(target_os = "linux") {
+      spawn("tray", || {
+        look_at_tray();
+        redraw();
+      });
+    }
+
     let accessibility = permissions::accessibility();
     window::Access {
       accessibility,
@@ -1581,6 +1620,10 @@ impl window::Shell for AppShell {
 
   fn check_updates(&self) {
     proxy().post(open_update);
+  }
+
+  fn no_tray(&self) -> Option<String> {
+    NO_TRAY.lock().unwrap().clone()
   }
 }
 

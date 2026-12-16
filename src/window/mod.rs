@@ -167,6 +167,11 @@ pub trait Shell {
 
   /// The update's window: what it offers, or a check.
   fn check_updates(&self) {}
+  /// Why the desktop shows no tray icon (Linux without a StatusNotifierItem host); `None` where it
+  /// shows one.
+  fn no_tray(&self) -> Option<String> {
+    None
+  }
 }
 
 enum Delete {

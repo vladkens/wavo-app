@@ -31,6 +31,7 @@ struct Log {
   autostarts: Vec<bool>,
   update: Option<updater::State>,
   checks: usize,
+  no_tray: Option<String>,
   revealed: Vec<PathBuf>,
 }
 
@@ -128,6 +129,10 @@ impl Shell for Fake {
 
   fn check_updates(&self) {
     self.log().checks += 1;
+  }
+
+  fn no_tray(&self) -> Option<String> {
+    self.log().no_tray.clone()
   }
 
   fn reveal(&self, dir: &Path) {
@@ -484,26 +489,69 @@ fn a_search_opens_a_meeting_at_the_line() {
   assert!(r.y > 0.0 && r.y + r.h < h.size().h, "in view: {r:?}");
 }
 
-/// At first launch Setup asks for what is missing: a click on Allow… asks the system.
+/// At first launch Setup asks for what is missing: a click on Allow… asks the system, Open
+/// Settings… once the system won't ask again; System Audio and pasting too, on macOS.
 #[test]
 fn setup_asks_for_what_is_missing() {
   let home = Home::new("window-setup", &[]);
   let fake = Fake::default();
-  fake.log().access = Some(Access {
+  let none = Access {
     accessibility: false,
     needs_admin: false,
     microphone: Grant::NotDetermined,
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
-  });
+  };
+  fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::Setup));
   h.frame();
+  let label = |h: &Harness<Wavo>, label| h.a11y().contains(&format!("button \"{label}\""));
+  assert!(label(&h, "Allow…"), "{}", h.a11y());
   click(&mut h, Id::of("allow-microphone"));
-  assert_eq!(fake.log().allowed, [Pane::Microphone]);
+  let mut allowed = vec![Pane::Microphone];
+  if cfg!(target_os = "macos") {
+    click(&mut h, Id::of("allow-paste"));
+    click(&mut h, Id::of("allow-system-audio"));
+    allowed.extend([Pane::Accessibility, Pane::SystemAudio]);
+  }
+
+  assert_eq!(fake.log().allowed, allowed);
   click(&mut h, Id::of("setup-download"));
   assert_eq!(fake.log().downloads.len(), 1, "the recommended model");
+
+  // Said no to: the system's pane.
+  fake.log().access = Some(Access { microphone: Grant::Denied, ..none });
+  h.app_mut().refresh();
+  h.frame();
+  assert!(label(&h, "Open Settings…"), "{}", h.a11y());
+  assert!(h.rect(Id::of("no-tray")).is_none());
+  fake.log().no_tray = Some("no StatusNotifierItem host".into());
+  h.frame();
+  assert!(h.rect(Id::of("no-tray")).is_some(), "the desktop shows no tray icon");
+}
+
+/// A Mac account that isn't an administrator can't allow pasting: no button, and a single key,
+/// which needs it, is no shortcut that works; Try it says so under the key.
+#[test]
+fn setup_says_what_an_administrator_must_do() {
+  let home = Home::new("window-setup-admin", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let access = fake.access();
+  fake.log().access = Some(Access { accessibility: false, needs_admin: true, ..access });
+  let mut h = home.harness(&fake, Settings { hotkey: "fn".into(), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Setup));
+  h.frame();
+  if cfg!(target_os = "macos") {
+    assert!(h.rect(Id::of("allow-paste")).is_none(), "nothing to click");
+  }
+
+  let note = h.text(Id::of("try-note")).unwrap_or_default();
+  assert!(note.starts_with("A single key needs Accessibility"), "{note}");
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.frame();
+  assert!(h.rect(Id::of("try-note")).is_none(), "⌥Space works");
 }
 
 /// The pages and their states; with `WAVO_SHOTS` set (`make shots`), written there as
@@ -586,6 +634,27 @@ fn every_page_renders() {
     h.app_mut().show(Page::Meetings);
     h.frame();
     shot(&mut h, &format!("no-meetings-{look}"));
+
+    // Not an administrator, the microphone said no to, a single key, no tray icon.
+    let fake = Fake::default();
+    fake.log().access = Some(Access {
+      accessibility: false,
+      needs_admin: true,
+      microphone: Grant::Denied,
+      system_audio: Grant::Granted,
+      secure_input: false,
+      clipboard_unread: false,
+    });
+    fake.log().no_tray = Some("no StatusNotifierItem host".into());
+    let settings = Settings { hotkey: "fn".into(), ..Settings::default() };
+    let mut h = home.harness(&fake, settings);
+    h.event(Event::Appearance(appearance));
+    h.app_mut().show(Page::Settings(Tab::Setup));
+    h.frame();
+    shot(&mut h, &format!("setup-blocked-{look}"));
+    h.app_mut().show(Page::Settings(Tab::General));
+    h.frame();
+    shot(&mut h, &format!("general-no-updates-{look}"));
   }
 }
 
