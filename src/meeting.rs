@@ -574,11 +574,9 @@ pub fn finish(dir: &Path) -> Result<()> {
   manifest.save(dir)
 }
 
-/// An unfinished or failed meeting's folder goes, its audio with it; also one whose manifest can't
-/// be read, which is what fails a transcription then. Never a transcribed one's.
+/// A meeting's folder goes, its audio and its transcript with it, whatever its state; the session
+/// keeps the one recording and those waiting to be transcribed.
 pub fn delete(dir: &Path) -> Result<()> {
-  let done = Manifest::load(dir).is_ok_and(|m| m.state == State::Done);
-  ensure!(!done, "{} is transcribed", dir.display());
   fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
 }
 
@@ -1241,10 +1239,10 @@ mod tests {
     }
   }
 
-  /// Delete takes an unfinished or a failed meeting, also one whose manifest can't be read (its
-  /// transcription failed on that), but never a transcribed one.
+  /// Delete takes a meeting whatever its state, also one whose manifest can't be read (its
+  /// transcription failed on that).
   #[test]
-  fn a_transcribed_meeting_is_not_deleted() {
+  fn a_meeting_is_deleted_whatever_its_state() {
     let home = TempDir::new("meeting-delete");
     let states = [State::Interrupted, State::Recording, State::Failed, State::Transcribing];
     let states = states.map(Some).into_iter().chain([None, Some(State::Done)]);
@@ -1256,9 +1254,8 @@ mod tests {
         None => fs::write(dir.join(MANIFEST), "{ not json").unwrap(),
       }
 
-      let done = state == Some(State::Done);
-      assert_eq!(delete(&dir).is_ok(), !done, "{state:?}");
-      assert_eq!(dir.exists(), done, "{state:?}");
+      delete(&dir).unwrap();
+      assert!(!dir.exists(), "{state:?}");
     }
   }
 

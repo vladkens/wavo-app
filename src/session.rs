@@ -528,7 +528,7 @@ pub enum Request {
   PauseMic(bool),
   /// An unfinished meeting goes on as one stopped: it is transcribed.
   FinishMeeting(PathBuf),
-  /// An unfinished or failed meeting's folder goes.
+  /// A meeting's folder goes: not the one recording nor one waiting to be transcribed.
   DeleteMeeting(PathBuf),
   /// A meeting whose transcription failed goes on from where it stopped.
   RetryMeeting(PathBuf),
@@ -1078,14 +1078,17 @@ impl<O: TextOutput> Controller<O> {
         Ok(())
       }
       Request::DeleteMeeting(dir) => {
-        let failed = self.failed.iter().any(|f| f.dir == dir);
-        let listed = failed || self.unfinished.iter().any(|u| u.dir == dir);
-        ensure!(listed, "{} is no unfinished or failed meeting", dir.display());
+        let ours = dir.parent() == Some(self.config.home.join(meeting::FOLDER).as_path());
+        ensure!(ours, "{} is no meeting", dir.display());
+        let recording = self.meeting.as_ref().is_some_and(|m| m.dir() == dir);
+        ensure!(!recording, "{} is being recorded", dir.display());
+        ensure!(!self.stopped.contains(&dir), "{} is being transcribed", dir.display());
         if !self.forget_gone(&dir) {
           meeting::delete(&dir)?;
           info!("meeting: {} deleted", dir.display());
           self.unfinished.retain(|u| u.dir != dir);
           self.failed.retain(|f| f.dir != dir);
+          self.last_meeting.take_if(|p| p.starts_with(&dir));
         }
 
         Ok(())
@@ -3816,7 +3819,8 @@ mod tests {
   }
 
   /// After Stop each track is transcribed into its words file, at the times its file has the
-  /// sounds; the manifest says by which model. A silent track sends the engine nothing.
+  /// sounds; the manifest says by which model. A silent track sends the engine nothing. Deleted,
+  /// it is the last meeting no more.
   #[test]
   fn a_stopped_meeting_is_transcribed() {
     let mic = bursts(10.0, &[0.5, 1.5]);
@@ -3839,6 +3843,9 @@ mod tests {
     let last = |u: &Update| u.status.meetings.last.as_ref() == Some(&transcript);
     let done = s.update_where("the transcript", last);
     assert_eq!(done.status.meetings.transcribing, None);
+    s.handle.request(Request::DeleteMeeting(dir.clone())).unwrap();
+    assert!(!dir.exists());
+    s.update_where("no last meeting", |u| u.status.meetings.last.is_none());
   }
 
   /// A dictation during a meeting's transcription goes first: the chunk yields after its piece
@@ -4089,10 +4096,10 @@ mod tests {
     let got: Vec<_> = unfinished.iter().map(|u| (u.dir.clone(), u.duration_ms)).collect();
     assert_eq!(got, [(two.clone(), 1000), (one.clone(), 1500)], "the oldest first");
     let elsewhere = Request::DeleteMeeting(s.home.path().to_owned());
-    assert!(s.handle.request(elsewhere).is_err(), "only an unfinished one");
+    assert!(s.handle.request(elsewhere).is_err(), "only a meeting");
     s.handle.request(Request::FinishMeeting(one.clone())).unwrap();
     assert_eq!(Manifest::load(&one).unwrap().state, meeting::State::Stopped);
-    assert!(s.handle.request(Request::DeleteMeeting(one.clone())).is_err(), "finished");
+    assert!(s.handle.request(Request::DeleteMeeting(one.clone())).is_err(), "being transcribed");
     s.handle.request(Request::DeleteMeeting(two.clone())).unwrap();
     assert!(!two.exists() && one.exists());
     s.update_where("none left", |u| u.status.meetings.unfinished.is_empty());
