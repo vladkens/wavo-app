@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 use dictations::{Dictations, Panel};
 use meetings::Meetings;
+use models::Models;
 pub use models::{Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
 use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
@@ -158,6 +159,11 @@ pub trait Shell {
   /// Plays `file` on the speakers until the [Playback] is dropped: [Wavo::played] once it has
   /// played to its end or could not play.
   fn play(&self, file: &Path) -> anyhow::Result<Playback>;
+  /// This Mac has a Neural Engine wavo can use.
+  fn has_neural_engine(&self) -> bool {
+    false
+  }
+
   /// The updater's state, `None` where the app doesn't update itself.
   fn update_state(&self) -> Option<updater::State> {
     None
@@ -168,7 +174,7 @@ pub trait Shell {
 }
 
 enum Delete {
-  Model(&'static ModelInfo),
+  Models(Vec<&'static ModelInfo>),
   Entries(Vec<i64>),
   /// Every saved dictation.
   Saved,
@@ -216,6 +222,7 @@ pub struct Wavo {
   side: f32,
   dictations: Dictations,
   meetings: Meetings,
+  models: Models,
   /// Setup's field to try the shortcut in.
   tried: String,
   /// General's credits shown.
@@ -255,6 +262,7 @@ impl Wavo {
       side: SIDE,
       dictations: Dictations::new(history, in_memory),
       meetings: Meetings::new(home),
+      models: Models::default(),
       tried: String::new(),
       credits: false,
     };
@@ -359,15 +367,14 @@ impl Wavo {
 
   /// Why the model does not transcribe as chosen.
   fn model_note(&self) -> Option<String> {
-    if let Some(chosen) = self.pick.gone() {
-      let downloading = self.shell.download_state(chosen).is_some();
-      return Some(match self.active() {
-        Some(f) if downloading => {
-          t!("{chosen} is downloading: {model} transcribes until then.", chosen, model = f.0.name)
+    if let Some(gone) = self.pick.gone() {
+      let downloading = self.shell.download_state(gone).is_some();
+      let chosen = models::shown(gone);
+      return Some(match self.active().map(|f| models::pretty(f.0)) {
+        Some(model) if downloading => {
+          t!("{chosen} is downloading: {model} transcribes until then.", chosen, model)
         }
-        Some(f) => {
-          t!("{chosen} is not on disk: {model} transcribes instead.", chosen, model = f.0.name)
-        }
+        Some(model) => t!("{chosen} is not on disk: {model} transcribes instead.", chosen, model),
         None => t!("{chosen} is not on disk: download it again in Models.", chosen),
       });
     }
@@ -394,11 +401,19 @@ impl Wavo {
     }
 
     match ask.delete {
-      // In use since the dialog opened, by a switch elsewhere, it stays.
-      Delete::Model(m) if self.in_use(m) => info!("window: keep model {}, in use", m.name),
-      Delete::Model(m) => {
-        info!("window: delete model {}", m.name);
-        self.shell.delete_model(m);
+      Delete::Models(models) => {
+        for m in models {
+          // In use since the dialog opened, by a switch elsewhere, it stays.
+          if self.in_use(m) {
+            info!("window: keep model {}, in use", m.name);
+            continue;
+          }
+
+          info!("window: delete model {}", m.name);
+          self.shell.delete_model(m);
+        }
+
+        self.models.deselect();
       }
       Delete::Entries(ids) => self.shell.history(Request::Delete(ids)),
       Delete::Saved => self.shell.history(Request::DeleteSaved),

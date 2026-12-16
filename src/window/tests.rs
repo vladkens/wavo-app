@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nimbo::harness::mac_titlebar;
-use nimbo::{Appearance, Event, Harness, Locale, Modifiers, NamedKey};
+use nimbo::{Appearance, Event, Harness, Locale, Menu, Modifiers, NamedKey};
 
 use super::*;
 use crate::audio::Transport;
@@ -31,6 +31,8 @@ struct Log {
   autostarts: Vec<bool>,
   update: Option<updater::State>,
   checks: usize,
+  urls: Vec<String>,
+  revealed: Vec<PathBuf>,
 }
 
 #[derive(Clone, Default)]
@@ -127,6 +129,18 @@ impl Shell for Fake {
 
   fn check_updates(&self) {
     self.log().checks += 1;
+  }
+
+  fn has_neural_engine(&self) -> bool {
+    true
+  }
+
+  fn open_url(&self, url: &str) {
+    self.log().urls.push(url.to_owned());
+  }
+
+  fn reveal(&self, dir: &Path) {
+    self.log().revealed.push(dir.to_owned());
   }
 }
 
@@ -328,43 +342,251 @@ fn general_has_seven_settings() {
   }
 }
 
-/// A click uses a downloaded model; a right-click asks to delete it, not the one in use.
+/// The models listed top to bottom, folds as `›`.
+fn listed(h: &Harness<Wavo>) -> Vec<&'static str> {
+  let mut rows: Vec<(f32, &str)> =
+    (engine::models()).filter_map(|m| Some((h.rect(model_row(m.name))?.y, m.name))).collect();
+  for f in 0..3u8 {
+    rows.extend(h.rect(Id::of(("fold", f))).map(|r| (r.y, "›")));
+  }
+
+  rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+  rows.into_iter().map(|r| r.1).collect()
+}
+
+/// Clicks model `name`'s row by its name, with `mods`.
+fn click_model(h: &mut Harness<Wavo>, name: &str, mods: Modifiers) {
+  let r = h.rect(model_row(name)).unwrap_or_else(|| panic!("no row for {name}"));
+  h.modifiers(mods).press(r.x + 40.0, r.y + r.h / 2.0);
+  h.release(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  h.frame();
+}
+
+/// The models selected, by name.
+fn selected(h: &Harness<Wavo>) -> Vec<&'static str> {
+  let sel = &h.app().models.sel;
+  hub::MODELS.iter().filter(|m| sel.contains(models::model_key(m))).map(|m| m.name).collect()
+}
+
+/// Settings › Models on `lang` (`""` for all languages).
+fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
+  h.app_mut().show(Page::Settings(Tab::Models));
+  h.app_mut().models.lang = Some(lang);
+  h.frame();
+  h.frame();
+}
+
+/// A click on a row selects it and uses nothing; Use uses the model, and nothing moves.
 #[test]
-fn a_click_uses_a_model_and_a_right_click_deletes_it() {
-  let home = Home::new("window-models", &["parakeet-v3", "gigaam-v3"]);
+fn a_click_selects_a_model_and_use_uses_it() {
+  let home = Home::new("window-models", &["parakeet-v3", "gigaam-v3", "whisper-tiny"]);
   let fake = Fake::default();
   let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
   let mut h = home.harness(&fake, settings);
-  h.app_mut().show(Page::Settings(Tab::Models));
-  h.frame();
-  click(&mut h, model_row("gigaam-v3"));
-  assert_eq!(fake.log().settings.model.as_deref(), Some("gigaam-v3"));
-  assert_eq!(h.app().settings.model.as_deref(), Some("gigaam-v3"));
+  models_tab(&mut h, "ru");
+  let order = listed(&h);
+  click_model(&mut h, "gigaam-v3", Modifiers::empty());
+  assert_eq!(selected(&h), ["gigaam-v3"]);
+  assert_eq!(fake.log().settings.model.as_deref(), Some("parakeet-v3"), "a click uses nothing");
+  assert!(h.rect(Id::of(("use", "parakeet-v3"))).is_none(), "in use");
 
-  let r = h.rect(model_row("parakeet-v3")).unwrap();
-  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
-  h.frame();
-  click(&mut h, model_row("parakeet-v3").key(("item", 0usize)));
-  confirm(&mut h);
-  assert_eq!(fake.log().deleted, ["parakeet-v3"]);
+  click(&mut h, Id::of(("use", "gigaam-v3")));
+  assert_eq!(fake.log().settings.model.as_deref(), Some("gigaam-v3"));
+  assert_eq!(selected(&h), ["gigaam-v3"], "the button's click, not the row's");
+  let (gigaam, parakeet) = (Id::of(("use", "gigaam-v3")), Id::of(("use", "parakeet-v3")));
+  assert!(h.rect(gigaam).is_none() && h.rect(parakeet).is_some());
+  assert_eq!(listed(&h), order, "nothing moved");
 }
 
-/// A model not on disk downloads with a click and is used once there; its ring stops it.
+/// ⋯ and a right-click open the same menu: Use, Show in Finder, Model Page, Delete…; Delete is
+/// off for the model in use, with why.
 #[test]
-fn an_available_model_downloads_and_its_ring_stops_it() {
+fn a_models_menu_uses_shows_and_deletes_it() {
+  let home = Home::new("window-model-menu", &["parakeet-v3", "gigaam-v3"]);
+  let fake = Fake::default();
+  let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  h.set_native_menus(true);
+  models_tab(&mut h, "ru");
+  let labels = |menu: &Menu<usize>| -> Vec<(String, bool)> {
+    menu.items().iter().map(|i| (i.label().to_owned(), i.is_enabled())).collect()
+  };
+
+  click(&mut h, Id::of(("more", "parakeet-v3")));
+  let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
+  let finder = format!("Show in {}", nimbo::open::file_manager());
+  let items = labels(&menu);
+  assert_eq!(items[0], ("Use".to_owned(), false), "{items:?}");
+  assert_eq!(items[1].0, finder);
+  assert_eq!(items[2].0, "Model Page");
+  assert!(items.contains(&("In use: choose another model first".to_owned(), false)), "{items:?}");
+  assert_eq!(items.last().unwrap(), &("Delete…".to_owned(), false));
+  h.frame();
+
+  let r = h.rect(model_row("gigaam-v3")).unwrap();
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  let (_, menu) = h.context_menu(Some("Model Page")).expect("the row's menu");
+  assert_eq!(labels(&menu).last().unwrap(), &("Delete…".to_owned(), true));
+  h.frame();
+  h.frame();
+  assert_eq!(fake.log().urls, [hub::lookup("gigaam-v3").unwrap().card]);
+  assert_eq!(selected(&h), ["gigaam-v3"], "a right-click selects the row");
+
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  h.context_menu(Some(&finder)).expect("the row's menu");
+  h.frame();
+  h.frame();
+  let file = home.hub.resolve("gigaam-v3").unwrap();
+  assert_eq!(fake.log().revealed, [file]);
+
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  h.context_menu(Some("Delete…")).expect("the row's menu");
+  h.frame();
+  h.frame();
+  let ask = h.app().ask.as_ref().expect("the dialog");
+  assert_eq!(ask.title, "Delete GigaAM v3?");
+  assert!(ask.message.starts_with("It frees 274 MB"), "{}", ask.message);
+  confirm(&mut h);
+  assert_eq!(fake.log().deleted, ["gigaam-v3"]);
+}
+
+/// Download downloads and uses nothing; its ring says how far and stops it; a failure says why
+/// in red and offers Retry. The row stays where it was.
+#[test]
+fn a_model_downloads_without_being_used_and_its_ring_stops_it() {
   let home = Home::new("window-download", &["parakeet-v3"]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings { language: "en".into(), ..Settings::default() });
   h.app_mut().show(Page::Settings(Tab::Models));
   h.frame();
-  click(&mut h, model_row("parakeet-v2"));
+  let order = listed(&h);
+  click(&mut h, Id::of(("download", "parakeet-v2")));
   assert_eq!(fake.log().downloads, ["parakeet-v2"]);
-  assert_eq!(fake.log().settings.model.as_deref(), Some("parakeet-v2"));
+  assert_eq!(fake.log().settings.model, None, "a download uses nothing");
   h.frame();
-  let note = h.a11y();
-  assert!(note.contains("306 MB / 730 MB · in use when done"), "{note}");
-  click(&mut h, model_row("parakeet-v2").key("stop"));
+  let tree = h.a11y();
+  assert!(tree.contains("42% · 306 MB / 730 MB · 4.0 MB/s"), "{tree}");
+  assert_eq!(listed(&h), order, "nothing moved");
+  click(&mut h, Id::of(("stop", "parakeet-v2")));
   assert_eq!(fake.log().cancelled, ["parakeet-v2"]);
+
+  fake.log().states.insert("parakeet-v2", Download::Failed("connection reset".into()));
+  h.frame();
+  let error = h.text(model_row("parakeet-v2").key("error")).map(str::to_owned);
+  assert_eq!(error.as_deref(), Some("Could not download: connection reset"));
+  click(&mut h, Id::of(("download", "parakeet-v2")));
+  assert_eq!(fake.log().downloads, ["parakeet-v2", "parakeet-v2"], "Retry");
+}
+
+/// ⌘-click and ⇧-click select several; Delete asks about those on disk, the one in use staying,
+/// and the menu says how many go.
+#[test]
+fn several_models_are_deleted_together() {
+  let names = ["parakeet-v3", "gigaam-v3", "whisper-turbo"];
+  let home = Home::new("window-bulk", &names);
+  let fake = Fake::default();
+  let settings = Settings { model: Some("gigaam-v3".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  models_tab(&mut h, "ru");
+  click_model(&mut h, "parakeet-v3", Modifiers::empty());
+  click_model(&mut h, "gigaam-v3", nimbo::CMD);
+  click_model(&mut h, "whisper-turbo", nimbo::CMD);
+  click_model(&mut h, "parakeet-ultra", nimbo::CMD);
+  assert_eq!(selected(&h).len(), 4);
+  click_model(&mut h, "parakeet-ultra", nimbo::CMD);
+  assert_eq!(selected(&h).len(), 3, "⌘-click takes away");
+
+  h.set_native_menus(true);
+  let r = h.rect(model_row("whisper-turbo")).unwrap();
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  let (_, menu) = h.context_menu(None).expect("the selection's menu");
+  let last = menu.items().last().unwrap();
+  assert_eq!((last.label(), last.is_enabled()), ("Delete 2 Models…", true));
+  h.frame();
+  assert_eq!(selected(&h).len(), 3, "a right-click inside the selection keeps it");
+
+  h.set_focus(Some(Id::of(models::LIST)));
+  h.key(NamedKey::Delete, Modifiers::empty());
+  h.frame();
+  h.frame();
+  let ask = h.app().ask.as_ref().expect("the dialog");
+  assert_eq!(ask.title, "Delete 2 models?");
+  assert!(ask.message.starts_with("They free 1.6 GB on this computer."), "{}", ask.message);
+  assert!(ask.message.ends_with("GigaAM v3 is in use and stays."), "{}", ask.message);
+  confirm(&mut h);
+  let mut deleted = fake.log().deleted.clone();
+  deleted.sort();
+  assert_eq!(deleted, ["parakeet-v3", "whisper-turbo"]);
+  assert!(h.app().models.sel.is_empty());
+}
+
+/// The language starts as the dictation's; one with models of too many errors folds them under
+/// a row, which opens with a click and selects nothing; a search lists all it finds, flat, or
+/// says none matches.
+#[test]
+fn the_list_follows_the_language_and_the_search() {
+  let home = Home::new("window-model-lang", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings { language: "el".into(), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Models));
+  h.frame();
+  h.frame();
+  let shown = |h: &Harness<Wavo>, name: &str| h.rect(model_row(name)).is_some();
+  assert!(shown(&h, "whisper-turbo") && !shown(&h, "parakeet-v2"), "Greek's");
+  assert!(h.a11y().contains("\"Recommended\""));
+  // parakeet-v3, on disk, opens its fold.
+  let poor = Id::of(("fold", 1u8));
+  assert!(shown(&h, "parakeet-v3") && shown(&h, "parakeet-ultra"), "open");
+  click(&mut h, poor);
+  assert!(!shown(&h, "parakeet-v3") && !shown(&h, "parakeet-ultra"), "closed");
+  assert!(h.app().models.sel.is_empty(), "a fold's click selects nothing");
+
+  models_tab(&mut h, "bn");
+  let note = h.text(Id::of("no-usable-model")).map(str::to_owned);
+  assert_eq!(note.as_deref(), Some("No model recognizes Bengali well yet."));
+  assert!(!h.a11y().contains("\"Recommended\""));
+
+  h.app_mut().models.search = "moonshine".into();
+  models_tab(&mut h, "");
+  assert_eq!(listed(&h), ["moonshine-tiny", "moonshine-base"]);
+  h.app_mut().models.search = "nothing like it".into();
+  h.frame();
+  assert_eq!(h.text(Id::of("no-model-matches")), Some("No model matches"));
+  assert_eq!(h.text(Id::of("models-on-disk")), Some("1 model on disk · 740 MB"));
+}
+
+/// With Keyboard layout, each layout's language under Language picks its model, the main one is
+/// the default; Download More… opens Models on that language.
+#[test]
+fn keyboard_languages_pick_their_models() {
+  let home = Home::new("window-keyboard", &["parakeet-v3", "gigaam-v3"]);
+  let fake = Fake::default();
+  let settings = Settings { language: crate::settings::KEYBOARD.into(), ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  h.app_mut().layouts = vec![("ru".into(), "Russian – PC".into()), ("en".into(), "ABC".into())];
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  h.frame();
+  assert!(h.a11y().contains("\"Default model\""));
+  let ru = Id::of("keyboard-ru");
+  click(&mut h, ru);
+  click(&mut h, ru.key(("item", 2usize)));
+  let ru_model = fake.log().settings.keyboard_models.get("ru").cloned().flatten();
+  assert!(ru_model.is_some(), "{:?}", fake.log().settings.keyboard_models);
+  click(&mut h, ru);
+  click(&mut h, ru.key(("item", 0usize)));
+  assert_eq!(fake.log().settings.keyboard_models.get("ru"), Some(&None), "the default");
+
+  click(&mut h, ru);
+  let last = h.app().keyboard_choices("ru").0.len() - 1;
+  click(&mut h, ru.key(("item", last)));
+  assert_eq!(h.app().tab, Some(Tab::Models));
+  assert_eq!(h.app().models.lang, Some("ru"));
 }
 
 /// A voice's name in its popover names every line of it, in the window and the transcript.
@@ -563,7 +785,7 @@ fn not_translated(dictations: &[(&str, i64)]) -> Vec<String> {
   names.extend(CALL.iter().map(|l| l.2.to_owned()));
   names.extend(crate::LANGUAGES.map(|l| l.1.to_owned()));
   names.push(crate::VERSION.to_owned());
-  names.extend(["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Option"].map(Into::into));
+  names.extend(["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Option", "ANE"].map(Into::into));
   names
 }
 
@@ -576,7 +798,8 @@ fn every_text_on_every_page_is_marked() {
   home.dictations(&dictations);
   home.meeting(30, CALL);
   let fake = Fake::default();
-  let allowed = not_translated(&dictations);
+  let mut allowed = not_translated(&dictations);
+  allowed.push(nimbo::paths::display(home.hub.root()));
   let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
   let mut found = Vec::new();
   let mut h = home.harness(&fake, Settings::default());
@@ -602,4 +825,99 @@ fn every_text_on_every_page_is_marked() {
   }
 
   assert!(found.is_empty(), "not marked:\n{}", found.join("\n"));
+}
+
+/// Settings › Models in each state, light and dark; with `WAVO_SHOTS` set (`make shots`), written
+/// there as `window-models-*.png`.
+#[test]
+fn models_every_state_renders() {
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  let shot = |h: &mut Harness<Wavo>, name: &str| {
+    h.leave();
+    h.wait(Duration::from_millis(400));
+    assert!(h.rect(Id::of("split")).is_some(), "{name}");
+    if let Some(dir) = &dir {
+      std::fs::create_dir_all(dir).unwrap();
+      h.shot(&dir.join(format!("window-models-{name}.png"))).unwrap();
+    }
+  };
+  let none = Home::new("window-models-none", &[]);
+  let three = Home::new("window-models-three", &["parakeet-v3", "gigaam-v3", "whisper-tiny"]);
+  let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4.2e6) };
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let open = |home: &Home, fake: &Fake, settings: Settings| {
+      let mut h = home.harness(fake, settings);
+      h.event(Event::Appearance(appearance));
+      h.app_mut().show(Page::Settings(Tab::Models));
+      h.frame();
+      h.frame();
+      h
+    };
+    let english = Settings { language: "en".into(), ..Settings::default() };
+    let mut h = open(&none, &Fake::default(), english.clone());
+    shot(&mut h, &format!("none-{look}"));
+
+    let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+    let mut h = open(&three, &Fake::default(), settings.clone());
+    shot(&mut h, &format!("in-use-{look}"));
+
+    let russian = Settings { language: "ru".into(), ..settings.clone() };
+    let mut h = open(&three, &Fake::default(), russian.clone());
+    shot(&mut h, &format!("language-{look}"));
+    let select = |h: &mut Harness<Wavo>| {
+      click_model(h, "gigaam-v3", Modifiers::empty());
+      click_model(h, "parakeet-v3", nimbo::CMD);
+      click_model(h, "parakeet-ultra", nimbo::CMD);
+    };
+    select(&mut h);
+    shot(&mut h, &format!("selected-{look}"));
+    h.set_focus(Some(Id::of(models::LIST)));
+    h.key(NamedKey::Delete, Modifiers::empty());
+    h.frame();
+    h.frame();
+    shot(&mut h, &format!("delete-{look}"));
+
+    let mut h = open(&three, &Fake::default(), russian.clone());
+    select(&mut h);
+    let r = h.rect(model_row("parakeet-ultra")).unwrap();
+    h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+    h.frame();
+    h.frame();
+    shot(&mut h, &format!("selected-menu-{look}"));
+
+    let mut h = open(&three, &Fake::default(), russian.clone());
+    click(&mut h, Id::of(("more", "parakeet-v3")));
+    h.frame();
+    shot(&mut h, &format!("menu-{look}"));
+
+    let fake = Fake::default();
+    fake.log().states.insert("parakeet-ultra", running.clone());
+    fake.log().states.insert("whisper-turbo", Download::Preparing);
+    let error = "the connection was reset by the server after 3 tries; check the network".into();
+    fake.log().states.insert("parakeet-v2", Download::Failed(error));
+    let mut h = open(&three, &fake, Settings { model: Some("parakeet-ultra".into()), ..english });
+    shot(&mut h, &format!("downloading-{look}"));
+
+    let mut h = open(&three, &Fake::default(), russian);
+    h.app_mut().models.lang = Some("el");
+    h.frame();
+    h.frame();
+    shot(&mut h, &format!("folds-{look}"));
+
+    let mut h = open(&three, &Fake::default(), settings);
+    h.app_mut().models.search = "nothing like it".into();
+    h.frame();
+    shot(&mut h, &format!("no-match-{look}"));
+
+    let keyboard = Settings { language: crate::settings::KEYBOARD.into(), ..Settings::default() };
+    let mut h = open(&three, &Fake::default(), keyboard);
+    h.app_mut().layouts = vec![("ru".into(), "Russian – PC".into()), ("en".into(), "ABC".into())];
+    h.app_mut().show(Page::Settings(Tab::General));
+    h.frame();
+    h.frame();
+    shot(&mut h, &format!("keyboard-{look}"));
+    click(&mut h, Id::of("keyboard-ru"));
+    h.frame();
+    shot(&mut h, &format!("keyboard-menu-{look}"));
+  }
 }
