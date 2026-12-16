@@ -392,7 +392,7 @@ impl Wavo {
 
     let list_id = Id::of(LIST);
     let mut act = None;
-    if ui.focus_id().is_none() {
+    if ui.focus_id().is_none() && self.tab.is_none() {
       ui.focus(Some(list_id));
     }
 

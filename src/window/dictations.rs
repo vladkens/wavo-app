@@ -813,10 +813,11 @@ impl Wavo {
       return;
     }
 
-    // The keys the list leaves: Space plays or stops, Cmd-C copies.
+    // The list has the keys when nothing else does; those it leaves: Space plays or stops,
+    // Cmd-C copies.
     let list = Id::of(LIST);
     let mut act = None;
-    if ui.focus_id().is_none() {
+    if ui.focus_id().is_none() && self.tab.is_none() {
       ui.focus(Some(list));
     }
 
