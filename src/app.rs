@@ -1362,8 +1362,9 @@ impl window::Shell for AppShell {
 
   fn history(&self, req: Request) {
     let handle = self.handle.clone();
-    spawn("history", move || {
-      if let Err(e) = handle.request(req.clone()) {
+    spawn("history", move || match handle.request(req.clone()) {
+      Ok(()) => with_window(move |prefs| prefs.history_done(&req)),
+      Err(e) => {
         warn!("{req:?}: {e}");
         with_window(move |prefs| prefs.history_failed(req, &e));
       }
@@ -1405,6 +1406,12 @@ impl window::Shell for AppShell {
   fn open_url(&self, url: &str) {
     if let Err(e) = nimbo::open::url(url) {
       warn!("open {url}: {e}");
+    }
+  }
+
+  fn open(&self, file: &Path) {
+    if let Err(e) = nimbo::open::path(file) {
+      warn!("open {}: {e}", file.display());
     }
   }
 

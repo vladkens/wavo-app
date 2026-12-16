@@ -1,36 +1,52 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The dictations: the sidebar's list by day, searched, and the one selected at the right, its
-//! whole text with Play, Copy and the rest in a menu.
+//! The dictations: the sidebar's list by day, searched, a line each, with what all of them come
+//! to under it; the one selected at the right with its whole text, Play, Copy and its menu, or
+//! several selected with what can be done to all of them. A row's menu and the ⋯ menu have the
+//! same items; the list's own (Export, Import, Delete All) are under the list.
 
 use std::collections::HashSet;
+use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use nimbo::{
-  Align, Button, ButtonRole, FileDialog, Icon, Item, List, ListConfiguration, ListStyle, Menu,
-  Point, Selection, Style, TextStyle, ToolbarItemPlacement, Ui, alpha, grow, open, px, t, tn,
+  Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
+  ListConfiguration, ListStyle, Menu, Point, Selection, Style, TextStyle, ToolbarItemPlacement, Ui,
+  Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
+use wavo::hub;
 
-use super::models::{Export, Import, Transfer, size_text};
+use super::models::{self, Export, Import, Transfer, size_text};
 use super::{Ask, Delete, INSET, PAGE_X, Wavo};
 use crate::audio::Playback;
-use crate::history::{Entry, History, Local, fold, local_time, now_ms};
-use crate::session::{Request, label};
+use crate::history::{Entry, History, Local, RECORDINGS_DIR, fold, local_time, now_ms};
+use crate::session::{DELETE_WAITS, Request, label};
 use crate::transfer::Imported;
 
 /// How long a search waits for the typing to stop.
 const SEARCH_WAIT: Duration = Duration::from_millis(150);
-/// How long a note stands under the list.
-const NOTE_TIME: Duration = Duration::from_secs(4);
+/// How long a note about the whole list stands under it.
+const NOTE_TIME: Duration = Duration::from_secs(6);
+/// How long an export's or an import's end stays under the list.
+const ENDED_TIME: Duration = Duration::from_secs(12);
+/// How long a Copy button shows its check.
+pub(super) const COPIED_TIME: Duration = Duration::from_millis(1500);
 pub(super) const LIST: &str = "dictations";
 const SEARCH: &str = "dictation-search";
+const TEXT: &str = "dictation-text";
 pub(super) const MORE: Icon =
   Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
     .symbol("ellipsis.circle");
+/// Pages over pages: several selected.
+pub(super) const STACK: Icon = Icon::new(
+  "M7 4.5h10M5.5 7.5h13M5 10.5h14a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1",
+)
+.symbol("square.stack");
 
 /// A calendar day: year, month, day.
 pub(super) type Day = (i32, u32, u32);
@@ -52,19 +68,30 @@ pub(super) struct Dictations {
   pub(super) search: String,
   /// All of them the search finds, newest first: the list builds only the rows it shows.
   entries: Vec<Entry>,
-  /// Their days: each one's entries.
-  days: Vec<(Day, Range<usize>)>,
+  /// Their days: each one's entries and their length in ms.
+  days: Vec<(Day, Range<usize>, i64)>,
+  /// The whole history's ([crate::history::Db::get_total]), read with the entries.
+  total: Option<(usize, i64, Option<i64>)>,
+  /// The recordings' size on disk.
+  size: DiskSize,
   /// What the entries were loaded for: the search and the revision.
   loaded: Option<(String, u64)>,
   /// The search as typed last, and when ([Ui::now]).
   typed: Option<(String, Duration)>,
   playing: Option<(i64, Playback)>,
-  /// The dictation shown, by id.
+  /// The dictations selected, by id: the one shown at the right, or how many.
   pub(super) selected: Selection,
-  /// What the line under the list says for [NOTE_TIME], and since when: an error, "Copied".
+  /// When something was copied ([Ui::now]): the Copy button shows a check for [COPIED_TIME].
+  copied: Option<Duration>,
+  /// What went wrong with a dictation: said at the right under its title while it shows.
+  error: Option<(i64, String)>,
+  /// What the line under the list says about all of them for [NOTE_TIME], and since when.
   note: Option<(String, Duration)>,
   /// A note from outside a frame (a request that failed on its thread), stamped when it shows.
   pub(super) said: Option<String>,
+  /// An export's or an import's end as last shown under the list, and since when; one there
+  /// before the window opened, since never: it isn't shown again.
+  ended: Option<(String, Option<Duration>)>,
 }
 
 impl Dictations {
@@ -84,16 +111,19 @@ impl Dictations {
   }
 
   /// Reads the history again when it or the search changed; a search being typed keeps the last
-  /// result until it stays the same for [SEARCH_WAIT]. Returns how long it still waits.
+  /// result until it stays the same for [SEARCH_WAIT]. Returns how long it still waits. The
+  /// selection keeps those still there; none left, the one in the cursor's place, or the first
+  /// for another search.
   fn load(&mut self, now: Duration) -> Option<Duration> {
     let search = self.search.trim().to_owned();
     if self.typed.as_ref().is_none_or(|(s, _)| *s != search) {
       self.typed = Some((search.clone(), now));
     }
 
+    // A search cleared shows them all at once.
     let since = self.typed.as_ref().map_or(SEARCH_WAIT, |(_, at)| now.saturating_sub(*at));
     let other = self.loaded.as_ref().is_some_and(|(s, _)| *s != search);
-    if other && since < SEARCH_WAIT {
+    if other && !search.is_empty() && since < SEARCH_WAIT {
       return Some(SEARCH_WAIT - since);
     }
 
@@ -102,17 +132,26 @@ impl Dictations {
       return None;
     }
 
+    let other = self.loaded.as_ref().is_none_or(|(s, _)| *s != key.0);
     self.loaded = Some(key.clone());
     let Some(history) = &self.db else {
       self.note = Some((t!("Could not open the history: see the log").to_string(), now));
       return None;
     };
 
+    self.total = history.db.get_total().inspect_err(|e| warn!("history: {e:#}")).ok();
     // All of them: 86k entries read in about 0.1 s.
     match history.db.get_page(&key.0, i64::MAX as usize) {
       Ok(entries) => {
+        let key = |i: usize| self.entries[i].id as u64;
+        let at = if other { Some(0) } else { self.selected.cursor_index(self.entries.len(), &key) };
         let read: HashSet<u64> = entries.iter().map(|e| e.id as u64).collect();
         self.selected.retain(|k| read.contains(&k));
+        if let Some(i) = at.filter(|_| self.selected.is_empty() && !entries.is_empty()) {
+          let i = i.min(entries.len() - 1);
+          self.selected.select(entries[i].id as u64, i);
+        }
+
         (self.days, self.entries) = (days(&entries), entries);
       }
       Err(e) => {
@@ -123,30 +162,51 @@ impl Dictations {
     None
   }
 
-  /// The dictation shown.
+  /// The entries are a search's, not all of them.
+  fn searched(&self) -> bool {
+    self.loaded.as_ref().is_some_and(|(s, _)| !s.is_empty())
+  }
+
+  /// The selected dictations, newest first.
+  fn chosen(&self) -> Vec<&Entry> {
+    match self.selected.len() {
+      0 => Vec::new(),
+      1 => self.shown().into_iter().collect(),
+      _ => self.entries.iter().filter(|e| self.selected.contains(e.id as u64)).collect(),
+    }
+  }
+
+  /// The dictation shown: the one selected.
   fn shown(&self) -> Option<&Entry> {
-    let id = self.selected.keys().next()? as i64;
-    self.entries.iter().find(|e| e.id == id)
+    let [id] = self.selected.keys().collect::<Vec<_>>()[..] else { return None };
+    let at = self.selected.cursor_index(self.entries.len(), &|i| self.entries[i].id as u64);
+    let hint = at.map(|i| &self.entries[i]).filter(|e| e.id as u64 == id);
+    hint.or_else(|| self.entries.iter().find(|e| e.id as u64 == id))
   }
 
   /// The recording playing ended, or could not play: the speakers are let go.
   pub(super) fn played(&mut self) {
-    if let Some((_, p)) = self.playing.take_if(|(_, p)| !p.playing())
+    if let Some((id, p)) = self.playing.take_if(|(_, p)| !p.playing())
       && let Some(e) = p.error()
     {
-      self.said = Some(t!("Could not play the recording: {e}", e));
+      self.error = Some((id, t!("Could not play the recording: {e}", e)));
     }
+  }
+
+  /// A request about dictation `id` failed: said at the right while it shows.
+  pub(super) fn failed(&mut self, id: i64, error: String) {
+    self.error = Some((id, error));
   }
 }
 
-/// The days of `entries`, newest first, each with its entries.
-fn days(entries: &[Entry]) -> Vec<(Day, Range<usize>)> {
-  let mut days: Vec<(Day, Range<usize>)> = Vec::new();
+/// The days of `entries`, newest first: each one's entries and their length in ms.
+fn days(entries: &[Entry]) -> Vec<(Day, Range<usize>, i64)> {
+  let mut days: Vec<(Day, Range<usize>, i64)> = Vec::new();
   for (i, e) in entries.iter().enumerate() {
     let day = date_of(e.created_at);
     match days.last_mut() {
-      Some((d, r)) if *d == day => r.end = i + 1,
-      _ => days.push((day, i..i + 1)),
+      Some((d, r, ms)) if *d == day => (r.end, *ms) = (i + 1, *ms + e.duration_ms),
+      _ => days.push((day, i..i + 1, e.duration_ms)),
     }
   }
 
@@ -175,27 +235,59 @@ pub(super) fn day_title(day: Day, now: i64) -> String {
   }
 }
 
-/// `4.2 s`, `1:15`.
-pub(super) fn duration_text(ms: i64) -> String {
-  if ms < 60_000 {
-    // Translators: seconds, short: "4.2 s".
-    return t!("{seconds} s", seconds = format!("{:.1}", ms as f64 / 1000.0));
+/// A length, short, its unit right after the number: `2.8s`, `55s`, `1m 15s`, `12m`, `1h 12m`,
+/// `312h`.
+pub(super) fn compact(ms: i64) -> String {
+  let s = ms.max(0) / 1000;
+  let (h, m) = (s / 3600, s / 60 % 60);
+  match s {
+    _ if ms <= 0 => t!("{n}s", n = 0),
+    // Translators: seconds, short, the unit right after the number: "2.8s".
+    _ if ms < 9_950 => t!("{n}s", n = format!("{:.1}", ms as f64 / 1000.0)),
+    s if s < 60 => t!("{n}s", n = s),
+    // Translators: minutes and seconds, short: "1m 15s".
+    s if s < 600 && s % 60 != 0 => t!("{m}m {s}s", m = s / 60, s = s % 60),
+    // Translators: minutes, short: "12m".
+    s if s < 3600 => t!("{n}m", n = s / 60),
+    // Translators: hours, short: "312h".
+    _ if m == 0 || h >= 100 => t!("{n}h", n = h),
+    // Translators: hours and minutes, short: "1h 12m".
+    _ => t!("{h}h {m}m", h, m),
   }
-
-  let s = ms / 1000;
-  format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// What an entry without text shows, here and in the tray's: `no text · whisper-tiny`, the model
-/// that tried it last.
+/// `86,286`, the language's separator between the thousands.
+pub(super) fn thousands(n: usize) -> String {
+  // Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
+  let comma = t!(",");
+  let digits = n.to_string();
+  let mut s = String::new();
+  for (i, c) in digits.chars().enumerate() {
+    if i > 0 && (digits.len() - i).is_multiple_of(3) {
+      s.push_str(&comma);
+    }
+
+    s.push(c);
+  }
+
+  s
+}
+
+/// A model as Models names it: `Parakeet V3`; a file not wavo's, by its name.
+pub(super) fn model_name(model: &str) -> String {
+  let name = label(model);
+  hub::lookup(&name).map_or(name, models::pretty)
+}
+
+/// What an entry without text shows: `no text · Whisper Tiny`, the model that tried it last.
 pub(super) fn no_text(tried_model: Option<&str>) -> String {
   match tried_model {
-    Some(model) => t!("no text · {model}", model = label(model)),
+    Some(model) => t!("no text · {model}", model = model_name(model)),
     None => t!("no text").to_string(),
   }
 }
 
-/// A row's text: the dictation's, else [no_text]; one being transcribed has none yet.
+/// A row's text on one line: the dictation's, else [no_text]; one being transcribed has none yet.
 fn row_text(e: &Entry, working: bool) -> String {
   if working && e.text.is_empty() {
     return t!("Transcribing…").to_string();
@@ -240,57 +332,93 @@ fn imported_text(r: &Imported) -> String {
   s
 }
 
-/// What the export or the import says under the list while it runs, once it ended, or failed.
-fn transfer_text(export: Option<Export>, import: Option<Import>) -> Option<String> {
-  let running = |done: u64, total: u64| match total {
-    0 => None,
-    _ => Some(format!("{:.0}%", done as f64 * 100.0 / total as f64)),
+/// How an export or an import goes under the list: running, with how far; or how it ended, a
+/// failure as such, an export with its archive.
+enum Shown {
+  Running(String, Option<f32>),
+  Ended { text: String, failed: bool, archive: Option<PathBuf> },
+}
+
+fn transfer_shown(export: Option<Export>, import: Option<Import>) -> Option<Shown> {
+  let running = |what: String, done: u64, total: u64| {
+    let k = (total > 0).then(|| done as f32 / total as f32);
+    let percent = k.map(|k| format!("{:.0}%", k * 100.0)).unwrap_or_default();
+    Shown::Running(format!("{what} {percent}").trim_end().to_owned(), k)
   };
-  match (export, import) {
+  let ended = |text: String, failed: bool, archive| Shown::Ended { text, failed, archive };
+  Some(match (export, import) {
     (Some(Transfer::Running { done, total }), _) => {
-      Some(t!("Exporting… {done}", done = running(done, total).unwrap_or_default()))
+      running(t!("Exporting…").to_string(), done, total)
     }
     (_, Some(Transfer::Running { done, total })) => {
-      Some(t!("Importing… {done}", done = running(done, total).unwrap_or_default()))
+      running(t!("Importing…").to_string(), done, total)
     }
-    (Some(Transfer::Failed(e)), _) => Some(t!("Could not export: {e}", e)),
-    (_, Some(Transfer::Failed(e))) => Some(t!("Could not import: {e}", e)),
+    (Some(Transfer::Failed(e)), _) => ended(t!("Could not export: {e}", e), true, None),
+    (_, Some(Transfer::Failed(e))) => ended(t!("Could not import: {e}", e), true, None),
     (Some(Transfer::Done((file, size))), _) => {
-      let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-      Some(t!("Exported {name} · {size}", name, size = size_text(size)))
+      ended(t!("Exported {size}", size = size_text(size)), false, Some(file))
     }
-    (_, Some(Transfer::Done(r))) => Some(imported_text(&r)),
-    (None, None) => None,
+    (_, Some(Transfer::Done(r))) => ended(imported_text(&r), false, None),
+    (None, None) => return None,
+  })
+}
+
+// MARK: Disk size
+
+/// The size of a folder's files, measured on a thread for a revision of what is in it: the last
+/// one measured meanwhile.
+#[derive(Default)]
+pub(super) struct DiskSize {
+  /// The revision measured last, or being measured.
+  at: Option<u64>,
+  bytes: Option<u64>,
+  rx: Option<Receiver<u64>>,
+}
+
+impl DiskSize {
+  /// `dir`'s size as of `revision`, measured again when it moves on; asks for frames until the
+  /// thread is done.
+  pub(super) fn get(&mut self, ui: &mut Ui, dir: &Path, revision: u64) -> Option<u64> {
+    match self.rx.as_ref().map(Receiver::try_recv) {
+      Some(Ok(bytes)) => (self.bytes, self.rx) = (Some(bytes), None),
+      Some(Err(TryRecvError::Empty)) => ui.request_frame_in(Duration::from_millis(100)),
+      Some(Err(TryRecvError::Disconnected)) => self.rx = None,
+      None => {}
+    }
+
+    if self.rx.is_none() && self.at != Some(revision) {
+      let (tx, rx) = mpsc::channel();
+      let dir = dir.to_owned();
+      let spawned = std::thread::Builder::new().name("disk-size".into()).spawn(move || {
+        _ = tx.send(dir_size(&dir));
+      });
+      match spawned {
+        Ok(_) => (self.at, self.rx) = (Some(revision), Some(rx)),
+        Err(e) => warn!("disk size: {e}"),
+      }
+
+      ui.request_frame_in(Duration::from_millis(100));
+    }
+
+    self.bytes
   }
 }
 
-/// What the page's buttons and menu do.
-enum Act {
-  Copy(String),
-  Play(i64),
-  Stop,
-  Reveal(i64),
-  Request(Request),
-  Delete,
-  DeleteAll,
-  Export,
-  Import,
+/// The size of the files in `dir` and the folders in it.
+fn dir_size(dir: &Path) -> u64 {
+  let Ok(read) = fs::read_dir(dir) else { return 0 };
+  let each = read.flatten().map(|e| match e.file_type() {
+    Ok(t) if t.is_dir() => dir_size(&e.path()),
+    Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+    _ => 0,
+  });
+  each.sum()
 }
 
-/// The More menu's items.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum More {
-  Retranscribe,
-  Restore,
-  Reveal,
-  Export,
-  Import,
-  Delete,
-  DeleteAll,
-}
+// MARK: Lists
 
-/// The sidebar's rows, as Mail's: the selected one in the accent, grey while the settings show in
-/// its place; the hovered one tinted.
+/// The sidebar's rows, as Mail's: the selected ones in the accent while the list has the focus,
+/// else grey (the settings showing in the item's place too); the hovered one tinted.
 pub(super) struct Rows {
   pub(super) grey: bool,
 }
@@ -301,8 +429,8 @@ pub(super) const GREY_ROWS: Rows = Rows { grey: true };
 impl ListStyle for Rows {
   fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) {
     let (t, accent) = (ui.theme(), ui.controls_theme().accent());
-    let fill = alpha(t.text(), 0.08);
-    let grey = self.grey;
+    let fill = alpha(t.text(), 0.1);
+    let grey = self.grey || !c.is_focused();
     ui.scroll_area(c.frame(), |ui| {
       c.rows(ui, |ui, mut r| {
         let hot = ui.hot(r.id(), r.is_hovered() && !r.is_selected());
@@ -311,345 +439,125 @@ impl ListStyle for Rows {
           true => accent,
           false => alpha(t.text(), 0.04 * hot),
         };
-        ui.row(r.frame().radius(8.0).bg(bg), |ui| r.content(ui));
+        // Selected rows one after another make one selection.
+        let (top, bottom) = (r.is_after_selected(), r.is_before_selected());
+        let radii = [!top, !top, !bottom, !bottom].map(|round| if round { 7.0 } else { 0.0 });
+        let frame = r.frame().radii(radii).bg(bg);
+        ui.row(frame, |ui| r.content(ui));
       })
     });
   }
 }
 
 /// A row's two inks, its text's and its meta's: white on the accent.
-pub(super) fn inks(ui: &Ui, selected: bool, grey: bool) -> (nimbo::Color, nimbo::Color) {
+pub(super) fn inks(ui: &Ui, row: nimbo::Row, grey: bool) -> (nimbo::Color, nimbo::Color) {
   let t = ui.theme();
-  match selected && !grey {
+  match row.selected && row.focused && !grey {
     true => (ui.controls_theme().on_accent(), alpha(ui.controls_theme().on_accent(), 0.8)),
     false => (t.text(), t.secondary()),
   }
 }
 
-/// The height of a row of two lines of text over a line of meta.
+/// A row's meta: its time, a length.
+pub(super) fn meta_style(ui: &Ui) -> TextStyle {
+  let t = ui.theme();
+  TextStyle::new(t.font().size(11.0), t.secondary()).nowrap()
+}
+
+/// The height of a row of one line: its text's, 6 above and under it.
 pub(super) fn row_h(ui: &mut Ui) -> f32 {
   let t = ui.theme();
-  let text = ui.line_height(t.label());
-  let meta = ui.line_height(TextStyle::new(t.font().size(11.0), t.secondary()));
-  2.0 * text + 2.0 + meta + 15.0
+  ui.line_height(t.label()) + 12.0
 }
 
-/// A day's header in the sidebar.
-pub(super) fn day_head(ui: &mut Ui, title: &str) {
+/// A row's line: `text` cut short, the meta (its time) at the right.
+pub(super) fn row_line(ui: &mut Ui, text: TextStyle, line: &str, meta: TextStyle, time: &str) {
+  ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+    ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.text(line, text.line_limit(1)));
+    ui.text(time, meta);
+  });
+}
+
+/// The height of a day's header, the room above it included.
+pub(super) const HEAD_H: f32 = 30.0;
+
+/// A day's header in the sidebar: its title, and at the right how many and how long.
+pub(super) fn day_head(ui: &mut Ui, title: &str, note: &str) {
   let t = ui.theme();
-  let s = TextStyle::new(t.font().size(11.0).weight(nimbo::Weight::Semibold), t.secondary());
-  ui.text(title, s.line_limit(1));
+  let s = TextStyle::new(t.font().size(11.0).weight(Weight::Semibold), t.secondary());
+  ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::End), |ui| {
+    ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.text(title, s.line_limit(1)));
+    ui.text(note, TextStyle::new(t.font().size(11.0), t.secondary()).nowrap());
+  });
 }
 
-impl Wavo {
-  /// The search, then the dictations by day: a click shows one at the right.
-  pub(super) fn dictation_list(&mut self, ui: &mut Ui) {
-    let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
-    ui.col(pads, |ui| {
-      let prompt = t!("Search dictations");
-      ui.id(SEARCH).search_field(&mut self.dictations.search, prompt.as_str());
-    });
-    if let Some(wait) = self.dictations.load(ui.now()) {
-      ui.request_frame_in(wait);
-    }
+/// `3 · 1m 15s`: a day's count and length.
+pub(super) fn day_note(n: usize, ms: i64) -> String {
+  format!("{} · {}", thousands(n), compact(ms))
+}
 
-    let d = &mut self.dictations;
-    if d.selected.is_empty()
-      && let Some(e) = d.entries.first()
-    {
-      d.selected.select(e.id as u64, 0);
-    }
+/// What the line under a list says: two lines of totals, how a transfer goes, a note.
+pub(super) enum Foot {
+  Lines(String, String),
+  /// A note, red when it failed, with a link that does something about it.
+  Note {
+    text: String,
+    failed: bool,
+    link: Option<String>,
+  },
+  Progress(String, Option<f32>),
+}
 
-    if d.entries.is_empty() {
-      let t = ui.theme();
-      let empty = match d.search.trim().is_empty() {
-        true => "",
-        false => t!("Nothing found").as_str(),
-      };
-      let s = Style::new().grow().pad(16.0).align(Align::Center, Align::Start);
-      ui.col(s, |ui| ui.text(empty, t.label().color(t.secondary())));
-      return;
-    }
-
-    let now = now_ms();
-    let (grey, status) = (self.tab.is_some(), &self.status);
-    let Dictations { entries, days, selected, .. } = d;
-    let starts: Vec<usize> = days.iter().map(|(_, r)| r.start).collect();
-    let titles: Vec<String> = days.iter().map(|(day, _)| day_title(*day, now)).collect();
-    let head = |ui: &mut Ui, g: usize| day_head(ui, &titles[g]);
-    let key = |i: usize| entries[i].id as u64;
-    let h = row_h(ui);
-    let list = List::new(entries.len(), h).key(&key).selection(selected);
-    let list =
-      list.sections(&starts, 28.0, &head).style(Style::new().grow().pads([0.0, 8.0, 8.0, 8.0]));
-    let row = Style::new()
-      .w(grow())
-      .pads([7.0, 10.0, 8.0, 10.0])
-      .gap(2.0)
-      .align(Align::Start, Align::Start);
-    let style = if grey { &GREY_ROWS } else { &ROWS };
-    let ui = ui.list_style(style).a11y_label(&t!("Dictations")).id(LIST);
-    let r = list.row_style(row).show(ui, |ui, row| {
-      let e = &entries[row.index];
-      let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);
-      let (ink, dim) = inks(ui, row.selected, grey);
-      let t = ui.theme();
-      ui.col(Style::new().w(grow()).gap(2.0), |ui| {
-        ui.text(row_text(e, working), t.label().color(ink).line_limit(2));
-        let meta = local_time(e.created_at).map(Local::hm).unwrap_or_default();
-        let meta = format!("{meta} · {}", duration_text(e.duration_ms));
-        ui.text(meta, TextStyle::new(t.font().size(11.0), dim).line_limit(1));
-      });
-    });
-    if r.pressed.is_some() {
-      self.tab = None;
-    }
-
-    if r.delete {
-      self.ask_delete();
-    }
-  }
-
-  /// The selected dictation: its time and length in the bar with Play, Copy and More, its whole
-  /// text under it; none yet, how to make one.
-  pub(super) fn dictation_page(&mut self, ui: &mut Ui) {
-    let Some(e) = self.dictations.shown().cloned() else {
-      self.no_dictations(ui);
-      return;
-    };
-
-    let t = ui.theme();
-    let now = now_ms();
-    let playing = self.dictations.playing.as_ref().is_some_and(|(id, _)| *id == e.id);
-    let on_disk = self.dictations.db.as_deref().and_then(|db| db.audio_file(&e)).is_some();
-    let busy = self.status.retranscribing.contains(&e.id);
-    let restorable = self.status.restorable.contains(&e.id);
-    let mut act = None;
-    ui.toolbar(|ui| {
-      ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
-        let when = local_time(e.created_at).map(Local::hm).unwrap_or_default();
-        let title = format!("{}, {when}", day_title(date_of(e.created_at), now));
-        let mut sub = vec![duration_text(e.duration_ms)];
-        sub.extend(e.model.as_deref().map(label));
-        title_block(ui, &title, &sub.join(" · "));
-      });
-      ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
-        let (tip, icon) = match playing {
-          true => (t!("Stop"), Icon::STOP),
-          false => (t!("Play the Recording"), Icon::PLAY),
-        };
-        let off = e.audio_path.is_none();
-        if ui.help(&tip).disabled(off).id("play").icon_button(icon).clicked {
-          act = Some(if playing { Act::Stop } else { Act::Play(e.id) });
-        }
-
-        let copy = Button::new(t!("Copy").as_str()).icon(Icon::COPY);
-        if copy.show(ui.disabled(e.text.is_empty()).id("copy")).clicked {
-          act = Some(Act::Copy(e.text.clone()));
-        }
-
-        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
-        let at =
-          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        let again = self.transcribes() && !busy && e.audio_path.is_some();
-        let menu = || {
-          let mut items =
-            vec![Item::button(More::Retranscribe, t!("Transcribe Again").as_str()).enabled(again)];
-          if restorable {
-            let restore = Item::button(More::Restore, t!("Restore the Previous Text").as_str());
-            items.push(restore.enabled(!busy));
-          }
-
-          let show = t!("Show in {app}", app = open::file_manager());
-          items.push(Item::button(More::Reveal, &show).enabled(on_disk));
-          items.extend([
-            Item::Divider,
-            Item::button(More::Export, t!("Export All Dictations…").as_str()),
-            Item::button(More::Import, t!("Import Dictations…").as_str()),
-            Item::Divider,
-          ]);
-          let delete = Item::button(More::Delete, t!("Delete…").as_str());
-          items.push(delete.role(ButtonRole::Destructive).enabled(!busy));
-          let all = Item::button(More::DeleteAll, t!("Delete All Dictations…").as_str());
-          items.push(all.role(ButtonRole::Destructive));
-          Menu::new(items)
-        };
-        act = match ui.context_menu_at(r.id, at, menu) {
-          Some(More::Retranscribe) => Some(Act::Request(Request::Retranscribe(e.id))),
-          Some(More::Restore) => Some(Act::Request(Request::Restore(e.id))),
-          Some(More::Reveal) => Some(Act::Reveal(e.id)),
-          Some(More::Export) => Some(Act::Export),
-          Some(More::Import) => Some(Act::Import),
-          Some(More::Delete) => Some(Act::Delete),
-          Some(More::DeleteAll) => Some(Act::DeleteAll),
-          None => act.take(),
-        };
-      });
-    });
-
-    let text = match e.text.is_empty() {
-      true if busy || self.status.current == Some(e.id) => t!("Transcribing…").to_string(),
-      true => no_text(e.tried_model.as_deref()),
-      false => e.text.clone(),
-    };
-    let page = Style::new().grow();
-    ui.id("dictation-text").scroll_area(page, |ui| {
-      let s = Style::new().w(grow()).pads([14.0, PAGE_X, 24.0, PAGE_X]);
-      ui.col(s, |ui| {
-        let body = TextStyle::new(t.font().size(16.0), t.text()).line_h(25.0);
-        let body = if e.text.is_empty() { body.color(t.secondary()) } else { body };
-        ui.col(Style::new().w(grow()).max_w(500.0), |ui| {
-          ui.id(("text", e.id)).selectable_text(&text, body)
-        });
-      });
-    });
-    self.dictation_act(ui, act);
-  }
-
-  /// No dictation yet: how to make one, by the shortcut.
-  fn no_dictations(&mut self, ui: &mut Ui) {
-    ui.toolbar(|_| {});
-    let key = nimbo::Hotkey::parse(&self.settings.hotkey)
-      .map_or_else(|_| self.settings.hotkey.clone(), |h| h.to_string());
-    let (title, text) = match self.dictations.search.trim().is_empty() {
-      true if self.dictations.in_memory => (
-        t!("No dictations since Wavo started"),
-        t!(
-          "Hold {key} anywhere, speak, and let go. What you say lands where you type; it’s kept here until Wavo quits.",
-          key
-        ),
-      ),
-      true => (
-        t!("No dictations yet"),
-        t!(
-          "Hold {key} anywhere, speak, and let go. What you say lands where you type and stays here.",
-          key
-        ),
-      ),
-      false => (t!("Nothing found"), String::new()),
-    };
-    let mut import = false;
-    let searching = !self.dictations.search.trim().is_empty();
-    empty_state(ui, Icon::MIC, &title, &text, |ui| {
-      if !searching {
-        ui.el(Style::new().h(px(6.0)));
-        import = ui.id("import").link(t!("Import Dictations…").as_str()).clicked;
-      }
-    });
-    if import {
-      self.dictation_act(ui, Some(Act::Import));
-    }
-  }
-
-  /// Deleting the dictation shown, asked first; not while it is transcribed again.
-  fn ask_delete(&mut self) {
-    let Some(e) = self.dictations.shown() else { return };
-    if self.status.retranscribing.contains(&e.id) {
-      return;
-    }
-
-    let start = crate::history::shorten(&row_text(e, false), 60);
-    let message = match e.audio_path.is_some() {
-      true => t!("“{start}” and its recording are removed from the history.", start),
-      false => t!("“{start}” is removed from the history.", start),
-    };
-    let title = t!("Delete this dictation?").to_string();
-    self.ask = Some(Ask { title, message, delete: Delete::Entries(vec![e.id]) });
-  }
-
-  /// Deleting every saved dictation, asked first.
-  fn ask_delete_all(&mut self) {
-    let d = &self.dictations;
-    let total = match d.db.as_ref().filter(|h| !h.in_memory()) {
-      Some(h) => h.db.get_total().map(|t| t.0),
-      None => History::count_saved(&self.home),
-    };
-    let n = total.inspect_err(|e| warn!("the saved history: {e:#}")).unwrap_or(0);
-    let title = match n {
-      1 => t!("Delete 1 dictation and its recording?").to_string(),
-      n => tn!(
-        "Delete all {count} dictations and their recordings?",
-        "Delete all {count} dictations and their recordings?",
-        n,
-        count = n
-      ),
-    };
-    let message = t!("This can’t be undone. Meetings stay.").to_string();
-    self.ask = Some(Ask { title, message, delete: Delete::Saved });
-  }
-
-  fn dictation_act(&mut self, ui: &mut Ui, act: Option<Act>) {
-    let d = &mut self.dictations;
-    match act {
-      Some(Act::Copy(text)) => {
-        ui.clipboard().write(text.as_str().into());
-        d.note = Some((t!("Copied").to_string(), ui.now()));
-      }
-      Some(act @ (Act::Play(id) | Act::Reveal(id))) => {
-        let e = d.entries.iter().find(|e| e.id == id).unwrap();
-        let Some(path) = d.db.as_ref().and_then(|db| db.audio_file(e)) else {
-          d.note = Some((t!("The recording is gone").to_string(), ui.now()));
-          return;
-        };
-
-        if matches!(act, Act::Reveal(_)) {
-          return self.shell.reveal(&path);
-        }
-
-        match self.shell.play(&path) {
-          Ok(p) => d.playing = Some((id, p)),
-          Err(e) => {
-            let why = t!("Could not play the recording: {e}", e = format!("{e:#}"));
-            d.note = Some((why, ui.now()));
-          }
+/// Under a list: its `foot` at the left, the list's own ⋯ (`more`, its id) at the right: where
+/// the ⋯'s menu opens when it was clicked, and whether the note's link was.
+pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
+  let t = ui.theme();
+  let small = TextStyle::new(t.font().size(11.0), t.secondary());
+  let (mut at, mut link) = (None, false);
+  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
+  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, 8.0, 6.0, INSET + 2.0]).gap(6.0);
+  ui.row(s.align(Align::Start, Align::Center), |ui| {
+    let lines = Style::new().w(grow()).min_w(0.0).gap(1.0);
+    ui.id((more, "foot")).col(lines, |ui| match foot {
+      Foot::Lines(a, b) => {
+        ui.text(a, small.line_limit(1));
+        if !b.is_empty() {
+          ui.text(b, small.line_limit(1));
         }
       }
-      Some(Act::Stop) => d.playing = None,
-      Some(Act::Request(req)) => {
-        d.note = None;
-        self.shell.history(req);
-      }
-      Some(Act::Delete) => self.ask_delete(),
-      Some(Act::DeleteAll) => self.ask_delete_all(),
-      Some(Act::Export) => {
-        self.panel = Some(Panel::Export);
-        let dialog = FileDialog::save(t!("Export All Dictations").as_str());
-        ui.file_dialog(dialog.name(&export_name(now_ms())).types(&["zip"]));
-      }
-      Some(Act::Import) => {
-        self.panel = Some(Panel::Import);
-        ui.file_dialog(FileDialog::open(t!("Import Dictations").as_str()).types(&["zip"]));
-      }
-      None => {}
-    }
-  }
+      Foot::Note { text, failed, link: l } => {
+        if *failed {
+          ui.help(text);
+        }
 
-  /// Under the list: a note for a few seconds, else how an export or an import goes.
-  pub(super) fn sidebar_note(&mut self, ui: &mut Ui) {
-    let now = ui.now();
-    let d = &mut self.dictations;
-    if let Some(said) = d.said.take() {
-      d.note = Some((said, now));
-    }
-
-    let note = d.note.as_ref().filter(|(_, at)| now < *at + NOTE_TIME);
-    let text = match note {
-      Some((note, at)) => {
-        ui.request_frame_in(*at + NOTE_TIME - now);
-        Some(note.clone())
+        ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
+        if let Some(l) = l {
+          let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
+          ui.col(s, |ui| {
+            link = ui.control_size(ControlSize::Small).id((more, "link")).link(l).clicked
+          });
+        }
       }
-      None => transfer_text(self.shell.export_state(), self.shell.import_state()),
-    };
-    let Some(text) = text else { return };
-
-    let t = ui.theme();
-    ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
-    let s =
-      Style::new().w(grow()).pads([8.0, INSET, 10.0, INSET]).align(Align::Center, Align::Center);
-    ui.row(s, |ui| {
-      let s = TextStyle::new(t.font().size(11.0), t.secondary()).line_limit(2);
-      ui.id("sidebar-note").text(&text, s);
+      Foot::Progress(text, k) => {
+        ui.text(text, small.line_limit(1));
+        ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
+      }
     });
+    let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
+    at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+  });
+  (at, link)
+}
+
+/// A Copy button's icon: a check for [COPIED_TIME] after a copy.
+pub(super) fn copy_icon(ui: &mut Ui, copied: Option<Duration>) -> (Icon, String) {
+  let now = ui.now();
+  match copied.filter(|at| now < *at + COPIED_TIME) {
+    Some(at) => {
+      ui.request_frame_in(at + COPIED_TIME - now);
+      (Icon::CHECK, t!("Copied").to_string())
+    }
+    None => (Icon::COPY, t!("Copy").to_string()),
   }
 }
 
@@ -661,6 +569,18 @@ pub(super) fn title_block(ui: &mut Ui, title: &str, sub: &str) {
     if !sub.is_empty() {
       ui.text(sub, TextStyle::new(t.font().size(11.0), t.secondary()).line_limit(1));
     }
+  });
+}
+
+/// What went wrong with the item shown, under its title: a warning sign and why.
+pub(super) fn item_error(ui: &mut Ui, id: &str, error: &str) {
+  let t = ui.theme();
+  let s = Style::new().w(grow()).pads([10.0, PAGE_X, 0.0, PAGE_X]).gap(6.0);
+  ui.id(id).row(s.align(Align::Start, Align::Start), |ui| {
+    ui.col(Style::new().pads([1.0, 0.0, 0.0, 0.0]), |ui| ui.icon(Icon::WARNING, 14.0, t.warning()));
+    ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
+      ui.text(error, TextStyle::new(t.font().size(12.0), t.secondary()))
+    });
   });
 }
 
@@ -691,4 +611,664 @@ pub(super) fn empty_state(
 /// Folds `text` for a search, as the history's does.
 pub(super) fn folded(text: &str) -> String {
   fold(text)
+}
+
+// MARK: Acts
+
+/// What the buttons, the menus and the keys do.
+enum Act {
+  /// Copies the selected dictations' text, the oldest first, a blank line between.
+  Copy,
+  Play(i64),
+  Stop,
+  CopyPath(i64),
+  Reveal(i64),
+  /// Transcribes these again, each one.
+  Retranscribe(Vec<i64>),
+  Request(Request),
+  /// Deleting the selection, asked first.
+  Delete,
+  DeleteAll,
+  Export,
+  Import,
+  /// The text at the right takes the focus: Return or a double click on a row.
+  Read(i64),
+}
+
+/// The items of a row's menu and of the ⋯ menu: what they do to the dictation, or to all those
+/// selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowItem {
+  Copy,
+  Play,
+  Stop,
+  CopyPath,
+  Reveal,
+  Retranscribe,
+  Restore,
+  Delete,
+}
+
+/// The list's own ⋯ menu, under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListItem {
+  Export,
+  Import,
+  DeleteAll,
+}
+
+/// Play's and Transcribe Again's tip on a dictation without a recording: in memory, imported
+/// without one.
+fn no_recording() -> String {
+  t!("Its recording isn’t kept").to_string()
+}
+
+/// A dictation as its menu and its page show it: playing; the model `transcribes`; `busy`, being
+/// transcribed again, when it can't change; its previous text `restorable`; its recording
+/// `on_disk`.
+struct RowState {
+  playing: bool,
+  transcribes: bool,
+  busy: bool,
+  restorable: bool,
+  on_disk: bool,
+}
+
+impl RowState {
+  /// Transcribe Again is on: the model transcribes, the recording is there, and it isn't busy.
+  fn retranscribes(&self, e: &Entry) -> bool {
+    self.transcribes && !self.busy && e.audio_path.is_some()
+  }
+}
+
+/// A dictation's menu: what its page's buttons do, its recording's path and place, Transcribe
+/// Again and Restore, Delete.
+fn entry_menu(e: &Entry, st: &RowState) -> Menu<RowItem> {
+  let (play, label) = match st.playing {
+    true => (RowItem::Stop, t!("Stop")),
+    false => (RowItem::Play, t!("Play the Recording")),
+  };
+  let show = t!("Show in {app}", app = open::file_manager());
+  let mut items = vec![
+    Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(!e.text.is_empty()),
+    Item::button(play, &label).enabled(st.playing || e.audio_path.is_some()),
+    Item::button(RowItem::CopyPath, t!("Copy Recording Path").as_str()).enabled(st.on_disk),
+    Item::button(RowItem::Reveal, &show).enabled(st.on_disk),
+    Item::Divider,
+    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str())
+      .enabled(st.retranscribes(e)),
+  ];
+  if st.restorable {
+    let restore = Item::button(RowItem::Restore, t!("Restore the Previous Text").as_str());
+    items.push(restore.enabled(!st.busy));
+  }
+
+  let delete = Item::button(RowItem::Delete, t!("Delete…").as_str()).role(ButtonRole::Destructive);
+  items.extend([Item::Divider, delete.enabled(!st.busy)]);
+  Menu::new(items)
+}
+
+/// The menu of a row among several selected: what is done to all of them; none while one of them
+/// is transcribed again but Copy.
+fn several_menu(chosen: &[&Entry], transcribes: bool, busy: bool) -> Menu<RowItem> {
+  let text = chosen.iter().any(|e| !e.text.is_empty());
+  let again = transcribes && !busy && chosen.iter().any(|e| e.audio_path.is_some());
+  let delete = Item::button(RowItem::Delete, t!("Delete…").as_str()).role(ButtonRole::Destructive);
+  Menu::new(vec![
+    Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(text),
+    Item::Divider,
+    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str()).enabled(again),
+    Item::Divider,
+    delete.enabled(!busy),
+  ])
+}
+
+/// The list's own: Export and Import, off while the history is kept until Wavo quits, and
+/// Delete All, off with none saved.
+fn list_menu(in_memory: bool, transfers: (bool, bool), saved: usize) -> Menu<ListItem> {
+  let mut items = Vec::new();
+  if in_memory {
+    items.push(Item::Section(t!("Off while the history is kept until Wavo quits").to_string()));
+  }
+
+  let export = Item::button(ListItem::Export, t!("Export All Dictations…").as_str());
+  let import = Item::button(ListItem::Import, t!("Import Dictations…").as_str());
+  let all = Item::button(ListItem::DeleteAll, t!("Delete All Dictations…").as_str());
+  items.extend([
+    export.enabled(!in_memory && !transfers.0),
+    import.enabled(!in_memory && !transfers.1),
+    Item::Divider,
+    all.role(ButtonRole::Destructive).enabled(saved > 0),
+  ]);
+  Menu::new(items)
+}
+
+/// The act of a row menu's item on `chosen`, whatever the row is when the answer comes: Stop,
+/// chosen as the playback ended, doesn't play it again.
+fn row_act(item: RowItem, chosen: &[&Entry]) -> Option<Act> {
+  let one = chosen.first()?.id;
+  Some(match item {
+    RowItem::Copy => Act::Copy,
+    RowItem::Play => Act::Play(one),
+    RowItem::Stop => Act::Stop,
+    RowItem::CopyPath => Act::CopyPath(one),
+    RowItem::Reveal => Act::Reveal(one),
+    RowItem::Retranscribe => Act::Retranscribe(chosen.iter().map(|e| e.id).collect()),
+    RowItem::Restore => Act::Request(Request::Restore(one)),
+    RowItem::Delete => Act::Delete,
+  })
+}
+
+// MARK: Pages
+
+impl Wavo {
+  /// An export or an import that ended before the window opened isn't news under its list.
+  pub(super) fn transfers_seen(&mut self) {
+    let (export, import) = (self.shell.export_state(), self.shell.import_state());
+    if let Some(Shown::Ended { text, .. }) = transfer_shown(export, import) {
+      self.dictations.ended = Some((text, None));
+    }
+  }
+
+  fn row_state(&self, e: &Entry) -> RowState {
+    let (d, status) = (&self.dictations, &self.status);
+    RowState {
+      playing: d.playing.as_ref().is_some_and(|(id, _)| *id == e.id),
+      transcribes: self.transcribes(),
+      busy: status.retranscribing.contains(&e.id),
+      restorable: status.restorable.contains(&e.id),
+      on_disk: d.db.as_deref().and_then(|db| db.audio_file(e)).is_some(),
+    }
+  }
+
+  /// One of the selection is being transcribed again: it can't be deleted.
+  fn selection_busy(&self) -> bool {
+    let d = &self.dictations;
+    self.status.retranscribing.iter().any(|&id| d.selected.contains(id as u64))
+  }
+
+  /// The search, the dictations by day, what they come to under them. A click selects one, Cmd
+  /// and Shift several; a right-click opens the menu of the row, or of those selected; Space
+  /// plays the one selected, Cmd-C copies, Return goes to its text, Delete asks to delete them.
+  pub(super) fn dictation_list(&mut self, ui: &mut Ui) {
+    let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
+    ui.col(pads, |ui| {
+      let prompt = t!("Search dictations");
+      ui.id(SEARCH).search_field(&mut self.dictations.search, prompt.as_str());
+    });
+    if let Some(wait) = self.dictations.load(ui.now()) {
+      ui.request_frame_in(wait);
+    }
+
+    let d = &self.dictations;
+    if d.entries.is_empty() {
+      let t = ui.theme();
+      let empty = match !d.searched() {
+        true => "",
+        false => t!("Nothing found").as_str(),
+      };
+      let s = Style::new().grow().pad(16.0).align(Align::Center, Align::Start);
+      ui.col(s, |ui| ui.text(empty, t.label().color(t.secondary())));
+      self.dictation_foot(ui);
+      return;
+    }
+
+    // The keys the list leaves: Space plays or stops, Cmd-C copies.
+    let list = Id::of(LIST);
+    let mut act = None;
+    if ui.focus_id().is_none() {
+      ui.focus(Some(list));
+    }
+
+    if let Some(k) = ui.key_down(list) {
+      let shown = d.shown().map(|e| (e.id, e.audio_path.is_some()));
+      let playing = d.playing.as_ref().map(|p| p.0);
+      act = match (k.key, k.mods) {
+        (Key::Char(' '), m) if m.is_empty() => match shown {
+          Some((id, _)) if playing == Some(id) => Some(Act::Stop),
+          Some((id, true)) => Some(Act::Play(id)),
+          _ => None,
+        },
+        (Key::Char('c'), m) if m == CMD => Some(Act::Copy),
+        _ => {
+          ui.pass(list);
+          None
+        }
+      };
+    }
+
+    let now = now_ms();
+    let (grey, status) = (self.tab.is_some(), &self.status);
+    let Dictations { entries, days, selected, .. } = &mut self.dictations;
+    let starts: Vec<usize> = days.iter().map(|(_, r, _)| r.start).collect();
+    let head = |ui: &mut Ui, g: usize| {
+      let (day, r, ms) = &days[g];
+      day_head(ui, &day_title(*day, now), &day_note(r.len(), *ms));
+    };
+    let key = |i: usize| entries[i].id as u64;
+    let h = row_h(ui);
+    let frame = Style::new().grow().pads([0.0, 8.0, 8.0, 8.0]);
+    let rows = List::new(entries.len(), h).key(&key).multi().selection(selected);
+    let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
+    let row_style = Style::new().w(grow()).pads([0.0, 10.0, 0.0, 10.0]);
+    let style = if grey { &GREY_ROWS } else { &ROWS };
+    let meta = meta_style(ui);
+    let ui_list = ui.list_style(style).a11y_label(&t!("Dictations")).id(LIST);
+    let r =
+      rows.row_style(row_style.align(Align::Start, Align::Center)).show(ui_list, |ui, row| {
+        let e = &entries[row.index];
+        let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);
+        let (ink, dim) = inks(ui, row, grey);
+        let t = ui.theme();
+        let ink = if e.text.is_empty() && !working { dim } else { ink };
+        let time = local_time(e.created_at).map(Local::hm).unwrap_or_default();
+        row_line(ui, t.label().color(ink), &row_text(e, working), meta.color(dim), &time);
+      });
+    if r.pressed.is_some() {
+      self.tab = None;
+    }
+
+    if r.delete {
+      act = Some(Act::Delete);
+    }
+
+    if let Some(i) = r.activated {
+      act = Some(Act::Read(self.dictations.entries[i].id));
+    }
+
+    let chosen = self.dictations.chosen();
+    if let [e, ..] = chosen[..] {
+      let (st, busy) = (self.row_state(e), self.selection_busy());
+      let transcribes = self.transcribes();
+      let menu = || match chosen.len() {
+        1 => entry_menu(e, &st),
+        _ => several_menu(&chosen, transcribes, busy),
+      };
+      if let Some(item) = ui.context_menu(r.id, menu) {
+        act = row_act(item, &chosen);
+      }
+    }
+
+    self.dictation_act(ui, act);
+    self.dictation_foot(ui);
+  }
+
+  /// The one selected, its page; several, what can be done to all of them; none, how to make one.
+  pub(super) fn dictation_page(&mut self, ui: &mut Ui) {
+    match self.dictations.selected.len() {
+      _ if self.dictations.entries.is_empty() => self.no_dictations(ui),
+      0 => {
+        ui.toolbar(|_| {});
+        let t = ui.theme();
+        let s = Style::new().grow().center();
+        ui.col(s, |ui| ui.text(t!("No dictation selected"), t.body().color(t.secondary())));
+      }
+      1 => self.one_dictation(ui),
+      _ => self.several_dictations(ui),
+    }
+  }
+
+  /// The dictation selected: its time, length and model in the bar with Play, Copy and its menu;
+  /// what went wrong with it; its whole text, selectable from anywhere in the page.
+  fn one_dictation(&mut self, ui: &mut Ui) {
+    let Some(e) = self.dictations.shown().cloned() else { return };
+    let t = ui.theme();
+    let st = self.row_state(&e);
+    let mut act = None;
+    let (copy, copied) = copy_icon(ui, self.dictations.copied);
+    ui.toolbar(|ui| {
+      ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
+        let when = local_time(e.created_at).map(Local::hm).unwrap_or_default();
+        let title = format!("{}, {when}", day_title(date_of(e.created_at), now_ms()));
+        let mut sub = vec![compact(e.duration_ms)];
+        sub.extend(e.model.as_deref().map(model_name));
+        title_block(ui, &title, &sub.join(" · "));
+      });
+      ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
+        let off = !st.playing && e.audio_path.is_none();
+        let (tip, label, icon) = match st.playing {
+          true => (t!("Stop").to_string(), t!("Stop"), Icon::STOP),
+          false if off => (no_recording(), t!("Play the Recording"), Icon::PLAY),
+          false => (t!("Play the Recording").to_string(), t!("Play the Recording"), Icon::PLAY),
+        };
+        let ui2 = ui.help(&tip).a11y_label(&label).disabled(off);
+        if ui2.id("play").icon_button(icon).clicked {
+          act = Some(if st.playing { Act::Stop } else { Act::Play(e.id) });
+        }
+
+        let ui2 = ui.help(&copied).a11y_label(&copied).disabled(e.text.is_empty());
+        if ui2.id("copy").icon_button(copy).clicked {
+          act = Some(Act::Copy);
+        }
+
+        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
+        let at =
+          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+        if let Some(item) = ui.context_menu_at(r.id, at, || entry_menu(&e, &st)) {
+          act = row_act(item, &[&e]);
+        }
+      });
+    });
+
+    if let Some((_, error)) = self.dictations.error.as_ref().filter(|(id, _)| *id == e.id) {
+      item_error(ui, "dictation-error", error);
+    }
+
+    let text = match e.text.is_empty() {
+      true if st.busy || self.status.current == Some(e.id) => t!("Transcribing…").to_string(),
+      true => no_text(e.tried_model.as_deref()),
+      false => e.text.clone(),
+    };
+    // The page at least as high as the pane: a press under the text selects from its end.
+    let pane = ui.rect(Id::of(TEXT)).map_or(0.0, |r| r.h);
+    ui.id(TEXT).scroll_area(Style::new().grow(), |ui| {
+      let s = Style::new().w(grow()).min_h(pane).pads([14.0, PAGE_X, 24.0, PAGE_X]);
+      ui.id("dictation-page").selection_area(s, |ui| {
+        let body = TextStyle::new(t.font().size(16.0), t.text()).line_h(25.0);
+        let body = if e.text.is_empty() { body.color(t.secondary()) } else { body };
+        ui.col(Style::new().w(grow()).max_w(500.0), |ui| {
+          ui.id(("text", e.id)).selectable_text(&text, body)
+        });
+      });
+    });
+    self.dictation_act(ui, act);
+  }
+
+  /// Several selected: how many, how long, and Copy, Transcribe Again and Delete for all of them.
+  fn several_dictations(&mut self, ui: &mut Ui) {
+    ui.toolbar(|_| {});
+    let chosen = self.dictations.chosen();
+    let n = chosen.len();
+    let ms: i64 = chosen.iter().map(|e| e.duration_ms).sum();
+    let text = chosen.iter().any(|e| !e.text.is_empty());
+    let busy = self.selection_busy();
+    let recorded = chosen.iter().any(|e| e.audio_path.is_some());
+    let again = self.transcribes() && !busy && recorded;
+    let ids: Vec<i64> = chosen.iter().map(|e| e.id).collect();
+    let title = tn!("{count} dictation", "{count} dictations", n, count = thousands(n));
+    let (copy, copied) = copy_icon(ui, self.dictations.copied);
+    let mut act = None;
+    empty_state(ui, STACK, &title, &compact(ms), |ui| {
+      ui.el(Style::new().h(px(8.0)));
+      ui.row(Style::new().gap(8.0), |ui| {
+        let ui2 = ui.a11y_label(&copied).disabled(!text);
+        if Button::new(t!("Copy").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
+          act = Some(Act::Copy);
+        }
+
+        let ui2 = match recorded {
+          true => ui.disabled(!again),
+          false => ui.help(&no_recording()).disabled(true),
+        };
+        if ui2.id("retranscribe-several").button(t!("Transcribe Again").as_str()).clicked {
+          act = Some(Act::Retranscribe(ids.clone()));
+        }
+
+        let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
+        if delete.show(ui.disabled(busy).id("delete-several")).clicked {
+          act = Some(Act::Delete);
+        }
+      });
+    });
+    self.dictation_act(ui, act);
+  }
+
+  /// No dictation yet: how to make one, by the shortcut.
+  fn no_dictations(&mut self, ui: &mut Ui) {
+    ui.toolbar(|_| {});
+    // A search that found none says so in the list.
+    if self.dictations.searched() {
+      return;
+    }
+
+    let key = nimbo::Hotkey::parse(&self.settings.hotkey)
+      .map_or_else(|_| self.settings.hotkey.clone(), |h| h.to_string());
+    let (title, text) = match self.dictations.in_memory {
+      true => (
+        t!("No dictations since Wavo started"),
+        t!(
+          "Hold {key} anywhere, speak, and let go. What you say lands where you type; it’s kept here until Wavo quits.",
+          key
+        ),
+      ),
+      false => (
+        t!("No dictations yet"),
+        t!(
+          "Hold {key} anywhere, speak, and let go. What you say lands where you type and stays here.",
+          key
+        ),
+      ),
+    };
+    let mut import = false;
+    let shown = !self.dictations.in_memory;
+    empty_state(ui, Icon::MIC, &title, &text, |ui| {
+      if shown {
+        ui.el(Style::new().h(px(6.0)));
+        import = ui.id("import").link(t!("Import Dictations…").as_str()).clicked;
+      }
+    });
+    if import {
+      self.dictation_act(ui, Some(Act::Import));
+    }
+  }
+
+  /// Asks to delete the selected dictations; not while one of them is transcribed again.
+  fn ask_delete(&mut self) {
+    let doomed = self.dictations.chosen();
+    if doomed.is_empty() || self.selection_busy() {
+      return;
+    }
+
+    let ids = doomed.iter().map(|e| e.id).collect();
+    let audio = doomed.iter().any(|e| e.audio_path.is_some());
+    let (title, message) = match doomed[..] {
+      [e] => {
+        let start = crate::history::shorten(&row_text(e, false), 60);
+        let message = match audio {
+          true => t!("“{start}” and its recording are removed from the history.", start),
+          false => t!("“{start}” is removed from the history.", start),
+        };
+        (t!("Delete this dictation?").to_string(), message)
+      }
+      _ => {
+        let n = doomed.len();
+        let message = match audio {
+          true => tn!(
+            "{n} dictation and its recording are removed from the history.",
+            "{n} dictations and their recordings are removed from the history.",
+            n
+          ),
+          false => tn!(
+            "{n} dictation is removed from the history.",
+            "{n} dictations are removed from the history.",
+            n
+          ),
+        };
+        (tn!("Delete {n} dictation?", "Delete {n} dictations?", n), message)
+      }
+    };
+    self.ask = Some(Ask { title, message, delete: Delete::Entries(ids) });
+  }
+
+  /// How many dictations the history saved on disk has: the one read here, or the one left there
+  /// while the history is kept in memory; 0 when it can't be read.
+  fn count_saved(&self) -> usize {
+    let total = match self.dictations.db.as_ref().filter(|h| !h.in_memory()) {
+      Some(h) => h.db.get_total().map(|t| t.0),
+      None => History::count_saved(&self.home),
+    };
+    total.inspect_err(|e| warn!("the saved history: {e:#}")).unwrap_or(0)
+  }
+
+  /// Deleting every saved dictation, asked first.
+  fn ask_delete_all(&mut self) {
+    let title = match self.count_saved() {
+      0 => return,
+      1 => t!("Delete 1 dictation and its recording?").to_string(),
+      n => tn!(
+        "Delete all {count} dictations and their recordings?",
+        "Delete all {count} dictations and their recordings?",
+        n,
+        count = thousands(n)
+      ),
+    };
+    let message = t!("This can’t be undone. Meetings stay.").to_string();
+    self.ask = Some(Ask { title, message, delete: Delete::Saved });
+  }
+
+  fn dictation_act(&mut self, ui: &mut Ui, act: Option<Act>) {
+    let Some(act) = act else { return };
+    let d = &mut self.dictations;
+    match act {
+      Act::Copy => {
+        let chosen = d.chosen();
+        let texts = chosen.iter().rev().filter(|e| !e.text.is_empty()).map(|e| e.text.as_str());
+        let text = texts.collect::<Vec<_>>().join("\n\n");
+        if !text.is_empty() {
+          ui.clipboard().write(text.as_str().into());
+          d.copied = Some(ui.now());
+        }
+      }
+      Act::Play(id) | Act::CopyPath(id) | Act::Reveal(id) => {
+        let Some(e) = d.entries.iter().find(|e| e.id == id) else { return };
+        let Some(path) = d.db.as_ref().and_then(|db| db.audio_file(e)) else {
+          d.error = Some((id, t!("The recording is gone").to_string()));
+          return;
+        };
+
+        match act {
+          Act::CopyPath(_) => {
+            let path = std::path::absolute(&path).unwrap_or(path);
+            ui.clipboard().write(path.to_string_lossy().as_ref().into());
+          }
+          Act::Reveal(_) => self.shell.reveal(&path),
+          _ => match self.shell.play(&path) {
+            Ok(p) => d.playing = Some((id, p)),
+            Err(e) => {
+              let why = t!("Could not play the recording: {e}", e = format!("{e:#}"));
+              d.error = Some((id, why));
+            }
+          },
+        }
+      }
+      Act::Stop => d.playing = None,
+      Act::Retranscribe(ids) => {
+        let busy = &self.status.retranscribing;
+        let recorded = |id: &i64| d.entries.iter().any(|e| e.id == *id && e.audio_path.is_some());
+        let ids: Vec<i64> =
+          ids.into_iter().filter(|id| !busy.contains(id) && recorded(id)).collect();
+        d.error = d.error.take().filter(|(id, _)| !ids.contains(id));
+        for id in ids {
+          self.shell.history(Request::Retranscribe(id));
+        }
+      }
+      Act::Request(req) => {
+        d.error = None;
+        self.shell.history(req);
+      }
+      Act::Delete => self.ask_delete(),
+      Act::DeleteAll => self.ask_delete_all(),
+      Act::Export => {
+        self.panel = Some(Panel::Export);
+        let dialog = FileDialog::save(t!("Export All Dictations").as_str());
+        let dialog = dialog.name(&export_name(now_ms())).types(&["zip"]);
+        ui.file_dialog(dialog.dir(nimbo::paths::downloads()));
+      }
+      Act::Import => {
+        self.panel = Some(Panel::Import);
+        let dialog = FileDialog::open(t!("Import Dictations").as_str()).types(&["zip"]);
+        ui.file_dialog(dialog.dir(nimbo::paths::downloads()));
+      }
+      Act::Read(id) => ui.focus(Some(Id::of(("text", id)))),
+    }
+  }
+
+  /// Under the list: a note about all of them for a while, how an export or an import goes or
+  /// ended, a delete that waits, else what they come to; the list's own ⋯ at the right.
+  fn dictation_foot(&mut self, ui: &mut Ui) {
+    let now = ui.now();
+    let d = &mut self.dictations;
+    if let Some(said) = d.said.take() {
+      d.note = Some((said, now));
+    }
+
+    let (export, import) = (self.shell.export_state(), self.shell.import_state());
+    let transfers = (
+      matches!(export, Some(Transfer::Running { .. })),
+      matches!(import, Some(Transfer::Running { .. })),
+    );
+    let mut archive = None;
+    let note = d.note.as_ref().filter(|(_, at)| now < *at + NOTE_TIME);
+    let foot = match (note, transfer_shown(export, import)) {
+      (Some((note, at)), _) => {
+        ui.request_frame_in(*at + NOTE_TIME - now);
+        Foot::Note { text: note.clone(), failed: true, link: None }
+      }
+      (_, Some(Shown::Running(text, k))) => Foot::Progress(text, k),
+      (_, Some(Shown::Ended { text, failed, archive: file }))
+        if d
+          .ended
+          .as_ref()
+          .is_none_or(|(s, at)| *s != text || at.is_some_and(|at| now < at + ENDED_TIME)) =>
+      {
+        let at = match &d.ended {
+          Some((s, at)) if *s == text => *at,
+          _ => Some(now),
+        };
+        d.ended = Some((text.clone(), at));
+        ui.request_frame_in((at.unwrap_or(now) + ENDED_TIME).saturating_sub(now));
+        let link = file.as_ref().filter(|f| f.is_file()).map(|_| show_in());
+        archive = file;
+        Foot::Note { text, failed, link }
+      }
+      _ if self.status.warnings.iter().any(|w| w == DELETE_WAITS.as_str()) => {
+        Foot::Note { text: DELETE_WAITS.to_string(), failed: false, link: None }
+      }
+      _ => self.dictation_totals(ui),
+    };
+
+    let (at, link) = list_foot(ui, "dictations-more", &foot);
+    if link && let Some(file) = &archive {
+      self.shell.reveal(file);
+    }
+
+    let in_memory = self.dictations.in_memory;
+    let menu = || list_menu(in_memory, transfers, self.count_saved());
+    let act = match ui.context_menu_at(Id::of("dictations-more"), at, menu) {
+      Some(ListItem::Export) => Some(Act::Export),
+      Some(ListItem::Import) => Some(Act::Import),
+      Some(ListItem::DeleteAll) => Some(Act::DeleteAll),
+      None => None,
+    };
+    self.dictation_act(ui, act);
+  }
+
+  /// `18,062 dictations · 312h` over `4.9 GB · since November 2, 2025`; kept in memory, `kept
+  /// until Wavo quits` under it.
+  fn dictation_totals(&mut self, ui: &mut Ui) -> Foot {
+    let d = &mut self.dictations;
+    let Some((n, ms, first)) = d.total else { return Foot::Lines(String::new(), String::new()) };
+    if n == 0 {
+      return Foot::Lines(t!("No dictations").to_string(), String::new());
+    }
+
+    let (count, spoken) = (thousands(n), compact(ms));
+    let total =
+      tn!("{count} dictation · {spoken}", "{count} dictations · {spoken}", n, count, spoken);
+    if d.in_memory {
+      return Foot::Lines(total, t!("Kept until Wavo quits").to_string());
+    }
+
+    let mut under = Vec::new();
+    let dir = self.home.join(RECORDINGS_DIR);
+    under.extend(d.size.get(ui, &dir, d.revision).map(size_text));
+    under
+      .extend(first.and_then(local_time).map(|l| t!("since {since}", since = l.day_month_year())));
+    Foot::Lines(total, under.join(" · "))
+  }
+}
+
+/// `Show in Finder`: what shows a file in the file manager.
+pub(super) fn show_in() -> String {
+  t!("Show in {app}", app = open::file_manager())
 }

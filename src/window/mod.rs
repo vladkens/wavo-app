@@ -25,8 +25,9 @@ use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
-  Answer, App, ButtonRole, Config, Cx, Dialog, Event, Icon, Id, Picker, PickerConfiguration,
-  PickerStyle, Shadow, Split, Style, Tag, TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px, t,
+  Answer, App, Binding, ButtonRole, Command, Config, Cx, Dialog, Event, Icon, Id, Picker,
+  PickerConfiguration, PickerStyle, Shadow, Shortcut, Split, Style, Tag, TextStyle,
+  ToolbarItemPlacement, Ui, alpha, grow, px, t,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -154,6 +155,8 @@ pub trait Shell {
   fn import(&self, _file: PathBuf) {}
   fn import_state(&self) -> Option<Import>;
   fn open_url(&self, _url: &str) {}
+  /// Opens `file` in the system's app for it.
+  fn open(&self, _file: &Path) {}
   fn reveal(&self, _dir: &Path) {}
   /// Plays `file` on the speakers until the [Playback] is dropped: [Wavo::played] once it has
   /// played to its end or could not play.
@@ -172,6 +175,7 @@ enum Delete {
   Entries(Vec<i64>),
   /// Every saved dictation.
   Saved,
+  Meetings(Vec<PathBuf>),
 }
 
 /// A delete the dialog asks about.
@@ -259,6 +263,7 @@ impl Wavo {
       credits: false,
     };
     w.refresh();
+    w.transfers_seen();
     w
   }
 
@@ -402,12 +407,18 @@ impl Wavo {
       }
       Delete::Entries(ids) => self.shell.history(Request::Delete(ids)),
       Delete::Saved => self.shell.history(Request::DeleteSaved),
+      Delete::Meetings(dirs) => {
+        for dir in dirs {
+          self.shell.history(Request::DeleteMeeting(dir));
+        }
+      }
     }
   }
 
-  /// A request the session refused: said under the sidebar's list.
+  /// A request the session refused: said at the right with the dictation or the meeting it was
+  /// about, under the list when it was about several.
   pub fn history_failed(&mut self, req: Request, error: &str) {
-    let what = match req {
+    let what = match &req {
       Request::Delete(ids) if ids.len() > 1 => t!("Could not delete the dictations"),
       Request::Delete(_) => t!("Could not delete the dictation"),
       Request::Retranscribe(_) => t!("Could not transcribe it again"),
@@ -419,7 +430,27 @@ impl Wavo {
       Request::RetryMeeting(_) => t!("Could not transcribe the meeting again"),
       _ => return,
     };
-    self.dictations.said = Some(format!("{what}: {error}"));
+    let said = format!("{what}: {error}");
+    match req {
+      Request::Retranscribe(id) | Request::Restore(id) => self.dictations.failed(id, said),
+      Request::Delete(ids) if ids.len() == 1 => self.dictations.failed(ids[0], said),
+      Request::StopMeeting => match self.status.meeting.as_ref() {
+        Some(m) => self.meetings.failed(m.dir.clone(), said),
+        None => self.meetings.said = Some(said),
+      },
+      Request::FinishMeeting(dir) | Request::DeleteMeeting(dir) | Request::RetryMeeting(dir) => {
+        self.meetings.failed(dir, said)
+      }
+      _ => self.dictations.said = Some(said),
+    }
+  }
+
+  /// A request the session did: a meeting's folder that changed is read again, though the
+  /// session's status may not say so.
+  pub fn history_done(&mut self, req: &Request) {
+    if let Request::FinishMeeting(_) | Request::DeleteMeeting(_) | Request::RetryMeeting(_) = req {
+      self.meetings.changed();
+    }
   }
 
   /// [Shell::set_autostart] to `on` ended: the system's state after it, or why not.
@@ -447,7 +478,15 @@ impl Wavo {
   }
 }
 
+/// Cmd-, opens the settings, as in every Mac app.
+const KEYS: &[Binding] = &[Binding::new(Shortcut::char(',').cmd(), Command::Action(SETTINGS))];
+const SETTINGS: &str = "settings";
+
 impl App for Wavo {
+  fn keymap(&self) -> &[Binding] {
+    KEYS
+  }
+
   fn view(&mut self, ui: &mut Ui) {
     let (t, bar) = (ui.theme(), ui.toolbar_height());
     ui.col(Style::new().grow().bg(t.bg()), |ui| {
@@ -471,11 +510,15 @@ impl App for Wavo {
 
   /// The file Export's or Import's panel picked; the microphones or the lid changed: read again
   /// for the Microphone row; back in front, from another app (System Settings, where a permission
-  /// was given): [Wavo::refresh].
+  /// was given): [Wavo::refresh]; Cmd-, opens the settings, on General unless they show.
   fn event(&mut self, _cx: &mut Cx, ev: &Event) -> bool {
     match ev {
       Event::Focus(true) => {
         self.refresh();
+        true
+      }
+      Event::Command(Command::Action(SETTINGS)) => {
+        self.tab.get_or_insert(Tab::General);
         true
       }
       Event::System(Change::AudioInputs | Change::DefaultInput) => {
@@ -537,8 +580,6 @@ impl Wavo {
         Topic::Dictations => self.dictation_list(ui),
         Topic::Meetings => self.meeting_list(ui),
       }
-
-      self.sidebar_note(ui);
     });
   }
 
