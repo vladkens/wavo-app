@@ -282,7 +282,7 @@ fn key(key: &CStr) -> Retained<NSString> {
   NSString::from_str(&key.to_string_lossy())
 }
 
-fn check(status: i32, what: &str) -> Result<()> {
+pub(crate) fn check(status: i32, what: &str) -> Result<()> {
   if status != 0 {
     bail!("{what}: {}", os_status(status));
   }
@@ -300,7 +300,10 @@ fn os_status(status: i32) -> String {
 }
 
 /// A global property of the object: its value, as long as the type is.
-fn property<T: Copy>(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Result<T> {
+pub(crate) fn property<T: Copy>(
+  object: AudioObjectID,
+  selector: AudioObjectPropertySelector,
+) -> Result<T> {
   read(object, selector, None)
 }
 

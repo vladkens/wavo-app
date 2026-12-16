@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1400,6 +1400,24 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"通话是指 Wavo 以外的某个应用使用麦克风并播放声音达 5 秒：这时 Wavo 会按下“录"
+"制会议”，除非已在录制会议。通话中你停止的录制，只会在下一次通话时再开始。"
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"通话的应用 20 秒不使用麦克风后，Wavo 会按下“停止录制”，你自己开始的录制也一"
+"样。有些应用在你静音时会释放麦克风：静音 20 秒也会结束通话。"
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1542,12 +1560,24 @@ msgid "Startup"
 msgstr "启动"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "通话"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "转写稿"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "录音"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "自动录制通话"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "通话结束时停止录制"
 
 #: src/window.rs
 msgid "Model"

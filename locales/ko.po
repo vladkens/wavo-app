@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -1412,6 +1412,26 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"통화란 Wavo가 아닌 앱이 5초 동안 마이크를 사용하면서 소리를 재생하는 것입니"
+"다. 그러면 Wavo가 ‘회의 녹음’을 누릅니다. 이미 회의를 녹음 중이면 누르지 않습"
+"니다. 통화 중에 멈춘 녹음은 다음 통화에서만 다시 시작됩니다."
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"통화 앱이 20초 동안 마이크를 사용하지 않으면 Wavo가 ‘녹음 중지’를 누릅니다. "
+"직접 시작한 녹음도 마찬가지입니다. 음소거 중에 마이크를 놓는 앱도 있어서, 20"
+"초 동안 음소거해도 통화가 끝납니다."
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1564,12 +1584,24 @@ msgid "Startup"
 msgstr "시작"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "통화"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "녹취록"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "녹음"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "통화 자동 녹음"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "통화가 끝나면 녹음 중지"
 
 #: src/window.rs
 msgid "Model"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:47+0200\n"
+"POT-Creation-Date: 2026-12-15 04:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Spanish\n"
@@ -1424,6 +1424,28 @@ msgstr ""
 
 #: src/window.rs
 msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"Una llamada es una app distinta de Wavo que usa el micrófono y reproduce "
+"sonido durante 5 s: entonces Wavo pulsa “Grabar reunión”, salvo que ya se "
+"esté grabando una reunión. Una grabación que detengas durante una llamada "
+"vuelve a empezar solo con la siguiente llamada."
+
+#: src/window.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"Cuando la app de la llamada lleva 20 s sin usar el micrófono, Wavo pulsa "
+"“Detener grabación”, también si iniciaste tú la grabación. Algunas apps "
+"sueltan el micrófono mientras lo tienes silenciado: 20 s en silencio también "
+"terminan la llamada."
+
+#: src/window.rs
+msgid ""
 "On: the dictated text stays on the clipboard, pasted or not. Off: after a "
 "paste the clipboard gets back what it held, and a text that couldn’t be "
 "pasted stays on it; with pasting off, the text is only in History."
@@ -1581,12 +1603,24 @@ msgid "Startup"
 msgstr "Inicio"
 
 #: src/window.rs
+msgid "Calls"
+msgstr "Llamadas"
+
+#: src/window.rs
 msgid "Transcript"
 msgstr "Transcripción"
 
 #: src/window.rs
 msgid "Recordings"
 msgstr "Grabaciones"
+
+#: src/window.rs
+msgid "Record calls automatically"
+msgstr "Grabar llamadas automáticamente"
+
+#: src/window.rs
+msgid "Stop recording when the call ends"
+msgstr "Detener la grabación al terminar la llamada"
 
 #: src/window.rs
 msgid "Model"
