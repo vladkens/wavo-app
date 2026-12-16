@@ -98,9 +98,12 @@ struct App {
   downloads: Downloads,
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
-  // The models downloaded, as the menu last opened.
+  // The models downloaded and the microphones, as the menu last opened.
   found: Vec<Found>,
   /// What the window reads: one connection on the main thread, besides the session's, to the
+  pick: Pick,
+  devices: Vec<audio::Device>,
+  lid_closed: bool,
   /// history it uses.
   history: Option<Rc<History>>,
   /// The session's history is the one in memory: this one too, unless it could not open.
@@ -283,6 +286,9 @@ fn start(
     import: Arc::default(),
     found: Vec::new(),
     history,
+    pick: Pick::default(),
+    devices: audio::devices(),
+    lid_closed: audio::lid_closed(),
     in_memory,
     accessibility: false,
     may_listen: !nimbo::hotkey::start_asks() || saved.hotkey_portal,
@@ -404,6 +410,12 @@ fn shutdown() {
 fn chosen(main: &mut Main, action: Action) {
   match action {
     Action::Update => open_update(main),
+    Action::Mic(i) => _ = with_app(|app| app.choose_mic(i)),
+    Action::Model(name) => {
+      info!("model {name} chosen in the menu");
+      with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
+    }
+    Action::CopyLast => _ = with_app(App::copy_last),
     Action::RecordMeeting => {
       _ = with_app(|app| {
         app.pull_meetings();
@@ -414,7 +426,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
     Action::Warning(Warn::FailedMeeting(i)) => failed_meeting(main, i),
-    Action::Warning(Warn::Download | Warn::Model) => {
+    Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Settings(Tab::Models)))
     }
     Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
@@ -431,7 +443,13 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
-    Action::MeetingTime | Action::Warning(Warn::Status) => {}
+    Action::Header
+    | Action::MicNote
+    | Action::ModelChosen
+    | Action::NoModels
+    | Action::MeetingTime
+    | Action::MeetingNote
+    | Action::Warning(Warn::Status) => {}
   }
 }
 
@@ -809,7 +827,13 @@ impl App {
     }
 
     self.hud.window.with(|h| {
+    let model = |u: &Option<Update>| u.as_ref().map(|u| u.settings.model.clone());
+    let chosen = model(&self.update);
       h.set_style(settings.hud_style);
+    if model(&self.update) != chosen {
+      self.repick();
+    }
+
       h.show(show);
     });
     if hidden || reopen {
@@ -1005,6 +1029,8 @@ impl App {
       hotkey_portal: nimbo::hotkey::start_asks() && !listening,
       paste_portal: focus::hidden() && !nimbo::paste::ready(),
       no_microphone: self.mic() != Access::Granted,
+    self.devices = audio::devices();
+    self.lid_closed = audio::lid_closed();
       no_system_audio: update.status.meeting.is_some() && self.system() == Access::Denied,
       clipboard_unread: self.pastes(&update.settings)
         && update.settings.restores_clipboard()
@@ -1017,6 +1043,30 @@ impl App {
   /// The icon and the menu.
   fn refresh(&mut self) {
     if self.hotkeys.status().secure_input && !self.secure_poll {
+
+    self.repick();
+  }
+
+  fn repick(&mut self) {
+    let query = self.update.as_ref().and_then(|u| u.settings.model.as_deref());
+    self.pick = Pick::new(&self.hub, query, &self.found);
+  }
+
+  fn copy_last(&mut self) {
+    let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
+    if let Some(last) = last.filter(|l| !l.text.is_empty()) {
+      SystemClipboard.write(last.text.as_str().into());
+    }
+  }
+
+  /// The menu's microphone `i`, as [App::refresh] listed them: the setting General shows.
+  fn choose_mic(&mut self, i: usize) {
+    let saved = self.update.as_ref().map(|u| u.settings.microphone.clone()).unwrap_or_default();
+    let (mics, _) = window::microphones(&self.devices, &saved, self.lid_closed);
+    if let Some((name, choice)) = mics.into_iter().nth(i) {
+      info!("microphone {name} chosen in the menu");
+      self.handle.edit_settings(move |s| s.microphone = choice);
+    }
       self.secure_poll = true;
       proxy().after(ACCESS_POLL, |_| _ = with_app(App::poll_secure_input));
     }
@@ -1039,7 +1089,11 @@ impl App {
     }
 
     let updating = self.updater.lock().unwrap().showing().cloned();
-    let menu = menu::menu(&update.status, &warnings, updating.as_ref());
+    let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
+    let models = (&self.found[..], &self.pick, update.settings.follows_keyboard());
+    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
+    let menu =
+      menu::menu(hotkey.as_deref(), &update.status, &warnings, mics, models, updating.as_ref());
     if menu != self.menu {
       self.tray.set_menu(&menu);
       self.menu = menu;

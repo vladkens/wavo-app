@@ -2404,6 +2404,7 @@ mod tests {
     }
 
     fn down(&mut self, ms: u64) -> Option<Effect> {
+  use crate::window::Pick;
       let at = self.t0 + Duration::from_millis(ms);
       self.m.handle(Input::KeyDown { at, repeat: false })
     }
@@ -3412,8 +3413,11 @@ mod tests {
     let shown = menu::warnings(&system, "f5", &status);
     let text = menu::SOFTWARE_GPU.to_string();
     assert_eq!(shown, [menu::Warning { id: menu::Warn::Status, text, action: false }]);
-    let items = menu::menu(&status, &shown, None).items().to_vec();
-    assert_eq!(items[0].label(), format!("⚠︎ {}", menu::SOFTWARE_GPU), "not cut");
+    let mics = (&[][..], &audio::Microphone::Automatic, false);
+    let items = menu::menu(None, &status, &shown, mics, (&[], &Pick::default(), false), None)
+      .items()
+      .to_vec();
+    assert_eq!(items[1].label(), format!("⚠︎ {}", menu::SOFTWARE_GPU), "not cut");
   }
 
   /// A job on the GPU with the Neural Engine on prepares the model again, as when the app binary's

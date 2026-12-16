@@ -193,8 +193,9 @@ fn median(starts: &VecDeque<Duration>) -> Duration {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::menu;
   use crate::session::Status;
+  use crate::window::Pick;
+  use crate::{audio, menu};
 
   const RODE: &str = "RØDE PodMic USB";
 
@@ -238,8 +239,11 @@ mod tests {
     let status = Status { warnings: vec![warning.into()], ..Status::default() };
     let system = menu::System { accessibility: true, ..menu::System::default() };
     let shown = menu::warnings(&system, "f5", &status);
-    let items = menu::menu(&status, &shown, None).items().to_vec();
-    assert_eq!(items[0].label(), format!("⚠︎ {warning}"));
+    let mics = (&[][..], &audio::Microphone::Automatic, false);
+    let items = menu::menu(None, &status, &shown, mics, (&[], &Pick::default(), false), None)
+      .items()
+      .to_vec();
+    assert_eq!(items[1].label(), format!("⚠︎ {warning}"));
 
     // Another device records, one of the same name too: no warning; each keeps its own.
     assert_eq!(starts(&mut s, elgato, level(300, 5)), 0);
