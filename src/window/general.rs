@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use nimbo::autostart::State as Autostart;
 use nimbo::{
   Align, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag, TextStyle, Ui, grow,
-  t,
+  open, paths, t,
 };
 use tracing::info;
 use wavo::hub::ModelInfo;
@@ -16,10 +16,10 @@ use wavo::hub::ModelInfo;
 use super::models::{pretty, rank, recommended};
 use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
 use crate::audio::{self, Auto, Choice, Microphone, Transport};
-use crate::history::Retention;
-use crate::mic_start;
+use crate::history::{RECORDINGS_DIR, Retention};
 use crate::settings::{KEYBOARD, Settings, language_name};
 use crate::updater::{self, State as Update};
+use crate::{meeting, mic_start};
 
 const SOURCE: &str = "https://github.com/vladkens/wavo-app";
 const COFFEE: &str = "https://buymeacoffee.com/vladkens";
@@ -106,6 +106,18 @@ const LONE_KEY_NOTE: Localized = t!(
   "A single key needs Accessibility, which only an administrator can \
   allow on this Mac. Use a combination like ⌥Space."
 );
+// The call rule ([crate::call_detect]): what starts a recording, and what stops it.
+const RECORD_CALLS_HELP: Localized = t!(
+  "A call is an app other than Wavo that uses the microphone and plays sound for 5 s: Wavo then \
+  presses Record Meeting, unless a meeting already records. A recording you stop during a call \
+  starts again only with the next call."
+);
+const STOP_WITH_CALL_HELP: Localized = t!(
+  "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
+  you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
+  of 20 s ends the call too."
+);
+const NO_UPDATES: Localized = t!("This copy of Wavo doesn’t update itself.");
 
 fn retentions() -> [Tag<'static, Retention>; 4] {
   [
@@ -154,7 +166,10 @@ impl Wavo {
         ui.form_section(&fs, Section::new("").footer(tap), |ui| self.shortcut_row(ui, &fs));
         if cfg!(target_os = "macos") {
           ui.form_section(&fs, "", |ui| {
-            let row = FormRow::new(t!("Record calls automatically"))
+            let help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
+            let id = Some(Id::of("record-calls-row").key("info"));
+            let name = marked(t!("Record calls automatically"), Mark::Info(&help), id);
+            let row = FormRow::new(name)
               .caption(t!("Starts with a call in any app and stops when the call ends."));
             ui.form_row(&fs, row, |ui| {
               let mut on = self.settings.meetings_record_calls;
@@ -319,6 +334,15 @@ impl Wavo {
 
   /// The recorder and its reset; a cleared value keeps the hotkey: the app needs one.
   fn shortcut_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let mark = self.shortcut_mark();
+    ui.form_row(fs, FormRow::new(marked(t!("Dictation shortcut"), mark, None)), |ui| {
+      self.shortcut(ui);
+    });
+  }
+
+  /// What keeps the shortcut from working, or works against it: a single key no administrator
+  /// can allow, Secure Input, macOS's own use of 🌐. Here and in Setup's Try it.
+  pub(super) fn shortcut_mark(&self) -> Mark<'static> {
     let note = match (self.access.secure_input, self.settings.hotkey == "fn") {
       (true, _) => Some(SECURE_INPUT_NOTE.as_str()),
       (false, true) => Some(FN_NOTE.as_str()),
@@ -326,14 +350,11 @@ impl Wavo {
     };
     // A modifier alone needs the event tap, and so Accessibility.
     let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
-    let mark = match note {
+    match note {
       _ if lone && self.access.needs_admin => Mark::Warning(LONE_KEY_NOTE.as_str()),
       Some(note) => Mark::Info(note),
       None => Mark::None,
-    };
-    ui.form_row(fs, FormRow::new(marked(t!("Dictation shortcut"), mark, None)), |ui| {
-      self.shortcut(ui);
-    });
+    }
   }
 
   pub(super) fn shortcut(&mut self, ui: &mut Ui) {
@@ -384,55 +405,76 @@ impl Wavo {
     });
   }
 
+  /// How long the dictations stay, and the folder their recordings and the meetings are in, shown
+  /// in the file manager.
   fn keep_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let mut cur = self.settings.history_retention;
     let mut items = retentions().to_vec();
     items.extend(legacy(cur));
-    let row =
-      FormRow::new(t!("Keep dictations")).caption(t!("Meetings stay until you delete them."));
+    // The recordings' folder selected, the meetings' beside it; the data folder before either.
+    let dirs = [self.home.join(RECORDINGS_DIR), self.home.join(meeting::FOLDER)];
+    let dir = dirs.into_iter().find(|d| d.is_dir()).unwrap_or_else(|| self.home.clone());
+    let mut reveal = false;
+    let caption = |ui: &mut Ui, s: TextStyle| {
+      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+        ui.text(t!("Meetings stay until you delete them."), s);
+        let show = t!("Show in {app}", app = open::file_manager());
+        let ui = ui.help(&paths::display(&dir));
+        reveal = ui.id("reveal-data").link(show.as_str()).clicked;
+      });
+    };
+    let row = FormRow::new(t!("Keep dictations")).caption(caption);
     ui.form_row(fs, row, |ui| {
       if ui.id("retention").picker(&mut cur, &items).changed {
         info!("settings: keep dictations {cur:?}");
         self.edit(move |s| s.history_retention = cur);
       }
     });
+    if reveal {
+      self.shell.reveal(&dir);
+    }
   }
 
-  /// `Wavo 0.5.0 · Up to date`, what the updater does, and the links.
+  /// `Wavo 0.5.0`, under it what the updater does, and the links.
   fn about(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
-    let mut line = format!("{} {}", crate::INFO.name(), crate::VERSION);
+    let line = format!("{} {}", crate::INFO.name(), crate::VERSION);
     let update = self.shell.update_state();
+    // Check for Updates opens the update's window, as the menu's item did: in every state but
+    // a check running, where the state has no step of its own.
+    let check = Some(t!("Check for Updates"));
     let (said, act) = match &update {
-      None => (None, None),
-      Some(Update::Idle | Update::Relaunched(_)) => (None, Some(t!("Check for Updates"))),
+      None => (Some(NO_UPDATES.to_string()), None),
+      Some(Update::Idle | Update::Relaunched(_)) => (None, check),
       Some(Update::Checking) => (Some(t!("Checking…").to_string()), None),
-      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), None),
+      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), check),
       Some(Update::Available(r)) => {
         let version = updater::shown(&r.version);
         (Some(t!("{version} is available", version)), Some(t!("Update…")))
       }
       Some(Update::Downloading(r, p)) => {
         let version = updater::shown(&r.version);
-        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), None)
+        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), check)
       }
-      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), None),
+      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), check),
       Some(Update::Failed(..)) => (Some(t!("Update failed").to_string()), Some(t!("Retry"))),
     };
-    if let Some(said) = said {
-      line = format!("{line} · {said}");
-    }
-
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0), |ui| {
         ui.text(line, small);
-        if let Some(act) = act
-          && ui.id("updates").link(act.as_str()).clicked
-        {
-          self.shell.check_updates();
-        }
+        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+          if let Some(said) = said {
+            ui.id("update-state").text(said, small);
+          }
+
+          if let Some(act) = act
+            && ui.id("updates").link(act.as_str()).clicked
+          {
+            self.shell.check_updates();
+          }
+        });
       });
       if ui.id(("link", "source")).link("GitHub").clicked {
         self.shell.open_url(SOURCE);

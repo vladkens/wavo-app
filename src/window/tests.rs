@@ -12,7 +12,7 @@ use nimbo::{Appearance, Event, Harness, Locale, Modifiers, NamedKey};
 use super::*;
 use crate::audio::Transport;
 use crate::engine::{Turn, Word};
-use crate::history::{Entry, local_time, now_ms};
+use crate::history::{Entry, RECORDINGS_DIR, local_time, now_ms};
 use crate::meeting::{Manifest, State};
 use crate::session::MeetingStatus;
 use crate::testing::TempDir;
@@ -31,6 +31,7 @@ struct Log {
   autostarts: Vec<bool>,
   update: Option<updater::State>,
   checks: usize,
+  revealed: Vec<PathBuf>,
 }
 
 #[derive(Clone, Default)]
@@ -127,6 +128,10 @@ impl Shell for Fake {
 
   fn check_updates(&self) {
     self.log().checks += 1;
+  }
+
+  fn reveal(&self, dir: &Path) {
+    self.log().revealed.push(dir.to_owned());
   }
 }
 
@@ -326,6 +331,37 @@ fn general_has_seven_settings() {
     click(&mut h, Id::of("record-calls"));
     assert!(fake.log().settings.meetings_record_calls);
   }
+}
+
+/// The footer says when this copy doesn't update itself and offers the check in every other state
+/// but a check running; the folder link shows the recordings.
+#[test]
+fn the_footer_says_what_the_updater_does() {
+  let home = Home::new("window-footer", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let said = h.text(Id::of("update-state"));
+  assert_eq!(said, Some("This copy of Wavo doesn’t update itself."));
+  assert!(h.rect(Id::of("updates")).is_none(), "nothing to check");
+
+  for (state, check) in [
+    (updater::State::Idle, true),
+    (updater::State::Checking, false),
+    (updater::State::UpToDate, true),
+    (updater::State::Failed(None, "offline".into()), true),
+  ] {
+    fake.log().update = Some(state.clone());
+    h.redraw();
+    h.frame();
+    assert_eq!(h.rect(Id::of("updates")).is_some(), check, "{state:?}");
+  }
+
+  click(&mut h, Id::of("updates"));
+  assert_eq!(fake.log().checks, 1);
+  click(&mut h, Id::of("reveal-data"));
+  assert_eq!(fake.log().revealed, [home.dir.path().join(RECORDINGS_DIR)]);
 }
 
 /// A click uses a downloaded model; a right-click asks to delete it, not the one in use.
@@ -576,7 +612,9 @@ fn every_text_on_every_page_is_marked() {
   home.dictations(&dictations);
   home.meeting(30, CALL);
   let fake = Fake::default();
-  let allowed = not_translated(&dictations);
+  let mut allowed = not_translated(&dictations);
+  // The folder Show in Finder shows, as its help.
+  allowed.push(nimbo::paths::display(&home.dir.path().join(RECORDINGS_DIR)));
   let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
   let mut found = Vec::new();
   let mut h = home.harness(&fake, Settings::default());
