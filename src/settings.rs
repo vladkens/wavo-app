@@ -1,13 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! `settings.json` in the data home: a missing file or field is the default; a file that does not
-//! parse is copied to `settings.json.bad` and the defaults are used.
+//! parse is copied to `settings.json.bad` and the defaults are used. The window shows seven of
+//! them; the rest are fixed (`#[serde(skip)]`): one behaviour for everyone, whatever an older
+//! file says, and not written back.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -32,6 +33,7 @@ pub struct Settings {
   pub schema_version: u32,
   /// A chord (`option+space`) or a modifier alone (`left_option`, `fn`), nimbo's hotkey grammar.
   pub hotkey: String,
+  #[serde(skip)]
   pub activation: Activation,
   pub microphone: Microphone,
   /// A language code, `auto` for the model to detect it, or [KEYBOARD].
@@ -41,48 +43,65 @@ pub struct Settings {
   /// With [KEYBOARD], the model of a layout's language (`ru`: `gigaam-v3`), `None` for `model`,
   /// picked as the default; a language without an entry is `model`'s too.
   pub keyboard_models: BTreeMap<String, Option<String>>,
+  #[serde(skip)]
   pub auto_paste: bool,
   /// Leave the text on the clipboard instead of restoring it after the paste.
+  #[serde(skip)]
   pub keep_in_clipboard: bool,
   /// The text comes without hesitation sounds, and its paste ends with a space and goes on a
   /// sentence the paste before it left open.
+  #[serde(skip)]
   pub clean_text: bool,
   /// Free the idle model after this many minutes: 0 right after each dictation, `None` never.
+  #[serde(skip)]
   pub unload_after_minutes: Option<u32>,
   /// Parakeet and GigaAM run on the Neural Engine once prepared for it, else on the GPU.
+  #[serde(skip)]
   pub neural_engine: bool,
   pub history_retention: Retention,
   /// Launch at login.
   pub autostart: bool,
+  #[serde(skip)]
   pub hud_position: HudPosition,
+  #[serde(skip)]
   pub hud_style: HudStyle,
   /// The HUD shows the text while the person speaks ([crate::live]).
+  #[serde(skip)]
   pub live_preview: bool,
   /// After each dictation the HUD says how long the text took: a debugging aid.
+  #[serde(skip)]
   pub show_transcription_time: bool,
   /// Wayland's GlobalShortcuts portal took the hotkey once: later launches bind it without a click
   /// (the desktop remembers the person's answer).
   pub hotkey_portal: bool,
   /// Check for a new version at launch and once a day, and offer it in the menu (a release only).
+  #[serde(skip)]
   pub auto_update: bool,
   /// The version Skip This Version passed over: automatic checks don't offer it.
   pub skipped_update: Option<String>,
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
+  #[serde(skip)]
   pub app_language: Option<String>,
   /// The model meetings are transcribed with; `None` is [Settings::model]'s, not a layout's.
+  #[serde(skip)]
   pub meetings_model: Option<String>,
   /// The language of meetings: a code, or `auto` for the model to detect it.
+  #[serde(skip)]
   pub meetings_language: String,
   /// A dictation during a meeting is in its transcript, as pasted; else its words are left out.
+  #[serde(skip)]
   pub meetings_dictations: bool,
   /// Words of "Them" that come back through the microphone are dropped from "Me".
+  #[serde(skip)]
   pub meetings_echo: bool,
   /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
+  #[serde(skip)]
   pub meetings_speakers: bool,
   /// A call's start records a meeting (`call_detect`, macOS).
   pub meetings_record_calls: bool,
   /// A call's end stops the recording that saw it (`call_detect`, macOS).
+  #[serde(skip)]
   pub meetings_stop_with_call: bool,
 }
 
@@ -114,18 +133,6 @@ pub enum HudStyle {
   Plain,
 }
 
-/// The text while speaking is on by default where the model keeps up with it: on a Mac, or with a
-/// discrete GPU; an integrated or software one would be busy all the time while speaking. Probed
-/// once: wavo reads the adapters' info only, in milliseconds.
-fn live_default() -> bool {
-  static FAST: OnceLock<bool> = OnceLock::new();
-  *FAST.get_or_init(|| {
-    cfg!(target_os = "macos")
-      || wavo::devices()
-        .is_ok_and(|d| d.first().is_some_and(|d| d.kind == wavo::DeviceKind::DiscreteGpu))
-  })
-}
-
 impl Default for Settings {
   fn default() -> Self {
     Self {
@@ -139,13 +146,13 @@ impl Default for Settings {
       auto_paste: true,
       keep_in_clipboard: false,
       clean_text: true,
-      unload_after_minutes: Some(15),
+      unload_after_minutes: Some(10),
       neural_engine: true,
       history_retention: Retention::Unlimited,
       autostart: false,
       hud_position: HudPosition::Bottom,
-      hud_style: HudStyle::Gradient,
-      live_preview: live_default(),
+      hud_style: HudStyle::Plain,
+      live_preview: false,
       show_transcription_time: false,
       hotkey_portal: false,
       auto_update: true,
@@ -163,11 +170,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-  /// The defaults where pasting can't work (a Mac account that isn't an administrator).
-  pub fn without_paste() -> Self {
-    Self { auto_paste: false, keep_in_clipboard: true, ..Self::default() }
-  }
-
   /// The settings at `path`, and a warning when they could not be used.
   pub fn load(path: &Path) -> (Self, Option<String>) {
     let bytes = match fs::read(path) {
@@ -226,9 +228,9 @@ impl Settings {
     chosen_language(&self.language)
   }
 
-  /// The language chosen for meetings; `None` leaves it to the model.
+  /// The language of meetings: the dictations', a keyboard layout's left to the model.
   pub fn meetings_engine_language(&self) -> Option<String> {
-    chosen_language(&self.meetings_language)
+    self.engine_language()
   }
 
   pub fn follows_keyboard(&self) -> bool {
@@ -428,27 +430,28 @@ mod tests {
 
     let settings = Settings {
       hotkey: "fn".into(),
-      activation: Activation::Toggle,
       microphone: Microphone::Device(Choice {
         id: Some("uid-1".into()),
         name: "RØDE PodMic USB".into(),
       }),
       language: "ru".into(),
-      unload_after_minutes: None,
-      history_retention: Retention::Count(500),
-      hud_position: HudPosition::Top,
-      hud_style: HudStyle::Plain,
+      history_retention: Retention::Days30,
       ..Settings::default()
     };
     settings.save(&path).unwrap();
     assert_eq!(Settings::load(&path), (settings, None));
-    assert!(fs::read_to_string(&path).unwrap().contains(r#""hud_style": "plain""#));
+    assert!(fs::read_to_string(&path).unwrap().contains(r#""history_retention": "30d""#));
     assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file left");
 
-    // An older file: missing fields are the defaults, a retired one is dropped.
-    fs::write(&path, r#"{"hotkey": "fn", "start_in_tray": true}"#).unwrap();
+    // An older file: missing fields are the defaults; a retired one, and one fixed now, dropped.
+    let old = r#"{"hotkey": "fn", "start_in_tray": true, "activation": "toggle",
+      "auto_paste": false, "hud_style": "gradient", "unload_after_minutes": null,
+      "app_language": "ru", "meetings_language": "de"}"#;
+    fs::write(&path, old).unwrap();
     let older = Settings { hotkey: "fn".into(), ..Settings::default() };
     assert_eq!(Settings::load(&path), (older, None));
+    Settings::load(&path).0.save(&path).unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("activation"), "not written back");
 
     // The microphone as stored: `null` is the system default, as before Automatic.
     for (stored, mic) in [("null", Microphone::System), (r#""automatic""#, Microphone::Automatic)] {
@@ -491,7 +494,7 @@ mod tests {
   fn a_file_that_does_not_parse_is_kept_aside() {
     let dir = TempDir::new("settings-bad");
     let path = dir.path().join(FILE);
-    for text in [r#"{"activation": "#, r#"{"activation": "sometimes"}"#] {
+    for text in [r#"{"hotkey": "#, r#"{"history_retention": "sometimes"}"#] {
       fs::write(&path, text).unwrap();
       let (settings, warning) = Settings::load(&path);
       assert_eq!(settings, Settings::default());
@@ -500,21 +503,14 @@ mod tests {
     }
   }
 
-  /// The app's language: one of [crate::LANGUAGES] by its tag, else the system's.
+  /// The app's language is the system's, whatever an older file chose.
   #[test]
-  fn the_locale_is_the_app_language_set() {
-    let locale = |tag: Option<&str>| {
-      Settings { app_language: tag.map(str::to_owned), ..Settings::default() }.locale()
-    };
-    assert_eq!(locale(None), Locale::System);
-    assert_eq!(locale(Some("ru")), Locale::Tag("ru"));
-    assert_eq!(locale(Some("en")), Locale::Tag("en"));
-    assert_eq!(locale(Some("xx")), Locale::System, "a language the app has no catalog for");
+  fn the_locale_is_the_systems() {
     let dir = crate::testing::TempDir::new("settings-locale");
     let path = dir.path().join(FILE);
     assert_eq!(Settings::locale_at(&path), Locale::System, "no file");
     fs::write(&path, r#"{"app_language": "ru"}"#).unwrap();
-    assert_eq!(Settings::locale_at(&path), Locale::Tag("ru"));
+    assert_eq!(Settings::locale_at(&path), Locale::System);
   }
 
   #[test]

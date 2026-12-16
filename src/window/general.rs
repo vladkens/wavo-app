@@ -1,0 +1,574 @@
+// Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
+
+//! Settings › General: the seven settings, by what they are for (what records and in which
+//! language, the key, calls, the system), and the version, the links and the credits under them.
+
+use std::collections::BTreeMap;
+
+use nimbo::autostart::State as Autostart;
+use nimbo::{
+  Align, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag, TextStyle, Ui, grow,
+  t,
+};
+use tracing::info;
+use wavo::hub::ModelInfo;
+
+use super::models::{pretty, rank, recommended};
+use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
+use crate::audio::{self, Auto, Choice, Microphone, Transport};
+use crate::history::Retention;
+use crate::mic_start;
+use crate::settings::{KEYBOARD, Settings, language_name};
+use crate::updater::{self, State as Update};
+
+const SOURCE: &str = "https://github.com/vladkens/wavo-app";
+const COFFEE: &str = "https://buymeacoffee.com/vladkens";
+const CREDITS: &str = "credits";
+/// The last of [ACKS], the one name to translate.
+const THE_MODELS: Localized = t!("The models");
+
+/// `(name, what, url)`.
+const ACKS: [(&str, Localized, &str); 6] = [
+  ("wavo", t!("Speech recognition on this machine"), "https://github.com/vladkens/wavo"),
+  ("nimbo", t!("The UI toolkit Wavo is drawn with"), "https://github.com/vladkens/nimbo"),
+  ("Handy", t!("The app that inspired Wavo"), "https://github.com/cjpais/Handy"),
+  (
+    "transcribe.cpp",
+    t!("The models’ GGUF conversions"),
+    "https://github.com/handy-computer/transcribe.cpp",
+  ),
+  (
+    "ggml",
+    t!("The tensor library and model format, by Georgi Gerganov and others"),
+    "https://github.com/ggml-org/ggml",
+  ),
+  (
+    THE_MODELS.key(),
+    t!("OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"),
+    "https://huggingface.co/handy-computer",
+  ),
+];
+
+// What Automatic does here ([audio::automatic]): macOS tells the built-in microphone from a
+// headset on its jack, and the lid; Windows tells USB and Bluetooth, and counts its board's sound
+// (HDAUDIO), the jack too, as built-in; Linux (ALSA) tells no transport and lists no default.
+const MIC_HELP: Localized = match () {
+  _ if cfg!(target_os = "macos") => {
+    t!(
+      "Automatic takes a USB microphone first, then the built-in one while the lid is open, then a \
+     wired one, and a Bluetooth headset only when there is no other: it records at call quality \
+     and loses the first words. System Default uses whatever the system picks."
+    )
+  }
+  _ if cfg!(windows) => {
+    t!(
+      "Automatic takes a USB microphone first, then the computer’s own or a wired one, and a \
+     Bluetooth headset only when there is no other: it records at call quality and loses the \
+     first words. System Default uses whatever the system picks."
+    )
+  }
+  _ => {
+    t!(
+      "Automatic and System Default both use the system’s input. Linux doesn’t tell Wavo how a \
+     microphone is attached, so neither skips a Bluetooth headset."
+    )
+  }
+};
+// The menu's slow start warning ([mic_start]) in the Microphone row: what happens, what to do.
+const SLOW_MIC: Localized = t!(
+  "The microphone takes longer and longer to start, so the first words get \
+  lost. Unplug it and plug it back in."
+);
+// Where the person turns launch at login back on, which the system turned off.
+const LOGIN_APPROVAL: Localized = if cfg!(windows) {
+  t!("Turn Wavo on in Task Manager › Startup apps.")
+} else {
+  t!("Allow Wavo in System Settings › General › Login Items.")
+};
+const AUTO_HELP: Localized = t!(
+  "The model tells the language of each dictation by itself. Short \
+  phrases, an accent or two languages mixed can mislead it: choose the language you speak, or \
+  Keyboard layout to follow the layout you type with."
+);
+const KEYBOARD_HELP: Localized = t!(
+  "Each dictation is in the language of the keyboard layout in use when \
+  it ends, with the best model downloaded for that language. Switch the layout while you speak \
+  and the whole dictation follows it."
+);
+const FN_NOTE: Localized = t!(
+  "Set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”, or macOS acts on it too."
+);
+const SECURE_INPUT_NOTE: Localized = t!(
+  "Secure Input is on (a password field, or a terminal’s Secure \
+  Keyboard Entry): the shortcut works through a backup path, and Esc may not cancel."
+);
+const LONE_KEY_NOTE: Localized = t!(
+  "A single key needs Accessibility, which only an administrator can \
+  allow on this Mac. Use a combination like ⌥Space."
+);
+
+fn retentions() -> [Tag<'static, Retention>; 4] {
+  [
+    // Translators: how long to keep the dictations.
+    Tag::new(Retention::Unlimited, t!("Forever").as_str()),
+    Tag::new(Retention::Days30, t!("30 days").as_str()),
+    Tag::new(Retention::Days7, t!("7 days").as_str()),
+    Tag::new(Retention::UntilQuit, t!("Until Wavo quits").as_str()),
+  ]
+}
+
+/// A choice of the old settings, kept while it is the stored one.
+fn legacy(r: Retention) -> Option<Tag<'static, Retention>> {
+  let label = match r {
+    Retention::Count(100) => t!("The last 100 dictations"),
+    Retention::Count(1000) => t!("The last 1,000 dictations"),
+    Retention::Count(_) => t!("The last 10,000 dictations"),
+    Retention::Days3 => t!("3 days"),
+    Retention::Weeks2 => t!("2 weeks"),
+    Retention::Months3 => t!("3 months"),
+    _ => return None,
+  };
+  Some(Tag::new(r, label.as_str()))
+}
+
+/// The languages of keyboard `layouts` ([super::Shell::keyboard_layouts]), each once.
+fn keyboard_languages(layouts: &[(String, String)]) -> Vec<String> {
+  let by: BTreeMap<String, &String> = layouts.iter().map(|(l, _)| (language_name(l), l)).collect();
+  by.into_values().cloned().collect()
+}
+
+impl Wavo {
+  /// The seven settings in four plates, the version and the links at the page's foot.
+  pub(super) fn general(&mut self, ui: &mut Ui) {
+    let fs = FormStyle::plates(&ui.theme());
+    let page = Style::new().grow().pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
+    ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+      ui.col(page, |ui| {
+        ui.form_section(&fs, "", |ui| {
+          self.microphone_row(ui, &fs);
+          self.language_row(ui, &fs);
+          self.model_row(ui, &fs);
+        });
+
+        let tap = t!("Hold to talk, or tap once to start and again to stop.");
+        ui.form_section(&fs, Section::new("").footer(tap), |ui| self.shortcut_row(ui, &fs));
+        if cfg!(target_os = "macos") {
+          ui.form_section(&fs, "", |ui| {
+            let row = FormRow::new(t!("Record calls automatically"))
+              .caption(t!("Starts with a call in any app and stops when the call ends."));
+            ui.form_row(&fs, row, |ui| {
+              let mut on = self.settings.meetings_record_calls;
+              if ui.id("record-calls").toggle(&mut on, ()).changed {
+                self.edit(move |s| s.meetings_record_calls = on);
+              }
+            });
+          });
+        }
+
+        ui.form_section(&fs, "", |ui| {
+          self.login(ui, &fs);
+          self.keep_row(ui, &fs);
+        });
+        ui.spacer();
+        self.about(ui);
+      });
+    });
+  }
+
+  fn microphone_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let (devices, saved) = (&self.devices, &self.settings.microphone);
+    let (mics, at) = microphones(devices, saved, self.lid_closed);
+    let labels: Vec<String> = mics.iter().map(|m| m.0.clone()).collect();
+    // One unplugged or only Bluetooth first: what records matters more than how fast it starts.
+    let slow = self.status.warnings.iter().any(|w| w == mic_start::SLOW.as_str());
+    let warning =
+      mic_warning(devices, saved, self.lid_closed).or_else(|| slow.then(|| SLOW_MIC.to_string()));
+    let mark = match &warning {
+      Some(warning) => Mark::Warning(warning),
+      None => Mark::Info(MIC_HELP.as_str()),
+    };
+    let row = FormRow::new(marked(t!("Microphone"), mark, Some(Id::of("mic-row").key("info"))));
+    let mut picked = None;
+    ui.id("mic-row").form_row(fs, row, |ui| {
+      ui.col(Style::new().max_w(320.0), |ui| picked = pick(ui, "mic", &labels, at, &[1]));
+    });
+    if let Some(i) = picked {
+      let choice = mics[i].1.clone();
+      self.edit(move |s| s.microphone = choice.clone());
+    }
+  }
+
+  /// Auto-detect, Keyboard layout where the system tells it, then the languages of the model in
+  /// use; the one set, when the model isn't meant for it.
+  fn languages(&self) -> (Vec<(String, String)>, usize) {
+    let codes = self.active().map_or(&[][..], |f| f.0.langs);
+    let mut langs: Vec<(String, String)> =
+      codes.iter().map(|c| (language_name(c), (*c).to_owned())).collect();
+    langs.sort();
+    langs.insert(0, (t!("Auto-detect").to_string(), "auto".to_owned()));
+    let keyboard = self.settings.follows_keyboard();
+    if keyboard || !self.layouts.is_empty() {
+      langs.insert(1, (t!("Keyboard layout").to_string(), KEYBOARD.to_owned()));
+    }
+
+    if keyboard {
+      return (langs, 1);
+    }
+
+    let Some(current) = self.settings.engine_language() else { return (langs, 0) };
+
+    if let Some(i) = langs.iter().position(|(_, c)| c.eq_ignore_ascii_case(&current)) {
+      return (langs, i);
+    }
+
+    let lang = language_name(&current);
+    langs.push((t!("{lang} (not one the model is meant for)", lang), current));
+    let at = langs.len() - 1;
+    (langs, at)
+  }
+
+  fn language_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let (langs, at) = self.languages();
+    let labels: Vec<String> = langs.iter().map(|l| l.0.clone()).collect();
+    let head = langs.iter().position(|l| l.1 == KEYBOARD).unwrap_or(0);
+    let auto = self.auto_help();
+    let mark = match () {
+      _ if self.settings.follows_keyboard() => Mark::Info(KEYBOARD_HELP.as_str()),
+      _ if self.settings.engine_language().is_none() => Mark::Info(&auto),
+      _ => Mark::None,
+    };
+    let row = FormRow::new(marked(t!("Language"), mark, Some(Id::of("lang-row").key("info"))));
+    let mut picked = None;
+    ui.form_row(fs, row, |ui| picked = pick(ui, "lang", &labels, at, &[head]));
+    let Some(i) = picked else { return };
+
+    let code = langs[i].1.clone();
+    // Keyboard layout starts each language not seen before on its best model downloaded.
+    let mut rows = self.settings.keyboard_models.clone();
+    if code == KEYBOARD {
+      for lang in keyboard_languages(&self.layouts) {
+        if let Some(m) = self.models_for(&lang).first().filter(|_| !rows.contains_key(&lang)) {
+          rows.insert(lang, Some(m.name.to_owned()));
+        }
+      }
+    }
+
+    self.edit(move |s| (s.language, s.keyboard_models) = (code.clone(), rows.clone()));
+  }
+
+  /// What Auto-detect does with the model in use: one of one language always takes its own.
+  fn auto_help(&self) -> String {
+    match self.active().map(|f| f.0) {
+      Some(m) if let [code] = m.langs => {
+        let lang = language_name(code);
+        t!("{model} knows {lang} only, so every dictation is in {lang}.", model = pretty(m), lang)
+      }
+      _ => AUTO_HELP.to_string(),
+    }
+  }
+
+  /// The downloaded models that know `lang`, the recommended one first, then by fewest errors.
+  fn models_for(&self, lang: &str) -> Vec<&'static ModelInfo> {
+    let best = recommended(lang).map(|m| m.name);
+    let mut models: Vec<&'static ModelInfo> =
+      self.found.iter().map(|f| f.0).filter(|m| m.langs.contains(&lang)).collect();
+    models.sort_by_key(|m| rank(lang, best, m));
+    models
+  }
+
+  /// The downloaded models, the chosen one when it is none of them, then Download More…, which
+  /// opens Models; with none, a button to it.
+  fn model_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let mut labels: Vec<String> = self.found.iter().map(|f| pretty(f.0)).collect();
+    let mut at = self.pick.active.unwrap_or_default();
+    let other = match &self.pick.other {
+      Some((name, true)) => Some(name.clone()),
+      // Translators: a model in a list of models.
+      Some((name, false)) => Some(t!("{name} (not on disk)", name)),
+      None => None,
+    };
+    if let Some(other) = other {
+      labels.push(other);
+      at = labels.len() - 1;
+    }
+
+    labels.push(t!("Download More…").to_string());
+    let note = self.model_note();
+    let mark = note.as_deref().map_or(Mark::None, Mark::Warning);
+    let row = FormRow::new(marked(t!("Model"), mark, Some(Id::of("model-row").key("info"))));
+    let none = self.found.is_empty() && self.pick.other.is_none();
+    let mut picked = None;
+    ui.form_row(fs, row, |ui| {
+      if !none {
+        picked = pick(ui, "model", &labels, at, &[labels.len() - 2]);
+      } else if ui.id("download-model").button(t!("Download a Model…")).clicked {
+        picked = Some(labels.len() - 1);
+      }
+    });
+    match picked {
+      Some(i) if i + 1 == labels.len() => self.tab = Some(Tab::Models),
+      Some(i) if i < self.found.len() => self.use_model(self.found[i].0.name),
+      _ => {}
+    }
+  }
+
+  pub(super) fn use_model(&mut self, name: &'static str) {
+    info!("settings: use model {name}");
+    self.edit(move |s| s.model = Some(name.to_owned()));
+  }
+
+  /// The recorder and its reset; a cleared value keeps the hotkey: the app needs one.
+  fn shortcut_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let note = match (self.access.secure_input, self.settings.hotkey == "fn") {
+      (true, _) => Some(SECURE_INPUT_NOTE.as_str()),
+      (false, true) => Some(FN_NOTE.as_str()),
+      (false, false) => None,
+    };
+    // A modifier alone needs the event tap, and so Accessibility.
+    let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+    let mark = match note {
+      _ if lone && self.access.needs_admin => Mark::Warning(LONE_KEY_NOTE.as_str()),
+      Some(note) => Mark::Info(note),
+      None => Mark::None,
+    };
+    ui.form_row(fs, FormRow::new(marked(t!("Dictation shortcut"), mark, None)), |ui| {
+      self.shortcut(ui);
+    });
+  }
+
+  pub(super) fn shortcut(&mut self, ui: &mut Ui) {
+    let mut hotkey = Hotkey::parse(&self.settings.hotkey).ok();
+    // Where hotkeys are chords only (Linux), a modifier key alone would leave no hotkey at all.
+    let alone = |h: &Hotkey| !nimbo::hotkey::modifier_alone() && matches!(h, Hotkey::Modifier(_));
+    let changed = ui.id("hotkey").hotkey_recorder(&mut hotkey).changed;
+    if changed && let Some(hotkey) = hotkey.filter(|h| !alone(h)) {
+      let hotkey = hotkey.to_string();
+      info!("settings: hotkey {hotkey}");
+      self.edit(move |s| s.hotkey = hotkey.clone());
+    }
+
+    let default = Settings::default().hotkey;
+    let off = Hotkey::parse(&self.settings.hotkey).ok() == Hotkey::parse(&default).ok();
+    if off {
+      return;
+    }
+
+    let ui = ui.help(t!("Back to the default shortcut").as_str());
+    if ui.id("reset").icon_button(Icon::RESET).clicked {
+      self.edit(move |s| s.hotkey = default.clone());
+    }
+  }
+
+  /// The switch shows the change at once and stays disabled until the system answers
+  /// ([Wavo::autostart_set]).
+  fn login(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let login = &self.login;
+    let note = match (&login.error, &login.state) {
+      (Some(e), _) => Some(e.clone()),
+      (None, Ok(Autostart::RequiresApproval)) if login.busy.is_none() => {
+        Some(LOGIN_APPROVAL.to_string())
+      }
+      (None, Err(why)) if !why.is_empty() => Some(why.clone()),
+      _ => None,
+    };
+    let state = login.state.as_ref().map_or(self.settings.autostart, |s| s.wanted());
+    let mut on = login.busy.unwrap_or(state);
+    let off = login.state.is_err() || login.busy.is_some();
+    let mark = note.as_deref().map_or(Mark::None, Mark::Info);
+    ui.disabled(off).form_row(fs, FormRow::new(marked(t!("Open at login"), mark, None)), |ui| {
+      if ui.id("login").toggle(&mut on, ()).changed {
+        self.login.busy = Some(on);
+        self.login.error = None;
+        self.shell.set_autostart(on);
+      }
+    });
+  }
+
+  fn keep_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let mut cur = self.settings.history_retention;
+    let mut items = retentions().to_vec();
+    items.extend(legacy(cur));
+    let row =
+      FormRow::new(t!("Keep dictations")).caption(t!("Meetings stay until you delete them."));
+    ui.form_row(fs, row, |ui| {
+      if ui.id("retention").picker(&mut cur, &items).changed {
+        info!("settings: keep dictations {cur:?}");
+        self.edit(move |s| s.history_retention = cur);
+      }
+    });
+  }
+
+  /// `Wavo 0.5.0 · Up to date`, what the updater does, and the links.
+  fn about(&mut self, ui: &mut Ui) {
+    let t = ui.theme();
+    let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
+    let mut line = format!("{} {}", crate::INFO.name(), crate::VERSION);
+    let update = self.shell.update_state();
+    let (said, act) = match &update {
+      None => (None, None),
+      Some(Update::Idle | Update::Relaunched(_)) => (None, Some(t!("Check for Updates"))),
+      Some(Update::Checking) => (Some(t!("Checking…").to_string()), None),
+      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), None),
+      Some(Update::Available(r)) => {
+        let version = updater::shown(&r.version);
+        (Some(t!("{version} is available", version)), Some(t!("Update…")))
+      }
+      Some(Update::Downloading(r, p)) => {
+        let version = updater::shown(&r.version);
+        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), None)
+      }
+      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), None),
+      Some(Update::Failed(..)) => (Some(t!("Update failed").to_string()), Some(t!("Retry"))),
+    };
+    if let Some(said) = said {
+      line = format!("{line} · {said}");
+    }
+
+    let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
+    ui.row(foot.align(Align::Start, Align::Center), |ui| {
+      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+        ui.text(line, small);
+        if let Some(act) = act
+          && ui.id("updates").link(act.as_str()).clicked
+        {
+          self.shell.check_updates();
+        }
+      });
+      if ui.id(("link", "source")).link("GitHub").clicked {
+        self.shell.open_url(SOURCE);
+      }
+
+      if ui.id(("link", "coffee")).link(t!("Buy Me a Coffee").as_str()).clicked {
+        self.shell.open_url(COFFEE);
+      }
+
+      let r = ui.id(CREDITS).link(t!("Credits").as_str());
+      if r.clicked {
+        self.credits = !self.credits;
+      }
+
+      self.credits(ui, r.id);
+    });
+  }
+
+  /// What Wavo is made with, each a link, in a popover over Credits.
+  fn credits(&mut self, ui: &mut Ui, anchor: Id) {
+    let mut shown = self.credits;
+    let t = ui.theme();
+    let mut open = None;
+    ui.popover(anchor, &mut shown, |ui| {
+      ui.col(Style::new().w(nimbo::px(300.0)).gap(10.0), |ui| {
+        ui.text(t!("Acknowledgements"), TextStyle::new(t.bold(), t.text()));
+        for (name, what, url) in ACKS {
+          let label = if name == THE_MODELS.key() { THE_MODELS.as_str() } else { name };
+          ui.col(Style::new().w(grow()).gap(1.0), |ui| {
+            if ui.id(("link", name)).link(label).clicked {
+              open = Some(url);
+            }
+
+            ui.text(what, TextStyle::new(t.font().size(11.5), t.secondary()));
+          });
+        }
+      });
+    });
+    self.credits = shown;
+    if let Some(url) = open {
+      self.shell.open_url(url);
+    }
+  }
+}
+
+// MARK: Microphones
+
+/// Automatic with the device it picks, the system default, the `devices`, and the `saved` one when
+/// it is not connected; the index of the current one. Here and in the menu.
+pub fn microphones(
+  devices: &[audio::Device],
+  saved: &Microphone,
+  lid_closed: bool,
+) -> (Vec<(String, Microphone)>, usize) {
+  let default = devices.iter().find(|d| d.default);
+  let automatic = match (audio::automatic(devices, lid_closed), default) {
+    (Auto::Device(i), _) => t!("Automatic ({device})", device = devices[i].name),
+    // Only virtual ones, or a closed lid's with a virtual default: the system's.
+    (Auto::System, Some(d)) => t!("Automatic ({device})", device = d.name),
+    (Auto::System, None) => t!("Automatic").to_string(),
+    (Auto::Nothing, _) => t!("Automatic (none: the lid is closed)").to_string(),
+  };
+  let default = match default {
+    Some(d) => t!("System Default ({device})", device = d.name),
+    None => t!("System Default").to_string(),
+  };
+  let mut items = vec![(automatic, Microphone::Automatic), (default, Microphone::System)];
+  for d in devices {
+    let choice = Choice { id: d.id.clone(), name: d.name.clone() };
+    items.push((d.name.clone(), Microphone::Device(choice)));
+  }
+
+  let saved = match saved {
+    Microphone::Automatic => return (items, 0),
+    Microphone::System => return (items, 1),
+    Microphone::Device(choice) => choice,
+  };
+  if let Some(i) = audio::position(devices, saved) {
+    return (items, i + 2);
+  }
+
+  let name = t!("{device} (not connected)", device = saved.name);
+  items.push((name, Microphone::Device(saved.clone())));
+  let at = items.len() - 1;
+  (items, at)
+}
+
+/// While the `saved` microphone isn't connected: its name, and what records in its place, the
+/// system's input ([audio::in_use]), [Auto::Nothing] when there is no input. Here and in the menu.
+pub fn not_connected<'a>(
+  devices: &[audio::Device],
+  saved: &'a Microphone,
+  lid_closed: bool,
+) -> Option<(&'a str, Auto)> {
+  let Microphone::Device(choice) = saved else { return None };
+  let missing = audio::position(devices, choice).is_none();
+  missing.then(|| (choice.name.as_str(), audio::in_use(devices, saved, lid_closed)))
+}
+
+/// A listed microphone's name, the built-in one's under a closed lid saying so, as Automatic's
+/// does: it hears nothing.
+pub fn mic_name(device: &audio::Device, lid_closed: bool) -> String {
+  match lid_closed && device.transport == Transport::BuiltIn {
+    true => t!("{device} (the lid is closed)", device = device.name),
+    false => device.name.clone(),
+  }
+}
+
+/// The Microphone row's warning: the one chosen isn't connected, and what records instead; or
+/// Automatic has only a Bluetooth one.
+fn mic_warning(devices: &[audio::Device], saved: &Microphone, lid_closed: bool) -> Option<String> {
+  let Some((name, instead)) = not_connected(devices, saved, lid_closed) else {
+    return bluetooth_only(devices, saved, lid_closed).map(str::to_owned);
+  };
+
+  Some(match instead {
+    Auto::Device(i) => {
+      let other = mic_name(&devices[i], lid_closed);
+      t!("{name} isn’t connected: Wavo records with {other}", name, other)
+    }
+    Auto::System => t!("{name} isn’t connected: Wavo records with the system’s input", name),
+    Auto::Nothing => t!("{name} isn’t connected, and there is no other microphone", name),
+  })
+}
+
+/// Under Automatic when the device it picks is a Bluetooth one: there is no other.
+pub fn bluetooth_only(
+  devices: &[audio::Device],
+  saved: &Microphone,
+  lid_closed: bool,
+) -> Option<&'static str> {
+  let auto = (*saved == Microphone::Automatic).then(|| audio::automatic(devices, lid_closed))?;
+  match auto {
+    Auto::Device(i) if devices[i].transport == Transport::Bluetooth => {
+      Some(t!("Only a Bluetooth mic: the sound is worse").as_str())
+    }
+    _ => None,
+  }
+}

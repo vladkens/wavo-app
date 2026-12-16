@@ -3,6 +3,7 @@
 //! A meeting being recorded: its folder in the data home, the microphone's and the system's
 //! [Tee]s each written into a [Track], and the manifest, `meeting.json`.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ use tracing::{info, warn};
 use crate::audio::{self, Clip, SAMPLE_RATE, Source, Subscription, Tee, WavSink};
 use crate::engine::{Loader, Turn, Word};
 use crate::history::{local_time, now_ms};
-use crate::meeting_text::{self, Options};
+use crate::meeting_text::{self, Options, Part};
 use crate::track::{self, Clock, Track};
 
 /// The meetings' folder in the data home.
@@ -74,6 +75,9 @@ pub struct Manifest {
   pub model: Option<String>,
   pub language: Option<String>,
   pub error: Option<String>,
+  /// The names the person gave "Them"'s voices, by the diarizer's number.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub names: BTreeMap<u32, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -528,7 +532,7 @@ fn sound_after(path: &Path, from_ms: u64) -> Result<bool> {
 
 /// The meetings in `home` with their manifests, oldest first; a folder without a readable manifest
 /// is left alone.
-fn folders(home: &Path) -> Vec<(PathBuf, Manifest)> {
+pub fn folders(home: &Path) -> Vec<(PathBuf, Manifest)> {
   let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
   let dirs = dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir());
   let mut list: Vec<_> = dirs
@@ -854,6 +858,35 @@ pub fn diarize(dir: &Path, loader: &dyn Loader, model: &Path) -> Result<()> {
   let seconds = pcm.len() / SAMPLE_RATE as usize;
   info!("meeting: {seconds} s of \"Them\" diarized in {:.1?}", started.elapsed());
   replace(&dir.join(TURNS), &serde_json::to_vec(&turns)?)
+}
+
+/// A transcribed meeting's parts as its transcript has them: the dictations in it, the echo out,
+/// "Them" by voice where it was told apart.
+pub fn parts(dir: &Path, manifest: &Manifest) -> Result<Vec<Part>> {
+  let (me, them) = (words(dir, Side::Me)?, words(dir, Side::Them)?);
+  let file = dir.join(TURNS);
+  let turns: Vec<Turn> = match file.exists() {
+    true => serde_json::from_slice(&fs::read(&file)?)
+      .with_context(|| format!("parse {}", file.display()))?,
+    false => Vec::new(),
+  };
+  let all = Options { echo: true, dictations: true, speakers: true };
+  Ok(meeting_text::parts(manifest, &me, &them, &turns, all))
+}
+
+/// Gives "Them"'s voice `speaker` a name, `""` takes it off: in the manifest, and in the
+/// transcript written again. Only a transcribed meeting's.
+pub fn name_voice(dir: &Path, speaker: u32, name: &str) -> Result<()> {
+  let mut manifest = Manifest::load(dir)?;
+  ensure!(manifest.state == State::Done, "{} is not transcribed", dir.display());
+  match name.trim() {
+    "" => _ = manifest.names.remove(&speaker),
+    name => _ = manifest.names.insert(speaker, name.to_owned()),
+  }
+
+  manifest.save(dir)?;
+  let parts = parts(dir, &manifest)?;
+  replace(&dir.join(TRANSCRIPT), meeting_text::markdown(&manifest, &parts).as_bytes())
 }
 
 /// A track's words so far, in order.

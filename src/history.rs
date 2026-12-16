@@ -689,8 +689,12 @@ pub enum Retention {
   Count(u32),
   #[serde(rename = "3d")]
   Days3,
+  #[serde(rename = "7d")]
+  Days7,
   #[serde(rename = "2w")]
   Weeks2,
+  #[serde(rename = "30d")]
+  Days30,
   #[serde(rename = "3mo")]
   Months3,
   /// The last [IN_MEMORY] entries, in memory only: none is written to disk.
@@ -805,7 +809,9 @@ impl History {
       Retention::Unlimited | Retention::UntilQuit => return Ok(0),
       Retention::Count(n) => self.db.get_beyond_newest(n.max(1), spare)?,
       Retention::Days3 => self.db.get_created_before(days(3), spare)?,
+      Retention::Days7 => self.db.get_created_before(days(7), spare)?,
       Retention::Weeks2 => self.db.get_created_before(days(14), spare)?,
+      Retention::Days30 => self.db.get_created_before(days(30), spare)?,
       Retention::Months3 => self.db.get_created_before(days(90), spare)?,
     };
 

@@ -334,6 +334,8 @@ pub struct Engine {
 enum Msg {
   Prewarm,
   Release,
+  /// Only tests drop the model on a request now: the app's menu has no Unload Model.
+  #[cfg(test)]
   Unload,
   Job(Job),
   Cancel(u64),
@@ -410,6 +412,7 @@ impl Engine {
   }
 
   /// Drops the model after the job in progress.
+  #[cfg(test)]
   pub fn unload(&self) {
     self.send(Msg::Unload);
   }
@@ -535,6 +538,7 @@ impl Worker {
     match msg {
       Msg::Prewarm => (self.hold, self.prewarm) = (true, true),
       Msg::Release => self.hold = false,
+      #[cfg(test)]
       Msg::Unload => self.unload = true,
       Msg::Job(job) => {
         self.hold &= job.background || job.preview;

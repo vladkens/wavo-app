@@ -1,0 +1,653 @@
+// Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
+
+//! Wavo's one window: a sidebar with Dictations or Meetings, searched and grouped by day, and the
+//! one selected at the right; the gear puts the settings there instead, as tabs (General, Models,
+//! Setup). The window shows a copy of the settings and the session's status, which the shell keeps
+//! current ([Wavo::update]), and reaches the app only through [Shell]: tests run it in nimbo's
+//! harness with a fake one.
+
+mod dictations;
+mod general;
+mod meetings;
+mod models;
+mod setup;
+#[cfg(test)]
+mod tests;
+
+use std::fmt::Display;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use dictations::{Dictations, Panel};
+use meetings::Meetings;
+pub use models::{Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
+use nimbo::autostart::State as Autostart;
+use nimbo::permissions::{Access as Grant, Pane};
+use nimbo::system::Change;
+use nimbo::{
+  Answer, App, ButtonRole, Config, Cx, Dialog, Event, Icon, Id, Picker, PickerConfiguration,
+  PickerStyle, Shadow, Split, Style, Tag, TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px, t,
+};
+use tracing::{info, warn};
+use wavo::hub::{self, Hub, ModelInfo};
+
+use crate::audio::{self, Playback};
+use crate::history::History;
+use crate::session::{self, NoModel, Request, Status};
+use crate::settings::Settings;
+use crate::{engine, updater};
+
+// MARK: Window
+
+pub const WIDTH: f32 = 880.0;
+pub const HEIGHT: f32 = 600.0;
+/// The sidebar's share of the width, and its bounds.
+const SIDE: f32 = 300.0 / WIDTH;
+const SIDE_MIN: f32 = 240.0;
+const SIDE_MAX: f32 = 400.0;
+/// The detail's least width: a settings plate and its pop-ups.
+const DETAIL_MIN: f32 = 440.0;
+
+const CONFIRM: &str = "confirm";
+const GEAR: &str = "gear";
+const TOPICS: &str = "topics";
+const TABS: &str = "tabs";
+/// The sidebar's sides, and the page's.
+const INSET: f32 = 12.0;
+const PAGE_X: f32 = 28.0;
+
+/// What the sidebar lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topic {
+  Dictations,
+  Meetings,
+}
+
+/// The settings' tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+  General,
+  Models,
+  Setup,
+}
+
+/// What the window opens on: a list, or a settings tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+  Meetings,
+  Settings(Tab),
+}
+
+fn topics() -> [Tag<'static, Topic>; 2] {
+  [
+    Tag::new(Topic::Dictations, t!("Dictations").as_str()),
+    Tag::new(Topic::Meetings, t!("Meetings").as_str()),
+  ]
+}
+
+fn tabs() -> [Tag<'static, Tab>; 3] {
+  [
+    Tag::new(Tab::General, t!("General").as_str()),
+    Tag::new(Tab::Models, t!("Models").as_str()),
+    Tag::new(Tab::Setup, t!("Setup").as_str()),
+  ]
+}
+
+/// One window, the toolbar unified with the title bar; it fits a 13-inch MacBook Air.
+pub fn config() -> Config {
+  let cfg = Config::new(crate::INFO.name(), WIDTH, HEIGHT).min_size(SIDE_MIN + DETAIL_MIN, 440.0);
+  crate::app_config(cfg.unified())
+}
+
+/// What the system allows the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+  pub accessibility: bool,
+  /// Accessibility is missing and only an administrator can allow it (macOS).
+  pub needs_admin: bool,
+  pub microphone: Grant,
+  /// Recording other apps' sound, a meeting's "Them" (macOS).
+  pub system_audio: Grant,
+  /// Another app holds Secure Input: the hotkey goes through its backup path.
+  pub secure_input: bool,
+  /// Paste from Other Apps is not allowed: the clipboard can't be put back after a paste.
+  pub clipboard_unread: bool,
+}
+
+/// What the window asks of the app. What takes a while runs off the main thread and comes back
+/// through the `Wavo` method named.
+pub trait Shell {
+  fn edit(&self, _edit: Box<dyn FnOnce(&mut Settings) + Send>) {}
+  /// The shortcut recorder records: the current hotkey is not matched meanwhile.
+  fn pause_hotkey(&self, _paused: bool) {}
+  fn devices(&self) -> Vec<audio::Device>;
+  /// [audio::lid_closed], for Automatic's microphone.
+  fn lid_closed(&self) -> bool {
+    false
+  }
+
+  /// The keyboard layouts the person can switch to that type a language: its code and the
+  /// layout's name (`ru`, `Russian – PC`); none where the system doesn't tell.
+  fn keyboard_layouts(&self) -> Vec<(String, String)> {
+    Vec::new()
+  }
+
+  fn access(&self) -> Access;
+  /// The system's prompt while it can still ask ([Wavo::access_changed]), else its pane.
+  fn allow(&self, _pane: Pane) {}
+  /// A download that ends calls [Wavo::models_changed].
+  fn download(&self, _model: &'static ModelInfo) {}
+  fn cancel_download(&self, _name: &str) {}
+  fn download_state(&self, name: &str) -> Option<Download>;
+  /// Then [Wavo::models_changed].
+  fn delete_model(&self, _model: &'static ModelInfo) {}
+  /// A request to the session: a dictation's or a meeting's.
+  fn history(&self, _req: Request) {}
+  fn autostart(&self) -> Result<Autostart, String>;
+  /// Then [Wavo::autostart_set].
+  fn set_autostart(&self, _on: bool) {}
+  /// Writes the history into the archive `file`, replacing it (the save panel asked):
+  /// [Shell::export_state].
+  fn export(&self, _file: PathBuf) {}
+  fn export_state(&self) -> Option<Export>;
+  /// Adds the dictations of the archive `file` the history does not have: [Shell::import_state].
+  fn import(&self, _file: PathBuf) {}
+  fn import_state(&self) -> Option<Import>;
+  fn open_url(&self, _url: &str) {}
+  fn reveal(&self, _dir: &Path) {}
+  /// Plays `file` on the speakers until the [Playback] is dropped: [Wavo::played] once it has
+  /// played to its end or could not play.
+  fn play(&self, file: &Path) -> anyhow::Result<Playback>;
+  /// The updater's state, `None` where the app doesn't update itself.
+  fn update_state(&self) -> Option<updater::State> {
+    None
+  }
+
+  /// The update's window: what it offers, or a check.
+  fn check_updates(&self) {}
+}
+
+enum Delete {
+  Model(&'static ModelInfo),
+  Entries(Vec<i64>),
+  /// Every saved dictation.
+  Saved,
+}
+
+/// A delete the dialog asks about.
+struct Ask {
+  title: String,
+  message: String,
+  delete: Delete,
+}
+
+struct Login {
+  /// `Err` with the reason when unavailable.
+  state: Result<Autostart, String>,
+  /// Being set, to on or off: the switch shows it and waits.
+  busy: Option<bool>,
+  error: Option<String>,
+}
+
+pub struct Wavo {
+  topic: Topic,
+  /// The settings in place of the selected item.
+  tab: Option<Tab>,
+  settings: Settings,
+  status: Status,
+  shell: Box<dyn Shell>,
+  hub: Hub,
+  home: PathBuf,
+  devices: Vec<audio::Device>,
+  /// A laptop's lid is closed: its built-in microphone hears nothing ([audio::automatic]).
+  lid_closed: bool,
+  /// [Shell::keyboard_layouts].
+  layouts: Vec<(String, String)>,
+  found: Vec<Found>,
+  pick: Pick,
+  access: Access,
+  login: Login,
+  /// The shortcut recorder records: the hotkey is paused.
+  recording: bool,
+  ask: Option<Ask>,
+  /// The file panel open: its answer goes to it.
+  panel: Option<Panel>,
+  /// The sidebar's share of the width.
+  side: f32,
+  dictations: Dictations,
+  meetings: Meetings,
+  /// Setup's field to try the shortcut in.
+  tried: String,
+  /// General's credits shown.
+  credits: bool,
+}
+
+impl Wavo {
+  /// `history`: the app's connection, `None` when it could not open.
+  pub fn new(
+    shell: Box<dyn Shell>,
+    settings: Settings,
+    hub: Hub,
+    home: &Path,
+    history: Option<Rc<History>>,
+  ) -> Self {
+    let access = shell.access();
+    let in_memory =
+      history.as_ref().map_or(settings.history_retention.in_memory(), |h| h.in_memory());
+    let mut w = Self {
+      topic: Topic::Dictations,
+      tab: None,
+      settings,
+      status: Status::default(),
+      shell,
+      hub,
+      home: home.to_owned(),
+      devices: Vec::new(),
+      lid_closed: false,
+      layouts: Vec::new(),
+      found: Vec::new(),
+      pick: Pick::default(),
+      access,
+      login: Login { state: Err(String::new()), busy: None, error: None },
+      recording: false,
+      ask: None,
+      panel: None,
+      side: SIDE,
+      dictations: Dictations::new(history, in_memory),
+      meetings: Meetings::new(home),
+      tried: String::new(),
+      credits: false,
+    };
+    w.refresh();
+    w
+  }
+
+  /// Opens `page`: a list keeps its selection; a tab shows over it.
+  pub fn show(&mut self, page: Page) {
+    match page {
+      Page::Meetings => (self.topic, self.tab) = (Topic::Meetings, None),
+      Page::Settings(tab) => self.tab = Some(tab),
+    }
+  }
+
+  pub fn update(&mut self, settings: &Settings, status: &Status, history: u64) {
+    let model = std::mem::replace(&mut self.settings, settings.clone()).model;
+    if model != self.settings.model {
+      self.repick();
+    }
+
+    let meetings = (status.meeting.as_ref().map(|m| m.dir.clone()), &status.meetings);
+    let changed =
+      meetings != (self.status.meeting.as_ref().map(|m| m.dir.clone()), &self.status.meetings);
+    self.status = status.clone();
+    if changed {
+      self.meetings.changed();
+    }
+
+    self.dictations.revision(&self.home, status.in_memory, history);
+  }
+
+  /// Looks again at what the session does not push: when the window opens or comes to the front.
+  pub fn refresh(&mut self) {
+    self.devices = self.shell.devices();
+    self.lid_closed = self.shell.lid_closed();
+    self.layouts = self.shell.keyboard_layouts();
+    self.access = self.shell.access();
+    self.login.state = self.shell.autostart();
+    self.meetings.changed();
+    self.models_changed();
+  }
+
+  pub fn access_changed(&mut self) {
+    self.access = self.shell.access();
+  }
+
+  pub fn models_changed(&mut self) {
+    self.found = ready(engine::downloaded(&self.hub), |name| self.shell.download_state(name));
+    self.repick();
+  }
+
+  fn repick(&mut self) {
+    self.pick = Pick::new(&self.hub, self.settings.model.as_deref(), &self.found);
+  }
+
+  /// Changes the settings here at once and in the session, which saves them.
+  fn edit(&mut self, edit: impl Fn(&mut Settings) + Send + 'static) {
+    edit(&mut self.settings);
+    self.repick();
+    self.shell.edit(Box::new(move |s| edit(s)));
+  }
+
+  fn active(&self) -> Option<&Found> {
+    self.found.get(self.pick.active?)
+  }
+
+  /// wavo's model chosen in the settings, on disk or not.
+  fn chosen(&self) -> Option<&'static str> {
+    hub::lookup(self.settings.model.as_deref()?).ok().map(|m| m.name)
+  }
+
+  /// The model the engine has loaded while a dictation or a transcription again runs: it goes on
+  /// with it after a switch to another.
+  fn busy(&self, m: &ModelInfo) -> bool {
+    let s = &self.status;
+    let working = s.state != session::Phase::Idle
+      || !s.retranscribing.is_empty()
+      || matches!(s.engine.phase, engine::Phase::Loading | engine::Phase::Running);
+    let file = m.file();
+    working && s.engine.model.as_deref().is_some_and(|l| file.strip_suffix(".gguf") == Some(l))
+  }
+
+  /// The model stays on disk: it transcribes now, or is [busy](Self::busy).
+  fn in_use(&self, m: &ModelInfo) -> bool {
+    self.dictates(m) || self.busy(m)
+  }
+
+  /// Dictations go to the model: it is the Model, or a keyboard layout's language's.
+  fn dictates(&self, m: &ModelInfo) -> bool {
+    let keyboard = self.settings.follows_keyboard().then_some(&self.settings.keyboard_models);
+    let row = keyboard.is_some_and(|rows| {
+      rows.values().flatten().any(|v| hub::lookup(v).ok().map(|x| x.name) == Some(m.name))
+    });
+    self.active().is_some_and(|f| f.0.name == m.name) || row
+  }
+
+  /// Some model transcribes: the chosen one, or the first downloaded in its place.
+  fn transcribes(&self) -> bool {
+    self.pick.active.is_some() || self.pick.other.as_ref().is_some_and(|o| o.1)
+  }
+
+  /// Why the model does not transcribe as chosen.
+  fn model_note(&self) -> Option<String> {
+    if let Some(chosen) = self.pick.gone() {
+      let downloading = self.shell.download_state(chosen).is_some();
+      return Some(match self.active() {
+        Some(f) if downloading => {
+          t!("{chosen} is downloading: {model} transcribes until then.", chosen, model = f.0.name)
+        }
+        Some(f) => {
+          t!("{chosen} is not on disk: {model} transcribes instead.", chosen, model = f.0.name)
+        }
+        None => t!("{chosen} is not on disk: download it again in Models.", chosen),
+      });
+    }
+
+    match &self.status.no_model {
+      Some(e @ NoModel::LoadFailed { .. }) => Some(format!("{e}.")),
+      _ => None,
+    }
+  }
+
+  fn confirm(&mut self, ui: &mut Ui) {
+    let Some(ask) = &self.ask else { return };
+    let mut open = true;
+    let d = Dialog::new(&ask.title).message(&ask.message);
+    let d = d.button(t!("Delete").as_str(), ButtonRole::Destructive);
+    let answer = d.show(ui.id(CONFIRM), &mut open);
+    if open {
+      return;
+    }
+
+    let ask = self.ask.take().unwrap();
+    if !matches!(answer, Some(Answer::Action)) {
+      return;
+    }
+
+    match ask.delete {
+      // In use since the dialog opened, by a switch elsewhere, it stays.
+      Delete::Model(m) if self.in_use(m) => info!("window: keep model {}, in use", m.name),
+      Delete::Model(m) => {
+        info!("window: delete model {}", m.name);
+        self.shell.delete_model(m);
+      }
+      Delete::Entries(ids) => self.shell.history(Request::Delete(ids)),
+      Delete::Saved => self.shell.history(Request::DeleteSaved),
+    }
+  }
+
+  /// A request the session refused: said under the sidebar's list.
+  pub fn history_failed(&mut self, req: Request, error: &str) {
+    let what = match req {
+      Request::Delete(ids) if ids.len() > 1 => t!("Could not delete the dictations"),
+      Request::Delete(_) => t!("Could not delete the dictation"),
+      Request::Retranscribe(_) => t!("Could not transcribe it again"),
+      Request::Restore(_) => t!("Could not put the previous text back"),
+      Request::DeleteSaved => t!("Could not delete the dictations"),
+      Request::StopMeeting => t!("Could not stop the recording"),
+      Request::FinishMeeting(_) => t!("Could not finish the meeting"),
+      Request::DeleteMeeting(_) => t!("Could not delete the meeting"),
+      Request::RetryMeeting(_) => t!("Could not transcribe the meeting again"),
+      _ => return,
+    };
+    self.dictations.said = Some(format!("{what}: {error}"));
+  }
+
+  /// [Shell::set_autostart] to `on` ended: the system's state after it, or why not.
+  pub fn autostart_set(&mut self, on: bool, result: Result<Autostart, String>) {
+    self.login.busy = None;
+    match result {
+      Ok(state) => {
+        self.login.state = Ok(state);
+        self.settings.autostart = on;
+      }
+      Err(e) => {
+        warn!("launch at login {}: {e}", if on { "on" } else { "off" });
+        let error = match on {
+          true => t!("Couldn’t turn it on: {e}", e),
+          false => t!("Couldn’t turn it off: {e}", e),
+        };
+        self.login.error = Some(error);
+      }
+    }
+  }
+
+  /// The recording playing ended, or could not play ([Shell::play]).
+  pub fn played(&mut self) {
+    self.dictations.played();
+  }
+}
+
+impl App for Wavo {
+  fn view(&mut self, ui: &mut Ui) {
+    let (t, bar) = (ui.theme(), ui.toolbar_height());
+    ui.col(Style::new().grow().bg(t.bg()), |ui| {
+      let mut side = self.side;
+      let split = Split::navigation().ratio(&mut side).min(SIDE_MIN, DETAIL_MIN);
+      split.max(SIDE_MAX, f32::INFINITY).show(ui.id("split"), |ui, pane| match pane {
+        0 => self.sidebar(ui, bar),
+        _ => self.detail(ui, bar),
+      });
+      self.side = side;
+    });
+    self.confirm(ui);
+
+    // Also when the recorder lost its focus with the page, or the window lost the keys.
+    let recording = ui.focused(Id::of("hotkey")) && ui.window_focused();
+    if recording != self.recording {
+      self.recording = recording;
+      self.shell.pause_hotkey(recording);
+    }
+  }
+
+  /// The file Export's or Import's panel picked; the microphones or the lid changed: read again
+  /// for the Microphone row; back in front, from another app (System Settings, where a permission
+  /// was given): [Wavo::refresh].
+  fn event(&mut self, _cx: &mut Cx, ev: &Event) -> bool {
+    match ev {
+      Event::Focus(true) => {
+        self.refresh();
+        true
+      }
+      Event::System(Change::AudioInputs | Change::DefaultInput) => {
+        self.devices = self.shell.devices();
+        true
+      }
+      Event::System(Change::Lid) => {
+        self.lid_closed = self.shell.lid_closed();
+        true
+      }
+      Event::System(Change::InputSource) => {
+        let layouts = self.shell.keyboard_layouts();
+        std::mem::replace(&mut self.layouts, layouts) != self.layouts
+      }
+      Event::FileDialog(answer) => {
+        match (self.panel.take(), answer.as_slice()) {
+          // GNOME's save panel adds no extension: Import's *.zip would not show it.
+          (Some(Panel::Export), [file]) => self.shell.export(dictations::with_zip(file)),
+          (Some(Panel::Import), [file]) => self.shell.import(file.clone()),
+          _ => {}
+        }
+
+        true
+      }
+      _ => false,
+    }
+  }
+}
+
+// MARK: Sidebar
+
+impl Wavo {
+  /// The gear at the sidebar's edge of the bar, the topics, the search and the list.
+  fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
+    let t = ui.theme();
+    ui.col(Style::new().grow().bg(t.panel()), |ui| {
+      ui.toolbar(|ui| {
+        ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
+          let on = self.tab.is_some();
+          let tip = if on { t!("Close Settings") } else { t!("Settings") };
+          let r = ui.help(&tip).a11y_label(&t!("Settings")).id(GEAR).icon_button(Icon::GEAR);
+          if r.clicked {
+            self.tab = if on { None } else { Some(Tab::General) };
+          }
+        });
+      });
+      ui.el(Style::new().h(px(bar)));
+
+      let pads = Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]);
+      let mut topic = self.topic;
+      let r = ui.col(pads, |ui| {
+        ui.picker_style(&Segments).a11y_label(&t!("Show")).id(TOPICS).picker(&mut topic, &topics())
+      });
+      if topic != self.topic || r.clicked {
+        (self.topic, self.tab) = (topic, None);
+      }
+
+      match self.topic {
+        Topic::Dictations => self.dictation_list(ui),
+        Topic::Meetings => self.meeting_list(ui),
+      }
+
+      self.sidebar_note(ui);
+    });
+  }
+
+  /// The settings in place of the list's item, or the item.
+  fn detail(&mut self, ui: &mut Ui, bar: f32) {
+    ui.col(Style::new().grow().pads([bar, 0.0, 0.0, 0.0]), |ui| match (self.tab, self.topic) {
+      (Some(tab), _) => self.settings_page(ui, tab),
+      (None, Topic::Dictations) => self.dictation_page(ui),
+      (None, Topic::Meetings) => self.meeting_page(ui),
+    });
+  }
+
+  /// The tabs in the bar's middle over the tab's page.
+  fn settings_page(&mut self, ui: &mut Ui, tab: Tab) {
+    let mut cur = tab;
+    ui.toolbar(|ui| {
+      ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
+        ui.col(Style::new().w(px(300.0)), |ui| {
+          ui.picker_style(&Segments).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs())
+        });
+      });
+    });
+    self.tab = Some(cur);
+    match cur {
+      Tab::General => self.general(ui),
+      Tab::Models => self.models(ui),
+      Tab::Setup => self.setup(ui),
+    }
+  }
+}
+
+// MARK: Segments
+
+/// The sidebar's and the settings' switch, as macOS 26's segmented control in a sidebar: a grey
+/// track, the chosen segment raised on it, every segment as wide, the whole width. A third topic
+/// (Files) fits as it is.
+struct Segments;
+
+impl PickerStyle for Segments {
+  fn make_body(&self, ui: &mut Ui<'_>, mut c: PickerConfiguration<'_>) {
+    let t = ui.theme();
+    let b = c.segments(ui);
+    let dark = t.scheme().is_dark();
+    let ink = if dark { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
+    let track = alpha(ink, if dark { 0.1 } else { 0.06 });
+    let thumb = if dark { [0.39, 0.39, 0.4, 1.0] } else { [1.0; 4] };
+    let shadow = Shadow::new(1.0, 2.0, alpha([0.0, 0.0, 0.0, 1.0], 0.14));
+    let frame = Style::new().w(grow()).h(px(28.0)).pad(2.0).gap(2.0).radius(7.0).bg(track);
+    let (n, sel) = (c.len(), c.selection());
+    let text = TextStyle::new(t.font().size(12.5).weight(nimbo::Weight::Medium), t.text()).nowrap();
+    ui.row(frame, |ui| {
+      for i in 0..n {
+        let on = sel == Some(i);
+        let s = Style::new().w(grow()).h(grow()).radius(5.0).center();
+        let s = if on { s.bg(thumb).shadow(shadow).border(0.5, alpha(ink, 0.12)) } else { s };
+        ui.with_id(c.item_id(i)).row(b.pointer(s), |ui| ui.text(c.label(i), text));
+      }
+    });
+  }
+}
+
+// MARK: Rows
+
+/// What a row's mark says ([marked]).
+enum Mark<'s> {
+  None,
+  /// An ⓘ: what one line can't explain.
+  Info(&'s str),
+  /// What is wrong with the setting, in the ⓘ's place.
+  Warning(&'s str),
+}
+
+/// A row's label: `name`, then its mark with its tip, as `id` when given.
+fn marked<'s>(
+  name: impl Display + 's,
+  mark: Mark<'s>,
+  id: Option<Id>,
+) -> impl FnOnce(&mut Ui, TextStyle) + 's {
+  move |ui: &mut Ui, s: TextStyle| {
+    ui.text(name, s);
+    let help = |ui: &mut Ui, tip: &str| match id {
+      Some(id) => _ = ui.help(tip).with_id(id),
+      None => _ = ui.help(tip),
+    };
+    match mark {
+      Mark::None => {}
+      Mark::Info(tip) => {
+        help(ui, tip);
+        ui.info_button();
+      }
+      Mark::Warning(tip) => {
+        help(ui, tip);
+        ui.warning_button();
+      }
+    }
+  }
+}
+
+/// A picker of `labels`, item `at` the current one, a divider after each of `lines`: the item
+/// picked, when it is another.
+fn pick(ui: &mut Ui, id: &str, labels: &[String], at: usize, lines: &[usize]) -> Option<usize> {
+  let mut cur = at;
+  let mut p = Picker::new(&mut cur);
+  for (i, label) in labels.iter().enumerate() {
+    p = p.option(i, label);
+    if lines.contains(&i) {
+      p = p.divider();
+    }
+  }
+
+  p.show(ui.id(id)).changed.then_some(cur)
+}

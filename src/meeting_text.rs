@@ -220,15 +220,7 @@ fn utterances<'a>(side: Side, words: impl Iterator<Item = (&'a Word, Option<u32>
 /// devices, then the parts. "Them" of two voices or more is "Them 1", "Them 2"… in the order they
 /// first speak; of one, "Them".
 pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
-  let mut voices = Vec::new();
-  for p in parts {
-    if let Part::Said { speaker: Some(s), .. } = p
-      && !voices.contains(s)
-    {
-      voices.push(*s);
-    }
-  }
-
+  let voices = voices(parts);
   let started = local_time(manifest.started_at);
   let date = started
     .map_or_else(String::new, |t| format!("{:04}-{:02}-{:02} {}", t.year, t.month, t.day, t.hm()));
@@ -242,13 +234,7 @@ pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
   for part in parts {
     let line = match part {
       Part::Said { side, speaker, start_ms, text, dictation } => {
-        let voice = speaker.and_then(|s| voices.iter().position(|v| *v == s)).map(|i| i + 1);
-        let who = match (side, voice) {
-          (Side::Me, _) => t!("Me").to_string(),
-          // Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
-          (Side::Them, Some(n)) if voices.len() > 1 => t!("Them {n}", n),
-          (Side::Them, _) => t!("Them").to_string(),
-        };
+        let who = who(manifest, &voices, *side, *speaker);
         let mark = dictation.as_ref().map(|d| {
           let time = local_time(d.at).map(|t| t.hm()).unwrap_or_default();
           match &d.app {
@@ -274,6 +260,36 @@ pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
   }
 
   out
+}
+
+/// The voices of "Them" in the order they first speak.
+pub fn voices(parts: &[Part]) -> Vec<u32> {
+  let mut voices = Vec::new();
+  for p in parts {
+    if let Part::Said { speaker: Some(s), .. } = p
+      && !voices.contains(s)
+    {
+      voices.push(*s);
+    }
+  }
+
+  voices
+}
+
+/// Who said a part: "Me", the name the person gave its voice, else "Them 1", "Them 2"… by
+/// [voices], "Them" when there is one.
+pub fn who(manifest: &Manifest, voices: &[u32], side: Side, speaker: Option<u32>) -> String {
+  if let Some(name) = speaker.and_then(|s| manifest.names.get(&s)) {
+    return name.clone();
+  }
+
+  let voice = speaker.and_then(|s| voices.iter().position(|v| *v == s)).map(|i| i + 1);
+  match (side, voice) {
+    (Side::Me, _) => t!("Me").to_string(),
+    // Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+    (Side::Them, Some(n)) if voices.len() > 1 => t!("Them {n}", n),
+    (Side::Them, _) => t!("Them").to_string(),
+  }
 }
 
 /// `HH:MM:SS`.

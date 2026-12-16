@@ -34,14 +34,14 @@ use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
-use crate::history::{self, Entry, History};
+use crate::history::{self, History};
 use crate::hud::{self, Hud, Mode, Show};
 use crate::menu::{self, Action, Icon, Warn, Warning};
 use crate::session::{self, Handle, Input, NotPasted, Phase, Request, Session, TextOutput, Update};
 use crate::settings::{self, HudPosition, Settings};
 use crate::updater::{Act, State, UpdateWindow, Updater};
 use crate::window::{
-  self, Download, Downloads, Export, Found, Import, Page, Pick, Prefs, Transfer, no_text,
+  self, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
 use crate::{INFO, audio, engine, transfer, updater};
 
@@ -94,18 +94,14 @@ struct App {
   home: PathBuf,
   hub: Hub,
   update: Option<Update>,
-  window: Option<Window<Prefs>>,
+  window: Option<Window<Wavo>>,
   downloads: Downloads,
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
-  // The models downloaded and the recent dictations, as the menu last opened.
+  // The models downloaded, as the menu last opened.
   found: Vec<Found>,
-  pick: Pick,
-  devices: Vec<audio::Device>,
-  lid_closed: bool,
-  recent: Vec<Entry>,
-  /// What the menu's Recent and the window read: one connection on the main thread, besides the
-  /// session's, to the history it uses.
+  /// What the window reads: one connection on the main thread, besides the session's, to the
+  /// history it uses.
   history: Option<Rc<History>>,
   /// The session's history is the one in memory: this one too, unless it could not open.
   in_memory: bool,
@@ -286,10 +282,6 @@ fn start(
     export: Arc::default(),
     import: Arc::default(),
     found: Vec::new(),
-    pick: Pick::default(),
-    devices: audio::devices(),
-    lid_closed: audio::lid_closed(),
-    recent: Vec::new(),
     history,
     in_memory,
     accessibility: false,
@@ -338,7 +330,7 @@ fn start(
 
     !recording
   });
-  // Only the open windows read them again ([Prefs]'s event). The menu reads them as it opens, and
+  // Only the open windows read them again ([Wavo]'s event). The menu reads them as it opens, and
   // its `mic:i` items index the list it shows: read again while it is open, a click would pick
   // from another list. The session hears of a microphone that came or went (an unplug) or of
   // another default, of the keyboard layout's language, and of sleep: a meeting's clock stands
@@ -367,7 +359,7 @@ fn start(
   watch_calls();
 
   if missing {
-    proxy().post(|main| open_window(main, Some(Page::General)));
+    proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Setup))));
   }
 
   Ok(())
@@ -411,20 +403,7 @@ fn shutdown() {
 
 fn chosen(main: &mut Main, action: Action) {
   match action {
-    // One without text has nothing to copy: History shows it, with Transcribe Again.
-    Action::Recent(i) => {
-      if with_app(|app| app.copy_recent(i)) == Some(false) {
-        open_window(main, Some(Page::History));
-      }
-    }
-    Action::Mic(i) => _ = with_app(|app| app.choose_mic(i)),
-    Action::Update | Action::CheckUpdates => open_update(main),
-    Action::Model(name) => {
-      info!("model {name} chosen in the menu");
-      with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
-    }
-    Action::CopyLast => _ = with_app(App::copy_last),
-    Action::Unload => _ = with_app(App::unload),
+    Action::Update => open_update(main),
     Action::RecordMeeting => {
       _ = with_app(|app| {
         app.pull_meetings();
@@ -434,37 +413,25 @@ fn chosen(main: &mut Main, action: Action) {
     Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
-    Action::OpenLastMeeting => {
-      let last = with_app(|app| app.update.as_ref()?.status.meetings.last.clone()).flatten();
-      if let Some(path) = last
-        && let Err(e) = nimbo::open::path(&path)
-      {
-        warn!("{}: {e}", path.display());
-      }
-    }
     Action::Warning(Warn::FailedMeeting(i)) => failed_meeting(main, i),
-    Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
-      open_window(main, Some(Page::Models))
+    Action::Warning(Warn::Download | Warn::Model) => {
+      open_window(main, Some(Page::Settings(Tab::Models)))
     }
     Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
-    Action::History => open_window(main, Some(Page::History)),
-    Action::Settings => open_window(main, None),
+    Action::Open => open_window(main, None),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
-    Action::Warning(Warn::Accessibility | Warn::Microphone | Warn::SecureInput | Warn::Hotkey) => {
-      open_window(main, Some(Page::General))
+    Action::Warning(Warn::Accessibility | Warn::Microphone) => {
+      open_window(main, Some(Page::Settings(Tab::Setup)))
+    }
+    Action::Warning(Warn::SecureInput | Warn::Hotkey) => {
+      open_window(main, Some(Page::Settings(Tab::General)))
     }
     Action::Warning(Warn::Clipboard) => allow(Pane::Pasteboard),
     Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
-    Action::Header
-    | Action::MicNote
-    | Action::MeetingTime
-    | Action::MeetingNote
-    | Action::ModelChosen
-    | Action::NoModels
-    | Action::Warning(Warn::Status) => {}
+    Action::MeetingTime | Action::Warning(Warn::Status) => {}
   }
 }
 
@@ -536,12 +503,12 @@ fn allow_paste() {
 fn open_window(main: &mut Main, page: Option<Page>) {
   let open = with_app(|app| app.window.clone()).flatten().filter(Window::is_open);
   if let Some(w) = open {
-    w.with(|prefs| {
+    w.with(|wavo| {
       if let Some(page) = page {
-        prefs.page = page;
+        wavo.show(page);
       }
 
-      prefs.refresh();
+      wavo.refresh();
     });
     w.front();
     return;
@@ -567,13 +534,16 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     Some(u) => u.settings.clone(),
     None => Settings::load(&home.join(settings::FILE)).0,
   };
-  let mut prefs = Prefs::new(Box::new(shell), settings, hub, &home, history);
+  let mut wavo = Wavo::new(Box::new(shell), settings, hub, &home, history);
   if let Some(u) = &update {
-    prefs.update(&u.settings, &u.status, u.history);
+    wavo.update(&u.settings, &u.status, u.history);
   }
 
-  prefs.page = page.unwrap_or(Page::General);
-  let w = main.open(&window::config(prefs.page), prefs);
+  if let Some(page) = page {
+    wavo.show(page);
+  }
+
+  let w = main.open(&window::config(), wavo);
   // The shortcut recorder may have paused the hotkey.
   w.on_close(|_| {
     with_app(|app| {
@@ -594,7 +564,7 @@ fn allow(pane: Pane) {
     {
       info!("no Accessibility access: asking for it");
       permissions::request_accessibility();
-      with_window(Prefs::access_changed);
+      with_window(Wavo::access_changed);
     }
     Pane::Microphone if permissions::microphone() == Access::NotDetermined => request_microphone(),
     _ => {
@@ -634,7 +604,7 @@ fn request_microphone() {
     info!("microphone access {}", if granted { "granted" } else { "denied" });
     proxy().post(|main| {
       with_app(|app| app.microphone_answered(main));
-      with_window(Prefs::access_changed);
+      with_window(Wavo::access_changed);
     });
   });
 }
@@ -670,7 +640,7 @@ fn pull(downloads: &Downloads, hub: Hub, handle: &Handle, model: &'static ModelI
     }
 
     proxy().post(|_| _ = with_app(App::read_models));
-    with_window(Prefs::models_changed);
+    with_window(Wavo::models_changed);
   });
 }
 
@@ -684,7 +654,7 @@ fn redraw() {
 
 /// Runs `f` on the settings window if it is open; while the window is busy further up the stack (a
 /// pop-up's menu runs its own loop), again a moment later.
-fn with_window(f: impl FnOnce(&mut Prefs) + Send + 'static) {
+fn with_window(f: impl FnOnce(&mut Wavo) + Send + 'static) {
   proxy().post(|_| {
     let Some(w) = with_app(|app| app.window.clone()).flatten() else { return };
     let mut f = Some(f);
@@ -722,7 +692,6 @@ impl App {
     if update.status.in_memory != self.in_memory {
       self.in_memory = update.status.in_memory;
       self.history = open_history(&self.home, self.in_memory);
-      self.recent.clear();
     }
 
     // The latest update when it runs: a retry must not put the window back to an older one.
@@ -809,13 +778,7 @@ impl App {
   }
 
   fn keep(&mut self, update: Update) {
-    let model = |u: &Option<Update>| u.as_ref().map(|u| u.settings.model.clone());
-    let chosen = model(&self.update);
     self.update = Some(update);
-    if model(&self.update) != chosen {
-      self.repick();
-    }
-
     self.install_staged();
     self.quit_when_idle();
     self.refresh();
@@ -861,13 +824,6 @@ impl App {
     }
   }
 
-  fn copy_last(&mut self) {
-    let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
-    if let Some(last) = last.filter(|l| !l.text.is_empty()) {
-      SystemClipboard.write(last.text.as_str().into());
-    }
-  }
-
   /// The rule's button for a look at the apps' sound, as the settings and the meeting are now.
   #[cfg(target_os = "macos")]
   fn call(&mut self, now: Instant, samples: &[crate::call_detect::Sample]) -> Option<Action> {
@@ -898,15 +854,6 @@ impl App {
     spawn("request", move || {
       if let Err(e) = handle.request(request.clone()) {
         warn!("{request:?}: {e}");
-      }
-    });
-  }
-
-  fn unload(&mut self) {
-    let handle = self.handle.clone();
-    spawn("unload", move || {
-      if let Err(e) = handle.request(Request::Unload) {
-        warn!("unload the model: {e}");
       }
     });
   }
@@ -1005,7 +952,7 @@ impl App {
           app.system_audio = permissions::system_audio();
           app.refresh();
         });
-        with_window(Prefs::access_changed);
+        with_window(Wavo::access_changed);
       });
     });
   }
@@ -1027,11 +974,8 @@ impl App {
   fn menu_opening(&mut self) {
     self.microphone = permissions::microphone();
     self.system_audio = permissions::system_audio();
-    self.devices = audio::devices();
-    self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
     self.read_models();
-    self.read_recent();
     self.refresh();
   }
 
@@ -1042,37 +986,6 @@ impl App {
       self.found = found;
       self.handle.check_model();
     }
-
-    self.repick();
-  }
-
-  fn read_recent(&mut self) {
-    let Some(history) = &self.history else { return };
-    let entries = history.db.get_page("", menu::RECENT);
-    self.recent =
-      entries.inspect_err(|e| warn!("the recent dictations: {e:#}")).unwrap_or_default();
-  }
-
-  /// False if it has no text.
-  fn copy_recent(&mut self, i: usize) -> bool {
-    let Some(e) = self.recent.get(i).filter(|e| !e.text.is_empty()) else { return false };
-    SystemClipboard.write(e.text.as_str().into());
-    true
-  }
-
-  /// The menu's microphone `i`, as [App::refresh] listed them.
-  fn choose_mic(&mut self, i: usize) {
-    let saved = self.update.as_ref().map(|u| u.settings.microphone.clone()).unwrap_or_default();
-    let (mics, _) = window::microphones(&self.devices, &saved, self.lid_closed);
-    if let Some((name, choice)) = mics.into_iter().nth(i) {
-      info!("microphone {name} chosen in the menu");
-      self.handle.edit_settings(move |s| s.microphone = choice);
-    }
-  }
-
-  fn repick(&mut self) {
-    let query = self.update.as_ref().and_then(|u| u.settings.model.as_deref());
-    self.pick = Pick::new(&self.hub, query, &self.found);
   }
 
   fn warnings(&self, update: &Update) -> Vec<Warning> {
@@ -1125,20 +1038,8 @@ impl App {
       self.tray.set_tooltip(&icon.description());
     }
 
-    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
-    let now = history::now_ms();
-    let recent: Vec<String> = (self.recent.iter())
-      .map(|e| {
-        let empty = e.text.is_empty().then(|| no_text(e.tried_model.as_deref()));
-        menu::recent_title(empty.as_deref().unwrap_or(&e.text), e.created_at, now)
-      })
-      .collect();
-    let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
-    let (status, found, pick) = (&update.status, &self.found, &self.pick);
     let updating = self.updater.lock().unwrap().showing().cloned();
-    let models = (&found[..], pick, update.settings.follows_keyboard());
-    let menu =
-      menu::menu(hotkey.as_deref(), status, &warnings, &recent, mics, models, updating.as_ref());
+    let menu = menu::menu(&update.status, &warnings, updating.as_ref());
     if menu != self.menu {
       self.tray.set_menu(&menu);
       self.menu = menu;
@@ -1455,7 +1356,7 @@ impl window::Shell for AppShell {
         Err(e) => warn!("delete {}: {e}", model.name),
       }
 
-      with_window(Prefs::models_changed);
+      with_window(Wavo::models_changed);
     });
   }
 
@@ -1514,11 +1415,7 @@ impl window::Shell for AppShell {
   }
 
   fn play(&self, file: &Path) -> Result<audio::Playback> {
-    audio::Playback::start(file, || with_window(Prefs::played))
-  }
-
-  fn has_neural_engine(&self) -> bool {
-    crate::engine::has_neural_engine()
+    audio::Playback::start(file, || with_window(Wavo::played))
   }
 
   /// Into the archive the save panel picked.
@@ -1593,8 +1490,8 @@ impl window::Shell for AppShell {
     self.import.lock().unwrap().clone()
   }
 
-  fn updates(&self) -> bool {
-    self.updater.lock().unwrap().showing().is_some()
+  fn update_state(&self) -> Option<State> {
+    self.updater.lock().unwrap().showing().cloned()
   }
 
   fn check_updates(&self) {
@@ -1706,10 +1603,6 @@ impl TextOutput for GuiOutput {
 
   fn app(target: &Option<Focused>) -> Option<String> {
     target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
-  }
-
-  fn can_paste(&self) -> bool {
-    permissions::accessibility() || !needs_admin()
   }
 }
 
