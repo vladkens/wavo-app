@@ -28,7 +28,8 @@ use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
 use nimbo::tray::Tray;
 use nimbo::{
-  Alert, ButtonRole, Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t,
+  Alert, Binding, ButtonRole, Cx, Event, Frame, Hotkey, Locale, Main, Menu, Proxy, Ui, Window,
+  autostart, input_source, t,
 };
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
@@ -94,16 +95,16 @@ struct App {
   home: PathBuf,
   hub: Hub,
   update: Option<Update>,
-  window: Option<Window<Wavo>>,
+  window: Option<Window<Keyed>>,
   downloads: Downloads,
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
   // The models downloaded and the microphones, as the menu last opened.
   found: Vec<Found>,
-  /// What the window reads: one connection on the main thread, besides the session's, to the
   pick: Pick,
   devices: Vec<audio::Device>,
   lid_closed: bool,
+  /// What the window reads: one connection on the main thread, besides the session's, to the
   /// history it uses.
   history: Option<Rc<History>>,
   /// The session's history is the one in memory: this one too, unless it could not open.
@@ -285,10 +286,10 @@ fn start(
     export: Arc::default(),
     import: Arc::default(),
     found: Vec::new(),
-    history,
     pick: Pick::default(),
     devices: audio::devices(),
     lid_closed: audio::lid_closed(),
+    history,
     in_memory,
     accessibility: false,
     may_listen: !nimbo::hotkey::start_asks() || saved.hotkey_portal,
@@ -409,13 +410,13 @@ fn shutdown() {
 
 fn chosen(main: &mut Main, action: Action) {
   match action {
-    Action::Update => open_update(main),
     Action::Mic(i) => _ = with_app(|app| app.choose_mic(i)),
     Action::Model(name) => {
       info!("model {name} chosen in the menu");
       with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
     }
     Action::CopyLast => _ = with_app(App::copy_last),
+    Action::Update => open_update(main),
     Action::RecordMeeting => {
       _ = with_app(|app| {
         app.pull_meetings();
@@ -521,7 +522,7 @@ fn allow_paste() {
 fn open_window(main: &mut Main, page: Option<Page>) {
   let open = with_app(|app| app.window.clone()).flatten().filter(Window::is_open);
   if let Some(w) = open {
-    w.with(|wavo| {
+    w.with(|Keyed(wavo)| {
       if let Some(page) = page {
         wavo.show(page);
       }
@@ -561,9 +562,10 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     wavo.show(page);
   }
 
-  let w = main.open(&window::config(), wavo);
+  let w = main.open(&window::config(), Keyed(wavo));
   // The shortcut recorder may have paused the hotkey.
   w.on_close(|_| {
+    KEYED.store(false, Ordering::Release);
     with_app(|app| {
       app.window = None;
       app.hotkeys.pause(false);
@@ -676,11 +678,40 @@ fn with_window(f: impl FnOnce(&mut Wavo) + Send + 'static) {
   proxy().post(|_| {
     let Some(w) = with_app(|app| app.window.clone()).flatten() else { return };
     let mut f = Some(f);
-    w.with(|prefs| f.take().map(|f| f(prefs)));
+    w.with(|Keyed(wavo)| f.take().map(|f| f(wavo)));
     if let Some(f) = f.filter(|_| w.is_open()) {
       proxy().after(Duration::from_millis(50), |_| with_window(f));
     }
   });
+}
+
+/// The window's app, which tells [KEYED].
+struct Keyed(Wavo);
+
+/// The window has the keys: where the OS doesn't tell which app the person types in (Wayland), a
+/// dictation then goes to it ([GuiOutput::own]).
+static KEYED: AtomicBool = AtomicBool::new(false);
+
+impl nimbo::App for Keyed {
+  fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
+    if let Event::Focus(on) = ev {
+      KEYED.store(*on, Ordering::Release);
+    }
+
+    self.0.event(cx, ev)
+  }
+
+  fn keymap(&self) -> &[Binding] {
+    self.0.keymap()
+  }
+
+  fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
+    self.0.view(ui);
+  }
+
+  fn paint(&mut self, f: &mut Frame) {
+    self.0.paint(f);
+  }
 }
 
 /// The history saved in `home`, or the one in memory; `None` when it could not open.
@@ -796,7 +827,13 @@ impl App {
   }
 
   fn keep(&mut self, update: Update) {
+    let model = |u: &Option<Update>| u.as_ref().map(|u| u.settings.model.clone());
+    let chosen = model(&self.update);
     self.update = Some(update);
+    if model(&self.update) != chosen {
+      self.repick();
+    }
+
     self.install_staged();
     self.quit_when_idle();
     self.refresh();
@@ -827,13 +864,7 @@ impl App {
     }
 
     self.hud.window.with(|h| {
-    let model = |u: &Option<Update>| u.as_ref().map(|u| u.settings.model.clone());
-    let chosen = model(&self.update);
       h.set_style(settings.hud_style);
-    if model(&self.update) != chosen {
-      self.repick();
-    }
-
       h.show(show);
     });
     if hidden || reopen {
@@ -998,6 +1029,8 @@ impl App {
   fn menu_opening(&mut self) {
     self.microphone = permissions::microphone();
     self.system_audio = permissions::system_audio();
+    self.devices = audio::devices();
+    self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
     self.read_models();
     self.refresh();
@@ -1010,39 +1043,6 @@ impl App {
       self.found = found;
       self.handle.check_model();
     }
-  }
-
-  fn warnings(&self, update: &Update) -> Vec<Warning> {
-    let hotkeys = self.hotkeys.status();
-    let slot = hotkeys.slots.first().cloned().unwrap_or_default();
-    // A listener that failed with nothing else holding the hotkey leaves it dead (Windows' hook,
-    // X11's grab, the portal missing or refused): why shows, and with the portal Allow the
-    // Hotkey… again.
-    let listening = matches!(hotkeys.listener, Listener::Starting | Listener::Active);
-    let dead = hotkeys.listener == Listener::Failed && !slot.fallback;
-    let refused = slot.error.or(hotkeys.listener_error.filter(|_| dead)).map(|e| e.to_string());
-    let unparsed = Hotkey::parse(&update.settings.hotkey).err().map(|e| e.to_string());
-    let system = menu::System {
-      // Nothing to ask for where only an administrator can allow it.
-      accessibility: self.accessibility || needs_admin(),
-      hotkey_error: unparsed.or(refused),
-      hotkey_portal: nimbo::hotkey::start_asks() && !listening,
-      paste_portal: focus::hidden() && !nimbo::paste::ready(),
-      no_microphone: self.mic() != Access::Granted,
-    self.devices = audio::devices();
-    self.lid_closed = audio::lid_closed();
-      no_system_audio: update.status.meeting.is_some() && self.system() == Access::Denied,
-      clipboard_unread: self.pastes(&update.settings)
-        && update.settings.restores_clipboard()
-        && !self.clipboard,
-      secure_input: hotkeys.secure_input,
-    };
-    menu::warnings(&system, &update.settings.hotkey, &update.status)
-  }
-
-  /// The icon and the menu.
-  fn refresh(&mut self) {
-    if self.hotkeys.status().secure_input && !self.secure_poll {
 
     self.repick();
   }
@@ -1067,6 +1067,37 @@ impl App {
       info!("microphone {name} chosen in the menu");
       self.handle.edit_settings(move |s| s.microphone = choice);
     }
+  }
+
+  fn warnings(&self, update: &Update) -> Vec<Warning> {
+    let hotkeys = self.hotkeys.status();
+    let slot = hotkeys.slots.first().cloned().unwrap_or_default();
+    // A listener that failed with nothing else holding the hotkey leaves it dead (Windows' hook,
+    // X11's grab, the portal missing or refused): why shows, and with the portal Allow the
+    // Hotkey… again.
+    let listening = matches!(hotkeys.listener, Listener::Starting | Listener::Active);
+    let dead = hotkeys.listener == Listener::Failed && !slot.fallback;
+    let refused = slot.error.or(hotkeys.listener_error.filter(|_| dead)).map(|e| e.to_string());
+    let unparsed = Hotkey::parse(&update.settings.hotkey).err().map(|e| e.to_string());
+    let system = menu::System {
+      // Nothing to ask for where only an administrator can allow it.
+      accessibility: self.accessibility || needs_admin(),
+      hotkey_error: unparsed.or(refused),
+      hotkey_portal: nimbo::hotkey::start_asks() && !listening,
+      paste_portal: focus::hidden() && !nimbo::paste::ready(),
+      no_microphone: self.mic() != Access::Granted,
+      no_system_audio: update.status.meeting.is_some() && self.system() == Access::Denied,
+      clipboard_unread: self.pastes(&update.settings)
+        && update.settings.restores_clipboard()
+        && !self.clipboard,
+      secure_input: hotkeys.secure_input,
+    };
+    menu::warnings(&system, &update.settings.hotkey, &update.status)
+  }
+
+  /// The icon and the menu.
+  fn refresh(&mut self) {
+    if self.hotkeys.status().secure_input && !self.secure_poll {
       self.secure_poll = true;
       proxy().after(ACCESS_POLL, |_| _ = with_app(App::poll_secure_input));
     }
@@ -1658,6 +1689,14 @@ impl TextOutput for GuiOutput {
   fn app(target: &Option<Focused>) -> Option<String> {
     target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
   }
+
+  /// This process by its pid; where the OS tells none (Wayland), the window has the keys.
+  fn own(&self, target: &Option<Focused>) -> bool {
+    match target {
+      Some(f) if f.pid != 0 => f.pid == std::process::id(),
+      _ => KEYED.load(Ordering::Acquire),
+    }
+  }
 }
 
 /// nimbo's reason as the session keeps it: the moved focus and a password field have their own.
@@ -1690,6 +1729,24 @@ fn a_target_moves_by_what_both_told() {
   assert!(!GuiOutput::moved(&here, &busy));
   assert!(GuiOutput::moved(&here, &at(8, Ok(None))), "another app");
   assert!(GuiOutput::moved(&None, &None), "Wayland");
+}
+
+/// A dictation into this process's window is its own; where the OS tells no pid (Wayland), as
+/// the window has the keys.
+#[cfg(test)]
+#[test]
+fn a_target_in_this_process_is_its_own() {
+  let at = |pid| {
+    let mut f = Focused::default();
+    f.pid = pid;
+    Some(f)
+  };
+  assert!(GuiOutput.own(&at(std::process::id())));
+  assert!(!GuiOutput.own(&at(std::process::id() + 1)));
+  for keyed in [true, false] {
+    KEYED.store(keyed, Ordering::Release);
+    assert_eq!((GuiOutput.own(&None), GuiOutput.own(&at(0))), (keyed, keyed));
+  }
 }
 
 #[cfg(all(test, target_os = "macos"))]

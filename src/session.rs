@@ -299,6 +299,10 @@ pub trait TextOutput: Send + 'static {
 
   /// The app of `target`, by the name the person reads; `None` when unknown.
   fn app(target: &Self::Target) -> Option<String>;
+
+  /// `target` is one of this app's own windows (Setup's field to try the key in, a search): a
+  /// dictation there is pasted, but kept in no history and counted nowhere.
+  fn own(&self, target: &Self::Target) -> bool;
 }
 
 /// Why a text was not pasted. It is in the history either way.
@@ -767,6 +771,8 @@ struct Dictation<T> {
   target: Option<T>,
   /// The target's app.
   app: Option<String>,
+  /// The target is this app's own window ([TextOutput::own]): no entry, no recording kept.
+  own: bool,
   /// Through the microphone of a meeting, not paused.
   meeting: Option<InMeeting>,
   /// Unix ms.
@@ -1373,6 +1379,7 @@ impl<O: TextOutput> Controller<O> {
       last: Last { take, ..Last::default() },
       target: None,
       app: None,
+      own: false,
       meeting,
       created_at,
       audio: file.map(|(audio, _)| audio),
@@ -1399,9 +1406,14 @@ impl<O: TextOutput> Controller<O> {
     self.publish();
 
     let target = self.output.target();
+    let own = self.output.own(&target);
     debug!("dictation {take}: focus noted after {:.0?}", started.elapsed());
+    if own {
+      info!("dictation {take}: into {}'s own window, kept in no history", crate::INFO.name());
+    }
+
     let d = self.dictation.as_mut().unwrap();
-    (d.app, d.target) = (O::app(&target), Some(target));
+    (d.app, d.target, d.own) = (O::app(&target), Some(target), own);
     match self.engine() {
       Ok(loaded) => loaded.engine.prewarm(),
       Err(e) => return info!("dictation {take}: recording without a model: {e}"),
@@ -1532,10 +1544,12 @@ impl<O: TextOutput> Controller<O> {
       return self.end(Outcome::NoSpeech, None);
     };
 
-    let file = d.audio.is_some();
+    let (file, own) = (d.audio.is_some(), d.own);
     if file && !rec.saved {
       // Transcribed and pasted all the same, but no entry keeps a broken file.
       warn!("dictation {take}: its recording could not be saved: no entry");
+      self.discard();
+    } else if file && own {
       self.discard();
     } else if file && !kept {
       info!("dictation {take}: the history is not saved any more: its recording goes");
@@ -1546,7 +1560,7 @@ impl<O: TextOutput> Controller<O> {
     let model = self.engine().map(|l| l.name.clone());
     // In memory an entry is kept for its text only: none comes without a model.
     let entry = match (file, &model) {
-      _ if !kept => None,
+      _ if !kept || own => None,
       (true, _) if rec.saved => self.add_entry(model.as_deref().ok()),
       (false, Ok(model)) => self.add_entry(Some(model)),
       _ => None,
@@ -2390,6 +2404,7 @@ mod tests {
   use crate::testing::{
     FakeModels, TempDir, bursts, download, entry_ids, poll, sounds, tone, wav_count, write_wav,
   };
+  use crate::window::Pick;
 
   // MARK: Machine
 
@@ -2404,7 +2419,6 @@ mod tests {
     }
 
     fn down(&mut self, ms: u64) -> Option<Effect> {
-  use crate::window::Pick;
       let at = self.t0 + Duration::from_millis(ms);
       self.m.handle(Input::KeyDown { at, repeat: false })
     }
@@ -2559,6 +2573,8 @@ mod tests {
     no_paste: bool,
     /// Dictations stay in the first target.
     keep_target: bool,
+    /// The targets are the app's own window.
+    own: bool,
   }
 
   impl FakeOutput {
@@ -2587,6 +2603,10 @@ mod tests {
 
     fn app(target: &u32) -> Option<String> {
       Some(format!("app {target}"))
+    }
+
+    fn own(&self, _: &u32) -> bool {
+      self.log().own
     }
 
     fn target(&mut self) -> u32 {
@@ -2825,6 +2845,37 @@ mod tests {
       let pasted = matches!(went, Pasted | PastedAndKept);
       assert_eq!((last.pasted, entry.pasted, last.not_pasted.is_some()), (pasted, pasted, !pasted));
       assert_eq!(entry.not_pasted.is_some(), paste && !pasted, "{take}: a refused paste");
+    }
+  }
+
+  /// A dictation into the app's own window (Setup's field, a search) is pasted there as any, and
+  /// kept nowhere: no entry, no recording, in the history saved or in memory; the next one
+  /// elsewhere is kept again.
+  #[test]
+  fn a_dictation_into_the_apps_own_window_is_not_kept() {
+    for retention in [Retention::Unlimited, Retention::UntilQuit] {
+      let settings = Settings { history_retention: retention, ..Settings::default() };
+      let s = InProcess::start(
+        "session-own",
+        &settings,
+        Some(&loud(10.0)),
+        "hello there",
+        &["parakeet-v3"],
+      );
+      let entries = || s.history().db.get_total().unwrap().0;
+      s.output.log().own = true;
+      let last = s.dictate(1);
+      assert_eq!((last.outcome, last.text.as_str()), (Outcome::Done, "hello there"));
+      assert_eq!((last.entry, last.pasted), (None, true), "{retention:?}");
+      assert_eq!(s.output.went(), Pasted);
+      assert_eq!((entries(), s.recordings()), (0, 0), "{retention:?}");
+
+      s.output.log().own = false;
+      let last = s.dictate(2);
+      assert!(last.entry.is_some(), "{retention:?}");
+      assert_eq!(s.output.went(), Pasted);
+      let saved = retention != Retention::UntilQuit;
+      assert_eq!((entries(), s.recordings()), (usize::from(saved), usize::from(saved)));
     }
   }
 
