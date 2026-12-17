@@ -520,34 +520,27 @@ impl Wavo {
     self.model_act(act, lang);
   }
 
-  /// The search, how many it `found`, and the language picker: All languages, then every one;
-  /// at the right of a slot that fits the longest, so the search keeps its width whichever is
-  /// picked.
+  /// The search, how many it `found`, across the page but for the language picker after it,
+  /// as wide as the language picked: All languages, then every one.
   fn models_head(&mut self, ui: &mut Ui, lang: &'static str, found: usize) {
-    let t = ui.theme();
     let langs = languages();
-    let widest = langs.iter().map(|l| ui.measure(&l.0, t.label())).fold(0.0, f32::max);
-    // Its sides, the gap and the chevrons around the label.
-    let w = (widest + 30.0 + t.sizes().control_h()).ceil();
     let mut cur = lang;
-    let row = Style::new().w(grow()).gap(12.0).align(Align::Start, Align::Center);
+    let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center);
     let mut picked = false;
     ui.row(row, |ui| {
-      ui.col(Style::new().w(grow()), |ui| {
+      ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
         let prompt = t!("Search models");
         search_box(ui, SEARCH, &mut self.models.search, prompt.as_str(), Some(found));
       });
-      ui.row(Style::new().w(px(w)).align(Align::End, Align::Center), |ui| {
-        let mut p = Picker::new(&mut cur);
-        for (i, (label, code)) in langs.iter().enumerate() {
-          p = p.option(*code, label);
-          if i == 0 {
-            p = p.divider();
-          }
+      let mut p = Picker::new(&mut cur);
+      for (i, (label, code)) in langs.iter().enumerate() {
+        p = p.option(*code, label);
+        if i == 0 {
+          p = p.divider();
         }
+      }
 
-        picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
-      });
+      picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
     });
     if picked {
       self.models.lang = Some(cur);
