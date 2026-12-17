@@ -4,12 +4,14 @@
 //! language, the key, calls, the system), and the version and the links under them; the rest are
 //! under Advanced.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use nimbo::autostart::State as Autostart;
 use nimbo::{
-  Align, ControlSize, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag,
-  TextStyle, Tone, Ui, grow, t,
+  Align, BorderedProminentButtonStyle, ButtonConfiguration, ButtonStyle, ControlSize, Dim, FormRow,
+  FormStyle, Hotkey, Icon, Id, LinePattern, Localized, Png, Section, Style, Tag, TextStyle, Tone,
+  Ui, grow, px, t,
 };
 use tracing::info;
 use wavo::hub::{self, ModelInfo};
@@ -21,7 +23,7 @@ use crate::history::Retention;
 use crate::mic_start;
 use crate::session::label;
 use crate::settings::{Activation, KEYBOARD, Settings, language_name};
-use crate::updater::{self, State as Update};
+use crate::updater::{self, Act, State as Update};
 
 const SOURCE: &str = "https://github.com/vladkens/wavo-app";
 const COFFEE: &str = "https://buymeacoffee.com/vladkens";
@@ -168,6 +170,7 @@ impl Wavo {
     let page = Style::new().grow().pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
     ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
       ui.col(page, |ui| {
+        self.update_plate(ui);
         ui.form_section(&fs, "", |ui| {
           self.microphone_row(ui, &fs);
           self.language_row(ui, &fs);
@@ -535,60 +538,154 @@ impl Wavo {
     });
   }
 
-  /// `Wavo 0.5.0`, under it what the updater does, and the links; a copy that doesn't update
-  /// itself shows the version alone.
+  /// An update to act on, above the settings as System Settings' Software Update row: the app's
+  /// icon, what goes on, and its one step, Update or Try Again; the download's progress, the
+  /// restart's wait; nothing when there is none.
+  fn update_plate(&mut self, ui: &mut Ui) {
+    let Some(state) = self.shell.update_state() else { return };
+    let name = crate::INFO.name();
+    let (title, why, step) = match &state {
+      Update::Available(r) => {
+        let version = updater::shown(&r.version);
+        // Translators: General's update plate: "Wavo v1.2.0 is available".
+        let title = t!("{name} {version} is available", name, version);
+        (title, None, Some((t!("Update"), Act::Install)))
+      }
+      Update::Downloading(r, _) => {
+        let version = updater::shown(&r.version);
+        (t!("Downloading {name} {version}…", name, version), None, None)
+      }
+      // Translators: General's update plate, once the update is downloaded: the app quits and
+      // starts again as the new version.
+      Update::Restarting(_) => (t!("{name} restarts to update", name), None, None),
+      Update::Failed(Some(_), why) | Update::Relaunched(why) => {
+        (t!("The update failed").to_string(), Some(why), Some((t!("Try Again"), Act::Retry)))
+      }
+      Update::Failed(None, why) => {
+        let title = t!("Couldn’t check for updates").to_string();
+        (title, Some(why), Some((t!("Try Again"), Act::Retry)))
+      }
+      Update::Idle | Update::Checking | Update::UpToDate => return,
+    };
+
+    // The icon as high as a title and a caption, so the plate keeps its height from state to state.
+    let side = Style::new().w(px(40.0)).h(px(40.0));
+    let fs = FormStyle::plates(&ui.theme()).with_tile(side);
+    let why = why.map(|w| updater::sentence(w));
+    let mark = why.as_deref().map_or(Mark::None, Mark::Info);
+    let tile = |ui: &mut Ui, _: TextStyle| ui.image(ICON, side);
+    let label = marked(title, mark, Some(Id::of("update-plate").key("info")));
+    let mut row = FormRow::new(label).tile(tile);
+    let act = Cell::new(None);
+    match &state {
+      Update::Available(r) if r.notes.is_some() => {
+        // A caption's line, as the other states' captions: the plate keeps its height.
+        row = row.caption(|ui: &mut Ui, s: TextStyle| {
+          let line = Style::new().min_h(ui.line_height(s)).align(Align::Start, Align::Center);
+          ui.row(line, |ui| {
+            let ui = ui.control_size(ControlSize::Small);
+            if ui.id("plate-notes").link(&t!("Release notes")).clicked {
+              act.set(Some(Act::Notes));
+            }
+          });
+        });
+      }
+      Update::Downloading(_, done) => {
+        let done = *done;
+        row = row.caption(move |ui: &mut Ui, s: TextStyle| {
+          let line = Style::new().w(grow()).gap(10.0).align(Align::Start, Align::Center);
+          ui.row(line, |ui| {
+            ui.col(Style::new().w(px(200.0)), |ui| ui.progress(Some(f32::from(done) / 100.0)));
+            ui.id("plate-percent").text(format!("{done}%"), s.line_limit(1));
+          });
+        });
+      }
+      Update::Restarting(_) => row = row.caption(t!("When nothing is recording.")),
+      _ => {}
+    }
+
+    ui.form_section(&fs, "", |ui| {
+      ui.id("update-plate").form_row(&fs, row, |ui| {
+        let Some((label, then)) = step else { return };
+        let ui = ui.button_style(&BorderedProminentButtonStyle);
+        if ui.id("plate-step").button(label.as_str()).clicked {
+          act.set(Some(then));
+        }
+      });
+    });
+    if let Some(act) = act.get() {
+      self.shell.update(act);
+    }
+  }
+
+  /// One line under the settings: `Wavo 0.5.0`, which opens the About window, beside it the
+  /// updater's calm states (Check for Updates, Checking…, Up to date: an update to act on is the
+  /// plate's), and the links; a copy that doesn't update itself shows the version alone.
   fn foot(&mut self, ui: &mut Ui) {
     let t = ui.theme();
-    let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
-    let line = format!("{} {}", crate::INFO.name(), crate::VERSION);
-    let update = self.shell.update_state();
-    // Check for Updates opens the update's window, as the menu's item did: in every state but
-    // a check running, where the state has no step of its own.
-    let check = Some(t!("Check for Updates"));
-    let (said, act) = match &update {
-      None => (None, None),
-      Some(Update::Idle | Update::Relaunched(_)) => (None, check),
-      Some(Update::Checking) => (Some(t!("Checking…").to_string()), None),
-      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), check),
-      Some(Update::Available(r)) => {
-        let version = updater::shown(&r.version);
-        (Some(t!("{version} is available", version)), Some(t!("Update…")))
-      }
-      Some(Update::Downloading(r, p)) => {
-        let version = updater::shown(&r.version);
-        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), check)
-      }
-      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), check),
-      Some(Update::Failed(..)) => (Some(t!("Update failed").to_string()), Some(t!("Retry"))),
+    // The small print, as the links at the small size: the line fits the narrowest window in
+    // every language.
+    let small = TextStyle::new(t.small(), t.secondary()).line_limit(1);
+    let name = crate::INFO.name();
+    let line = format!("{name} {}", crate::VERSION);
+    let said = match self.shell.update_state() {
+      Some(Update::Checking) => Some(t!("Checking…")),
+      Some(Update::UpToDate) => Some(t!("Up to date")),
+      _ => None,
     };
+    let check = matches!(self.shell.update_state(), Some(Update::Idle));
+    // Only a dev build's long version gives way, cut short: the rest stay whole.
+    let whole = Style::new().w(Dim::Rigid);
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
+    let ui = ui.control_size(ControlSize::Small);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.col(Style::new().w(grow()).gap(2.0), |ui| {
-        ui.text(line, small);
-        if said.is_none() && act.is_none() {
-          return;
-        }
+      let about = t!("About {name}", name);
+      if ui.button_style(&QuietLink).help(&about).id("version").button(line.as_str()).clicked {
+        self.shell.about();
+      }
 
-        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
-          if let Some(said) = said {
-            ui.id("update-state").text(said, small);
-          }
+      if let Some(said) = said {
+        ui.row(whole, |ui| ui.id("update-state").text(said, small));
+      }
 
-          if let Some(act) = act
-            && ui.id("updates").link(act.as_str()).clicked
-          {
-            self.shell.check_updates();
-          }
-        });
-      });
-      if ui.id(("link", "source")).link("GitHub").clicked {
+      let link = |ui: &mut Ui, id: Id, label: &str| {
+        let mut clicked = false;
+        ui.row(whole, |ui| clicked = ui.with_id(id).link(label).clicked);
+        clicked
+      };
+      // The update's window, as the menu's Check for Updates… opens it.
+      if check && link(ui, Id::of("updates"), &t!("Check for Updates")) {
+        self.shell.check_updates();
+      }
+
+      ui.spacer();
+      if link(ui, Id::of(("link", "source")), "GitHub") {
         self.shell.open_url(SOURCE);
       }
 
-      if ui.id(("link", "coffee")).link(t!("Buy Me a Coffee").as_str()).clicked {
+      if link(ui, Id::of(("link", "coffee")), &t!("Buy Me a Coffee")) {
         self.shell.open_url(COFFEE);
       }
     });
+  }
+}
+
+/// The app's icon on the update plate: 80 px, 40 points at 2x.
+const ICON: Png = Png::new(crate::ICON).side(80);
+
+/// The version line's look: the foot's small secondary text, underlined under the pointer; a link
+/// all the same, the pointing hand over it.
+struct QuietLink;
+
+impl ButtonStyle for QuietLink {
+  fn make_body(&self, ui: &mut Ui<'_>, mut c: ButtonConfiguration<'_>) {
+    let t = ui.theme();
+    let mut s = TextStyle::new(t.small(), t.secondary()).line_limit(1);
+    if c.is_hovered() {
+      s = s.underline(LinePattern::Solid);
+    }
+
+    ui.row(Style::new().align(Align::Start, Align::Center), |ui| c.label(ui, s));
   }
 }
 

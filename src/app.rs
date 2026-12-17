@@ -1640,6 +1640,14 @@ impl window::Shell for AppShell {
     proxy().post(open_update);
   }
 
+  fn update(&self, act: Act) {
+    proxy().post(move |_| _ = with_app(|app| app.update_act(act)));
+  }
+
+  fn about(&self) {
+    proxy().post(|main| main.show_about());
+  }
+
   fn no_tray(&self) -> Option<String> {
     NO_TRAY.lock().unwrap().clone()
   }

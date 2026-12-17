@@ -39,7 +39,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use nimbo::desktop::Launcher;
-use nimbo::{AppInfo, Config, Credit, Localizations, Localized, Png, Presence, t};
+use nimbo::{AppInfo, Config, Credit, Localizations, Png, Presence, t};
 use tracing::warn;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt;
@@ -64,41 +64,30 @@ const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev")
   .credits(&CREDITS)
   .presence(Presence::Accessory);
 
-/// What Wavo is made with, in the About window (the app menu's About Wavo); the models' is the
-/// one name translated.
-const CREDITS: [Credit; 6] = [
+/// What Wavo is made with, in the About window (the app menu's About Wavo, General's version
+/// line): three short paragraphs, the names linking to their pages on macOS.
+const CREDITS: [Credit; 3] = [
+  // Translators: in the About window; keep the names wavo and nimbo as they are, they link to
+  // their pages.
+  Credit::new(t!("Speech recognition by wavo, drawn with nimbo."), &[WAVO, NIMBO]),
   Credit::new(
-    Localized::new("wavo"),
-    t!("Speech recognition on this machine"),
-    "https://github.com/vladkens/wavo",
+    t!(
+      // Translators: in the About window; keep the names as they are, transcribe.cpp and ggml
+      // link to their pages. The spaces inside each model's name don't break.
+      "Models: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine, \
+       converted by transcribe.cpp for ggml."
+    ),
+    &[TRANSCRIBE, GGML],
   ),
-  Credit::new(
-    Localized::new("nimbo"),
-    t!("The UI toolkit Wavo is drawn with"),
-    "https://github.com/vladkens/nimbo",
-  ),
-  Credit::new(
-    Localized::new("Handy"),
-    t!("The app that inspired Wavo"),
-    "https://github.com/cjpais/Handy",
-  ),
-  Credit::new(
-    Localized::new("transcribe.cpp"),
-    t!("The models’ GGUF conversions"),
-    "https://github.com/handy-computer/transcribe.cpp",
-  ),
-  Credit::new(
-    Localized::new("ggml"),
-    t!("The tensor library and model format, by Georgi Gerganov and others"),
-    "https://github.com/ggml-org/ggml",
-  ),
-  Credit::new(
-    // Translators: in the About window's credits, the speech models Wavo runs, over who made them.
-    t!("The models"),
-    t!("OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"),
-    "https://huggingface.co/handy-computer",
-  ),
+  // Translators: in the About window; keep the name Handy as it is, it links to its page.
+  Credit::new(t!("Inspired by Handy."), &[HANDY]),
 ];
+const WAVO: (&str, &str) = ("wavo", "https://github.com/vladkens/wavo");
+const NIMBO: (&str, &str) = ("nimbo", "https://github.com/vladkens/nimbo");
+const TRANSCRIBE: (&str, &str) =
+  ("transcribe.cpp", "https://github.com/handy-computer/transcribe.cpp");
+const GGML: (&str, &str) = ("ggml", "https://github.com/ggml-org/ggml");
+const HANDY: (&str, &str) = ("Handy", "https://github.com/cjpais/Handy");
 
 /// The app's icon, decoded by nimbo when first shown; Wavo Dev's is orange, as its bundle's
 /// (build.rs, scripts/dev-icon.py).
@@ -295,6 +284,28 @@ mod tests {
           let next = lines.get(i + 1).is_some_and(|l| l.starts_with('"'));
           let empty = line.starts_with("msgstr") && line.ends_with(" \"\"") && !next;
           assert!(!empty, "{tag}: not translated: {entry}");
+        }
+      }
+    }
+  }
+
+  /// The About window's names link wherever a language puts them: each translation of the
+  /// credits keeps them as they are.
+  #[test]
+  fn every_translation_of_the_credits_keeps_its_names() {
+    // An entry's string, its quoted lines joined: `msgid` or `msgstr`.
+    let field = |entry: &str, name: &str| -> String {
+      let at = entry.lines().skip_while(|l| !l.starts_with(&format!("{name} ")));
+      let mut lines = at.take_while(|l| l.starts_with(name) || l.starts_with('"'));
+      let quoted = |l: &str| l[l.find('"').unwrap() + 1..l.len() - 1].replace("\\\"", "\"");
+      lines.by_ref().map(quoted).collect()
+    };
+    for (tag, po) in LOCALES {
+      for c in CREDITS {
+        let entry = po.split("\n\n").find(|e| field(e, "msgid") == c.text.key());
+        let text = field(entry.unwrap_or_else(|| panic!("{tag}: {}", c.text.key())), "msgstr");
+        for (name, _) in c.links {
+          assert!(text.contains(name), "{tag}: {name} in {text}");
         }
       }
     }
