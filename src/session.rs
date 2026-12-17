@@ -1894,12 +1894,10 @@ impl<O: TextOutput> Controller<O> {
     true
   }
 
-  /// The model meetings are transcribed with: theirs, else the dictation's `model`, else the first
-  /// one on disk.
+  /// The model meetings are transcribed with: the dictation's `model`, else the first one on disk.
   fn meeting_model(&self) -> Option<(PathBuf, Option<&'static ModelInfo>)> {
     let hub = &self.config.hub;
-    let chosen = self.settings.meetings_model.as_deref().or(self.settings.model.as_deref());
-    if let Some(chosen) = chosen
+    if let Some(chosen) = self.settings.model.as_deref()
       && let Ok(path) = hub.resolve(chosen)
     {
       return Some((path, hub::lookup(chosen).ok()));
@@ -1975,7 +1973,8 @@ impl<O: TextOutput> Controller<O> {
       let loaded = if shared { &self.engine } else { &self.meeting_engine };
       let Loaded { name, info, engine, .. } = loaded.as_ref().unwrap();
       self.next_job += 1;
-      let language = self.settings.meetings_engine_language();
+      // Its language detected: a model meant for one language knows it.
+      let language = None;
       let (model, engine) = (name.clone(), engine.clone());
       let job = Job { id: self.next_job, model, info: *info, language, engine };
       job.engine.transcribe_speech(job.id, chunk.pcm.clone(), job.language.clone(), vad);
@@ -3961,32 +3960,6 @@ mod tests {
     assert_eq!(s.models.vad_jobs(), [true, false, true], "the dictation's without the detector");
   }
 
-  /// With the meetings' own model a dictation goes first too: the chunk on their engine stops after
-  /// its piece and starts over after the dictation, no word twice.
-  #[test]
-  fn a_dictation_stops_a_chunk_on_the_meetings_own_engine() {
-    let fake = FakeModels::new("hello there").window_ms(5000);
-    let home = TempDir::new("session-meeting-own-first");
-    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
-    let models = ["parakeet-v3", "gigaam-v3"];
-    let s = InProcess::start_in(home, &settings, Some(&loud(30.0)), fake, &models);
-    let gate = s.models.hold();
-    let dir = record_meeting(&s, 7.0);
-    // The first chunk waits in its first piece meanwhile.
-    s.record(0.3);
-    thread::sleep(Duration::from_millis(300));
-    s.press();
-    let sent = |u: &Update| u.status.state == Phase::Transcribing && u.status.recording.is_none();
-    s.update_where("the dictation's job", sent);
-    drop(gate);
-    assert_eq!(s.finished(1).last.unwrap().text, "hello there");
-    transcribed(&dir);
-    let runs = s.models.runs();
-    let first = runs.iter().max().unwrap();
-    assert_eq!(runs.iter().filter(|r| *r == first).count(), 2, "its first piece again: {runs:?}");
-    assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
-  }
-
   /// Quit while a meeting is transcribed: the next start goes on from the last chunk done, and no
   /// word is there twice.
   #[test]
@@ -4014,19 +3987,6 @@ mod tests {
     assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
     assert_eq!(word_starts(&dir, Side::Them), sound_starts(&dir, meeting::THEM));
     assert_eq!(word_starts(&dir, Side::Them).len(), 1);
-  }
-
-  /// The meetings' own model, not the dictation's, gets an engine of its own, which ends with the
-  /// meeting's text.
-  #[test]
-  fn another_model_transcribes_meetings_with_its_own_engine() {
-    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
-    let (mic, models) = (bursts(10.0, &[0.5]), ["parakeet-v3", "gigaam-v3"]);
-    let s = InProcess::start("session-meeting-own", &settings, Some(&mic), "", &models);
-    let manifest = transcribed(&record_meeting(&s, 1.5));
-    assert_eq!(manifest.model.as_deref(), Some("gigaam-v3"));
-    assert_eq!(s.models.loads(), 1);
-    poll("the model dropped", Duration::from_secs(10), || (s.models.live() == 0).then_some(()));
   }
 
   /// Without a model a stopped meeting waits, and is transcribed once one is there.

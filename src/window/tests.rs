@@ -540,10 +540,6 @@ fn advanced_shows_an_older_files_values() {
     (s.activation, s.hud_style, s.unload_after_minutes, s.hud_position),
     (Activation::HoldOrToggle, HudStyle::Gradient, Some(15), HudPosition::Top)
   );
-  assert_eq!(
-    (s.meetings_model.as_deref(), s.meetings_language.as_str()),
-    (Some("gigaam-v3"), "ru")
-  );
   let fixed = Settings::default();
   let fixed = (fixed.keep_in_clipboard, fixed.show_transcription_time, fixed.meetings_echo);
   assert_eq!((s.keep_in_clipboard, s.show_transcription_time, s.meetings_echo), fixed);
@@ -563,8 +559,6 @@ fn advanced_shows_an_older_files_values() {
     "\"Top of the screen\"",
     "\"Gradient\"",
     "\"After 15 minutes\"",
-    "\"GigaAM v3\"",
-    "\"Russian\"",
     "\"System\"",
   ] {
     assert!(tree.contains(shown), "{shown} in\n{tree}");
@@ -572,6 +566,11 @@ fn advanced_shows_an_older_files_values() {
 
   for gone in ["Keep the text on the clipboard", "Remove echo", "Check for updates"] {
     assert!(!tree.contains(gone), "{gone}: fixed");
+  }
+
+  // Meetings are transcribed as dictations are, their language detected: no model nor language.
+  for gone in ["meetings-model", "meetings-lang"] {
+    assert!(h.rect(Id::of(gone)).is_none(), "{gone}");
   }
 
   click(&mut h, Id::of("paste"));

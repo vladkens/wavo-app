@@ -79,10 +79,6 @@ pub struct Settings {
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
-  /// The model meetings are transcribed with; `None` is [Settings::model]'s, not a layout's.
-  pub meetings_model: Option<String>,
-  /// The language of meetings: a code, or `auto` for the model to detect it.
-  pub meetings_language: String,
   /// A dictation during a meeting is in its transcript, as pasted; else its words are left out.
   #[serde(skip)]
   pub meetings_dictations: bool,
@@ -164,8 +160,6 @@ impl Default for Settings {
       auto_update: true,
       skipped_update: None,
       app_language: None,
-      meetings_model: None,
-      meetings_language: "auto".into(),
       meetings_dictations: true,
       meetings_echo: true,
       meetings_speakers: true,
@@ -237,11 +231,6 @@ impl Settings {
   /// model, or to the layout.
   pub fn engine_language(&self) -> Option<String> {
     chosen_language(&self.language)
-  }
-
-  /// The language chosen for meetings; `None` leaves it to the model.
-  pub fn meetings_engine_language(&self) -> Option<String> {
-    chosen_language(&self.meetings_language)
   }
 
   pub fn follows_keyboard(&self) -> bool {
@@ -479,13 +468,13 @@ mod tests {
       hud_style: HudStyle::Plain,
       unload_after_minutes: None,
       app_language: Some("ru".into()),
-      meetings_language: "de".into(),
       ..Settings::default()
     };
     assert_eq!(Settings::load(&path), (kept, None));
     Settings::load(&path).0.save(&path).unwrap();
     let text = fs::read_to_string(&path).unwrap();
-    assert!(!text.contains("meetings_echo") && !text.contains("keep_in_clipboard"), "{text}");
+    let dropped = ["meetings_echo", "keep_in_clipboard", "meetings_language"];
+    assert!(dropped.iter().all(|k| !text.contains(k)), "{text}");
 
     // The microphone as stored: `null` is the system default, as before Automatic.
     for (stored, mic) in [("null", Microphone::System), (r#""automatic""#, Microphone::Automatic)] {
