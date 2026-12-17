@@ -14,7 +14,8 @@ use super::*;
 use crate::audio::Transport;
 use crate::engine::{Turn, Word};
 use crate::history::{Entry, local_time, now_ms};
-use crate::meeting::{Manifest, State};
+use crate::meeting::{Manifest, Side, State};
+use crate::meeting_text::Part;
 use crate::session::MeetingStatus;
 use crate::testing::TempDir;
 
@@ -2892,6 +2893,90 @@ fn a_meeting_starts_and_stops_in_the_window() {
   assert_eq!(fake.log().requests.last(), Some(&Request::StartMeeting));
 }
 
+/// What a meeting recording says so far, as the session has it: `lines` as [CALL]'s, "Them"
+/// one voice.
+fn live_parts(lines: &[(Option<u32>, u64, &str)]) -> std::sync::Arc<Vec<Part>> {
+  let part = |&(voice, at, text): &(Option<u32>, u64, &str)| {
+    let side = if voice.is_some() { Side::Them } else { Side::Me };
+    let words = text.split(' ').count() as u64;
+    let (start_ms, text) = (at * 1000, text.to_owned());
+    let end_ms = start_ms + (words - 1) * 300 + 250;
+    Part::Said { side, speaker: None, start_ms, end_ms, text, dictation: None }
+  };
+  std::sync::Arc::new(lines.iter().map(part).collect())
+}
+
+/// A meeting recording shows what is said as it is transcribed, by turn, "Them" one voice, under
+/// its clock and buttons; until a line, what will come there. Its end stays in view as lines
+/// come, unless scrolled up, and again once scrolled back down.
+#[test]
+fn a_recording_shows_its_text_as_it_comes() {
+  let home = Home::new("window-live", &["parakeet-v3"]);
+  let live = home.meeting(0, &[]);
+  let manifest = Manifest { state: State::Recording, started_at: now_ms(), ..Manifest::default() };
+  manifest.save(&live).unwrap();
+  let (key, fake) = (meetings::key(&live), Fake::default());
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  let show = |h: &mut Harness<Wavo>, lines: &[(Option<u32>, u64, &str)]| {
+    let mut status = recording(&live, false);
+    status.meeting.as_mut().unwrap().live = Some(live_parts(lines));
+    h.app_mut().update(&Settings::default(), &status, 0);
+    h.frame();
+    h.frame();
+  };
+  show(&mut h, &[]);
+  let (area, tree) = (Id::of((meetings::LIVE, key)), h.a11y());
+  assert!(tree.contains("What is said appears here as it is transcribed."), "{tree}");
+  assert!(h.rect(area).is_none(), "no lines yet");
+
+  show(&mut h, &CALL[..3]);
+  let tree = h.a11y();
+  assert!(tree.contains("\"Me\"") && tree.contains("\"Them\""), "{tree}");
+  assert!(tree.contains("Off how much") && tree.contains("rounding happens per line"), "{tree}");
+  assert!(tree.contains("Voices on the other side are told apart once"), "{tree}");
+  assert!(!tree.contains("What is said appears here"), "{tree}");
+  // The lines right under the buttons, the area no higher than they are.
+  let (stop, r) = (h.rect(Id::of("stop-recording")).unwrap(), h.rect(area).unwrap());
+  let last = h.rect(meetings::part_id(key, 2)).unwrap();
+  assert!(r.y > stop.y + stop.h && r.y - stop.y < 120.0, "{stop:?} {r:?}");
+  assert!(r.y + r.h - (last.y + last.h) < 40.0, "as high as its lines: {r:?} {last:?}");
+
+  // Lines past the page: the area to the window's bottom, the buttons as they were, the end in
+  // view as more come.
+  let call = long_call(80, 2);
+  show(&mut h, &borrowed(&call[..60]));
+  let (r, size) = (h.rect(area).unwrap(), h.size());
+  assert!((r.y + r.h - size.h).abs() < 1.0, "to the bottom: {r:?} {size:?}");
+  assert_eq!(h.rect(Id::of("stop-recording")), Some(stop), "the buttons stay");
+  let at_end = |h: &Harness<Wavo>| {
+    let sc = h.scroll(area).unwrap();
+    sc.max().y > 0.0 && sc.offset.y >= sc.max().y - 1.0
+  };
+  assert!(at_end(&h), "{:?}", h.scroll(area));
+  show(&mut h, &borrowed(&call[..65]));
+  assert!(at_end(&h), "{:?}", h.scroll(area));
+  assert!(h.rect(meetings::part_id(key, 64)).is_some(), "the last line shown");
+
+  let swipe = |h: &mut Harness<Wavo>, dy: f32| {
+    let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (delta, mods) = (nimbo::Point::new(0.0, dy), Modifiers::empty());
+    let (phase, momentum) = (nimbo::Phase::Changed, nimbo::Phase::None);
+    h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
+    h.frame();
+  };
+  swipe(&mut h, 300.0);
+  let up = h.scroll(area).unwrap().offset.y;
+  show(&mut h, &borrowed(&call[..70]));
+  assert_eq!(h.scroll(area).unwrap().offset.y, up, "scrolled up, it stays");
+  for _ in 0..10 {
+    swipe(&mut h, -400.0);
+  }
+
+  show(&mut h, &borrowed(&call));
+  assert!(at_end(&h), "back at the end: {:?}", h.scroll(area));
+}
+
 /// A failed meeting says why: the session's error, the one its manifest kept, or what to do.
 #[test]
 fn a_failed_meeting_says_why() {
@@ -3137,6 +3222,11 @@ fn every_state_renders_in_the_lists() {
     click_with(&mut h, meeting_row(&live), Modifiers::empty(), false);
     h.leave();
     shot(&mut h, &format!("meeting-recording-{look}"));
+    let mut said = recording.clone();
+    said.meeting.as_mut().unwrap().live = Some(live_parts(CALL));
+    h.app_mut().update(&Settings::default(), &said, 0);
+    h.frame();
+    shot(&mut h, &format!("meeting-recording-live-{look}"));
     // A search's matches past a row's first line: where they are said, marked as in the page.
     click_with(&mut h, meeting_row(&done), Modifiers::empty(), false);
     click(&mut h, Id::of(meetings::SEARCH));
