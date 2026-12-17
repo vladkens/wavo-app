@@ -1,11 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The meetings: the sidebar's list by day, searched through their transcripts, with what they
-//! come to under it, and the one selected at the right: its voices, each named in a popover, over
-//! its text by speaker's turns; the one recording with its time and Stop Recording; one being
-//! transcribed, waiting for a download, failed or unfinished with what can be done. Each page's
-//! bar has Copy and the meeting's menu, as its row's right-click; several selected can be copied
-//! and deleted at once.
+//! The meetings: the sidebar's list by day, searched through their transcripts, a line each, with
+//! what they come to and Record Meeting under it, and the one selected at the right: its voices,
+//! each named in a popover, over its text by speaker's turns; the one recording with its time,
+//! Pause My Microphone and Stop Recording; one being transcribed, waiting for a download, failed
+//! or unfinished with what can be done. Each page's bar has Copy and the meeting's menu, as its
+//! row's right-click; several selected can be copied and deleted at once.
 
 use std::collections::HashSet;
 use std::fs;
@@ -15,19 +15,20 @@ use std::time::Duration;
 
 use nimbo::a11y::Role;
 use nimbo::{
-  Align, AttributedString, Attributes, BorderedProminentButtonStyle, BorderlessButtonStyle, Button,
-  ButtonRole, CMD, Cursor, Font, Icon, Id, Item, Key, List, Menu, Point, Rect, Selection, Style,
+  Align, AttributedString, Attributes, BorderedProminentButtonStyle, Button, ButtonRole, CMD,
+  Cursor, Font, Icon, Id, Item, Key, List, Menu, NamedKey, Point, Rect, Selection, Style,
   TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
 
 use super::dictations::{
-  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, compact, copy_icon, date_of, day_head,
-  day_note, day_title, empty_state, folded, inks, item_error, list_foot, meta_style, show_in,
-  thousands, title_block,
+  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon, date_of,
+  day_head, day_note, day_title, empty_page, empty_state, folded, inks, item_error, list_foot,
+  list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field, show_in,
+  thousands, title_block, to_second,
 };
 use super::models::{Download, size_text};
-use super::{Ask, Delete, INSET, PAGE_X, Page, Wavo};
+use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
 use crate::meeting_text::{self, Part, Person};
@@ -35,7 +36,7 @@ use crate::menu;
 use crate::session::Request;
 
 pub(super) const LIST: &str = "meetings";
-const SEARCH: &str = "meeting-search";
+pub(super) const SEARCH: &str = "meeting-search";
 const TRANSCRIPT: &str = "transcript";
 const NAME: &str = "voice-name";
 pub(super) const VOICES: &str = "voices";
@@ -125,6 +126,10 @@ pub(super) struct Meetings {
   pub(super) said: Option<String>,
   /// That first line, in the meeting of that key.
   hit_line: Option<(u64, Option<usize>)>,
+  /// Why the name typed in the naming popover could not be given.
+  name_error: Option<String>,
+  /// Record Meeting was pressed here: the meeting it starts is selected once it shows.
+  pub(super) starting: bool,
   /// The window's size and the sidebar's share the strip was last packed at: another frame packs
   /// it at the width they make.
   packed: Option<(f32, f32, f32)>,
@@ -206,6 +211,27 @@ impl Meetings {
     self.list.iter().filter(|l| self.selected.contains(l.key)).collect()
   }
 
+  /// The selected meetings' folders, newest first.
+  fn chosen_dirs(&self) -> Vec<PathBuf> {
+    self.chosen().iter().map(|l| l.dir.clone()).collect()
+  }
+
+  /// The meeting recording in `dir` selected alone, as Record Meeting here asked, once the list
+  /// has it.
+  pub(super) fn select_started(&mut self, dir: &Path) {
+    self.load();
+    let Some(i) = self.found.iter().position(|&i| self.list[i].dir == dir) else { return };
+    self.starting = false;
+    self.selected.clear();
+    self.selected.select(self.keys[i], i);
+  }
+
+  /// The folders' size is being measured on its thread.
+  #[cfg(test)]
+  pub(super) fn measuring(&mut self) -> bool {
+    self.size.measuring()
+  }
+
   /// The selected meeting read whole, unless it is already.
   fn open(&mut self) {
     let Some(l) = self.shown() else { return };
@@ -267,16 +293,9 @@ fn length(ms: u64) -> String {
   compact(ms as i64)
 }
 
-/// The names the person gave the voices, each once.
-fn people(m: &Manifest) -> Vec<String> {
-  let mut names: Vec<String> = Vec::new();
-  for n in m.names.values() {
-    if !names.contains(n) {
-      names.push(n.clone());
-    }
-  }
-
-  names
+/// Meetings' length added up, each to the second, as the days and the totals say it.
+fn total(list: &[&Listed]) -> u64 {
+  list.iter().map(|l| to_second(l.manifest.duration_ms as i64) as u64).sum()
 }
 
 /// The strip's lines: how many chips of `widths` each holds, the lines `room` wide, the chips
@@ -353,13 +372,13 @@ fn marked(text: &str, query: &str) -> AttributedString {
 
 /// What the buttons, the menus and the keys do to meetings.
 enum Act {
-  /// Copies the selected meetings' transcripts, the oldest first.
-  Copy,
+  /// Copies these meetings' transcripts, the oldest first.
+  Copy(Vec<PathBuf>),
   Open(PathBuf),
   Reveal(PathBuf),
   Request(Request),
-  /// Deleting the selection, asked first.
-  Delete,
+  /// Deleting these, asked first.
+  Delete(Vec<PathBuf>),
 }
 
 /// The items of a meeting's menu, its row's and its bar's ⋯.
@@ -413,23 +432,24 @@ fn several_menu(chosen: &[&Listed], deletes: bool) -> Menu<MeetingItem> {
   ])
 }
 
-/// The act of a menu's item on the meeting in `dir`.
-fn item_act(item: MeetingItem, dir: &Path) -> Act {
-  match item {
-    MeetingItem::Copy => Act::Copy,
+/// The act of a menu's item on the meetings in `dirs`, the first for what is about one.
+fn item_act(item: MeetingItem, dirs: Vec<PathBuf>) -> Option<Act> {
+  let dir = dirs.first()?.clone();
+  Some(match item {
+    MeetingItem::Copy => Act::Copy(dirs),
     MeetingItem::Open => Act::Open(dir.join(meeting::TRANSCRIPT)),
-    MeetingItem::Reveal => Act::Reveal(dir.to_owned()),
-    MeetingItem::Finish => Act::Request(Request::FinishMeeting(dir.to_owned())),
-    MeetingItem::Retry => Act::Request(Request::RetryMeeting(dir.to_owned())),
-    MeetingItem::Delete => Act::Delete,
-  }
+    MeetingItem::Reveal => Act::Reveal(dir),
+    MeetingItem::Finish => Act::Request(Request::FinishMeeting(dir)),
+    MeetingItem::Retry => Act::Request(Request::RetryMeeting(dir)),
+    MeetingItem::Delete => Act::Delete(dirs),
+  })
 }
 
-/// A meeting row's height: its two lines, 7 above and under them.
-fn row_h(ui: &mut Ui) -> f32 {
-  let t = ui.theme();
-  let meta = meta_style(ui);
-  ui.line_height(t.label()) + ui.line_height(meta) + 2.0 + 14.0
+/// The list's own ⋯ menu, under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListItem {
+  Record,
+  Reveal,
 }
 
 impl Wavo {
@@ -438,28 +458,31 @@ impl Wavo {
     self.status.meeting.as_ref().is_some_and(|m| m.dir == dir)
   }
 
-  /// All the selected meetings can go.
-  fn selection_deletable(&self) -> bool {
-    let chosen = self.meetings.chosen();
-    !chosen.is_empty() && chosen.iter().all(|l| deletable(l, self.live(&l.dir)))
+  /// All the meetings in `dirs` can go.
+  fn all_deletable(&self, dirs: &[PathBuf]) -> bool {
+    let m = &self.meetings;
+    let all = dirs.iter().map(|d| m.list.iter().find(|l| l.dir == *d));
+    !dirs.is_empty() && all.into_iter().all(|l| l.is_some_and(|l| deletable(l, self.live(&l.dir))))
   }
 
-  /// The search, then the meetings by day: the one recording first, those being transcribed;
-  /// what they come to under them. A click selects one, Cmd and Shift several; a right-click
-  /// opens the menu of the row, or of those selected; Cmd-C copies, Delete asks to delete them.
+  /// Record Meeting: one starts, selected once it shows; not while one records.
+  fn record_meeting(&mut self) {
+    if self.status.meeting.is_none() {
+      self.meetings.starting = true;
+      self.shell.history(Request::StartMeeting);
+    }
+  }
+
+  /// The search, then the meetings by day, a line each: the one recording first, those being
+  /// transcribed; what they come to under them. A click selects one, Cmd and Shift several; a
+  /// right-click opens the menu of those selected, or of the row alone outside them; Cmd-C
+  /// copies, Delete asks to delete them, Escape goes back from the settings.
   pub(super) fn meeting_list(&mut self, ui: &mut Ui) {
-    let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
-    ui.col(pads, |ui| {
-      let prompt = t!("Search meetings");
-      ui.id(SEARCH).search_field(&mut self.meetings.search, prompt.as_str());
-    });
+    search_field(ui, SEARCH, &mut self.meetings.search, &t!("Search meetings"));
     self.meetings.load();
     let m = &mut self.meetings;
     if m.found.is_empty() {
-      let t = ui.theme();
-      let empty = if m.search.trim().is_empty() { "" } else { t!("Nothing found").as_str() };
-      let s = Style::new().grow().pad(16.0).align(Align::Center, Align::Start);
-      ui.col(s, |ui| ui.text(empty, t.label().color(t.secondary())));
+      nothing_found(ui, !m.search.trim().is_empty());
       self.meeting_foot(ui);
       return;
     }
@@ -472,20 +495,22 @@ impl Wavo {
 
     if let Some(k) = ui.key_down(list_id) {
       match (k.key, k.mods) {
-        (Key::Char('c'), m) if m == CMD => act = Some(Act::Copy),
+        (Key::Char('c'), m) if m == CMD => act = Some(Act::Copy(self.meetings.chosen_dirs())),
+        (Key::Named(NamedKey::Escape), m) if m.is_empty() && self.tab.is_some() => self.tab = None,
         _ => ui.pass(list_id),
       }
     }
 
     // The days: where each starts among those found, its title, how many and how long.
-    let now = now_ms();
+    let (m, now) = (&mut self.meetings, now_ms());
     let mut days: Vec<(usize, String, usize, u64)> = Vec::new();
     for (i, &at) in m.found.iter().enumerate() {
       let started = &m.list[at].manifest;
       let title = day_title(date_of(started.started_at), now);
+      let ms = to_second(started.duration_ms as i64) as u64;
       match days.last_mut() {
-        Some(d) if d.1 == title => (d.2, d.3) = (d.2 + 1, d.3 + started.duration_ms),
-        _ => days.push((i, title, 1, started.duration_ms)),
+        Some(d) if d.1 == title => (d.2, d.3) = (d.2 + 1, d.3 + ms),
+        _ => days.push((i, title, 1, ms)),
       }
     }
 
@@ -497,72 +522,47 @@ impl Wavo {
       day_head(ui, title, &day_note(*n, *ms as i64));
     };
     let key = |i: usize| keys[i];
-    let h = row_h(ui);
-    let rows = List::new(found.len(), h).key(&key).multi().selection(selected);
-    let frame = Style::new().grow().pads([0.0, 8.0, 8.0, 8.0]);
+    let (h, (frame, row_style)) = (row_h(ui), list_frames());
+    let rows = List::new(found.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
-    let row_style = Style::new().w(grow()).pads([7.0, 10.0, 7.0, 10.0]);
     let style = if grey { &GREY_ROWS } else { &ROWS };
     let meta = meta_style(ui);
     let ui_list = ui.list_style(style).a11y_label(&t!("Meetings")).id(LIST);
     let mut recording = false;
-    let r =
-      rows.row_style(row_style.align(Align::Start, Align::Center)).show(ui_list, |ui, row| {
-        let l = &list[found[row.index]];
-        let (ink, dim) = inks(ui, row, grey);
-        let t = ui.theme();
-        let when = local_time(l.manifest.started_at).map(Local::hm).unwrap_or_default();
-        let live = status.meeting.as_ref().filter(|m| m.dir == l.dir);
-        let length = length(l.manifest.duration_ms);
-        let (title, sub) = match (live, l.manifest.state) {
-          (Some(m), _) => {
-            recording = true;
-            let so_far = menu::clock(m.began.elapsed());
-            (t!("Recording").to_string(), t!("{time} so far", time = so_far))
+    let r = rows.row_style(row_style).show(ui_list, |ui, row| {
+      let l = &list[found[row.index]];
+      let (ink, dim) = inks(ui, row, grey);
+      let t = ui.theme();
+      let live = status.meeting.as_ref().filter(|m| m.dir == l.dir);
+      let when = match live {
+        Some(m) => menu::clock(m.began.elapsed()),
+        None => local_time(l.manifest.started_at).map(Local::hm).unwrap_or_default(),
+      };
+      let title = match (live, l.manifest.state) {
+        (Some(_), _) => t!("Recording").to_string(),
+        (None, State::Stopped | State::Transcribing) => {
+          match status.meetings.transcribing.filter(|_| oldest_stopped(list, &l.dir)) {
+            Some(p) => t!("Transcribing… {percent}%", percent = p),
+            None => t!("Waiting to transcribe").to_string(),
           }
-          (None, State::Stopped | State::Transcribing) => {
-            let percent = status.meetings.transcribing.filter(|_| oldest_stopped(list, &l.dir));
-            let text = match percent {
-              Some(p) => t!("Transcribing… {percent}%", percent = p),
-              None => t!("Waits to be transcribed").to_string(),
-            };
-            (text, length)
-          }
-          (None, state) => {
-            let text = match state {
-              State::Failed => t!("The transcript failed").to_string(),
-              State::Interrupted | State::Recording => t!("Unfinished").to_string(),
-              _ if l.first.is_empty() => t!("Nothing was said").to_string(),
-              _ => l.first.clone(),
-            };
-            let mut sub = vec![length];
-            let people = people(&l.manifest);
-            if !people.is_empty() {
-              sub.push(people.join(", "));
-            }
+        }
+        (None, State::Failed) => t!("The transcript failed").to_string(),
+        (None, State::Interrupted | State::Recording) => t!("Unfinished recording").to_string(),
+        (None, State::Done) if l.first.is_empty() => t!("Nothing was said").to_string(),
+        (None, State::Done) => l.first.clone(),
+      };
+      let quiet = live.is_none() && l.manifest.state == State::Done && l.first.is_empty();
+      let ink = if quiet { dim } else { ink };
+      recording |= live.is_some();
+      ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
+        if live.is_some() {
+          let dot = if row.selected && row.focused && !grey { ink } else { t.danger() };
+          ui.el(Style::new().w(px(7.0)).h(px(7.0)).radius(3.5).bg(dot));
+        }
 
-            (text, sub.join(" · "))
-          }
-        };
-        ui.col(Style::new().w(grow()).gap(2.0), |ui| {
-          ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
-            if live.is_some() {
-              let dot = if row.selected && row.focused && !grey { ink } else { t.danger() };
-              ui.el(Style::new().w(px(7.0)).h(px(7.0)).radius(3.5).bg(dot));
-            }
-
-            let title_style = match live {
-              Some(_) => TextStyle::new(t.bold(), ink),
-              None => t.label().color(ink),
-            };
-            ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
-              ui.text(title, title_style.line_limit(1))
-            });
-            ui.text(&when, meta.color(dim));
-          });
-          ui.text(sub, meta.color(dim).line_limit(1));
-        });
+        row_line(ui, t.label().color(ink), &title, meta.color(dim), &when);
       });
+    });
     if recording {
       ui.request_frame_in(Duration::from_secs(1));
     }
@@ -575,22 +575,25 @@ impl Wavo {
     }
 
     if r.delete {
-      act = Some(Act::Delete);
+      act = Some(Act::Delete(self.meetings.chosen_dirs()));
     }
 
-    if !self.meetings.selected.is_empty() {
-      let deletes = self.selection_deletable();
-      let menu = || {
-        let chosen = self.meetings.chosen();
-        match chosen[..] {
-          [l] => meeting_menu(l, self.live(&l.dir)),
-          _ => several_menu(&chosen, deletes),
-        }
-      };
-      if let Some(item) = ui.context_menu(r.id, menu) {
-        let dir = self.meetings.chosen().first().map(|l| l.dir.clone()).unwrap_or_default();
-        act = Some(item_act(item, &dir));
-      }
+    // A right-click outside the selection is that row's alone.
+    let m = &self.meetings;
+    let target: Vec<&Listed> = match r.clicked {
+      Some(i) => m.found.get(i).map(|&i| &m.list[i]).into_iter().collect(),
+      None => m.chosen(),
+    };
+    let dirs: Vec<PathBuf> = target.iter().map(|l| l.dir.clone()).collect();
+    let deletes = self.all_deletable(&dirs);
+    let menu = || match target[..] {
+      [l] => meeting_menu(l, self.live(&l.dir)),
+      _ => several_menu(&target, deletes),
+    };
+    if !target.is_empty()
+      && let Some(item) = ui.context_menu(r.id, menu)
+    {
+      act = item_act(item, dirs);
     }
 
     self.meeting_act(ui, act);
@@ -608,13 +611,11 @@ impl Wavo {
     let Some(l) = self.meetings.shown() else {
       ui.toolbar(|_| {});
       if !self.meetings.list.is_empty() {
-        let t = ui.theme();
-        let s = Style::new().grow().center();
         let none = match self.meetings.found.is_empty() {
           true => t!("Nothing found"),
           false => t!("No meeting selected"),
         };
-        ui.col(s, |ui| ui.text(none, t.body().color(t.secondary())));
+        quiet_page(ui, &none);
         return;
       }
 
@@ -623,11 +624,19 @@ impl Wavo {
         _ => t!("Wavo’s icon in the system tray"),
       };
       let text = t!(
-        "Choose Record Meeting in {place}, or turn on Record calls automatically: your microphone \
-        and the other side are written down by speaker.",
+        "Your microphone and the other side, written down by speaker. Start one here or from \
+        {place}, or turn on Record calls automatically.",
         place
       );
-      empty_state(ui, PEOPLE, &t!("No meetings yet"), &text, |_| {});
+      let mut record = false;
+      empty_state(ui, PEOPLE, &t!("No meetings yet"), &text, |ui| {
+        let ui = ui.button_style(&BorderedProminentButtonStyle);
+        record = ui.id("record-meeting").button(t!("Record Meeting").as_str()).clicked;
+      });
+      if record {
+        self.record_meeting();
+      }
+
       return;
     };
 
@@ -643,41 +652,30 @@ impl Wavo {
     }
   }
 
-  /// The bar of the meeting in `dir`: its title, then Stop Recording while it records, Copy and
-  /// its menu; what went wrong with it under the bar.
+  /// The bar of the meeting in `dir`: its title, then Copy and its menu; what went wrong with
+  /// it under the bar.
   fn meeting_bar(&mut self, ui: &mut Ui, dir: &Path, title: impl Fn(&Self, &mut Ui)) {
     let live = self.live(dir);
     let (copy, copied) = copy_icon(ui, self.meetings.copied);
-    let (mut act, mut stop) = (None, false);
+    let mut act = None;
     ui.toolbar(|ui| {
       ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| title(self, ui));
       ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
         let Some(l) = self.meetings.shown() else { return };
-        if live {
-          let label = t!("Stop Recording");
-          let b = Button::new(label.as_str()).icon(Icon::STOP);
-          stop = b.show(ui.button_style(&BorderlessButtonStyle).id("stop-recording")).clicked;
-        }
-
         let text = l.manifest.state == State::Done && l.transcript;
         let ui2 = ui.help(&copied).a11y_label(&copied).disabled(!text);
         if ui2.id("copy").icon_button(copy).clicked {
-          act = Some(Act::Copy);
+          act = Some(Act::Copy(vec![l.dir.clone()]));
         }
 
         let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
         let at =
           r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
         if let Some(item) = ui.context_menu_at(r.id, at, || meeting_menu(l, live)) {
-          act = Some(item_act(item, &l.dir));
+          act = item_act(item, vec![l.dir.clone()]);
         }
       });
     });
-    if stop {
-      self.meetings.error = None;
-      self.shell.history(Request::StopMeeting);
-    }
-
     if let Some((_, error)) = self.meetings.error.as_ref().filter(|(d, _)| d == dir) {
       item_error(ui, "meeting-error", error);
     }
@@ -685,7 +683,8 @@ impl Wavo {
     self.meeting_act(ui, act);
   }
 
-  /// The time since the start, big, and the devices; Stop Recording in the bar.
+  /// The time since the start, big, the devices it records under it, Pause My Microphone and
+  /// Stop Recording; the bar says since when.
   fn recording_page(&mut self, ui: &mut Ui, dir: &Path) {
     let Some(m) = self.status.meeting.clone() else { return };
     let t = ui.theme();
@@ -693,35 +692,64 @@ impl Wavo {
     let sub = t!("since {time}", time = since.unwrap_or_default());
     self.meeting_bar(ui, dir, |_, ui| title_block(ui, &t!("Recording"), &sub));
     ui.request_frame_in(Duration::from_secs(1));
-    let s = Style::new()
-      .grow()
-      .pads([0.0, PAGE_X, 60.0, PAGE_X])
-      .gap(22.0)
-      .align(Align::Center, Align::Center);
-    ui.col(s, |ui| {
+    let (mut stop, mut pause) = (false, false);
+    let s = Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]).gap(20.0);
+    ui.col(s.align(Align::Center, Align::Center), |ui| {
       ui.row(Style::new().gap(14.0).align(Align::Center, Align::Center), |ui| {
         ui.el(Style::new().w(px(12.0)).h(px(12.0)).radius(6.0).bg(t.danger()));
-        let big = TextStyle::new(Font::mono(40.0).weight(Weight::Medium), t.text()).nowrap();
-        ui.id("meeting-time").text(menu::clock(m.began.elapsed()), big);
+        let big = TextStyle::new(Font::ui(40.0).weight(Weight::Medium), t.text());
+        clock(ui, "meeting-time", &menu::clock(m.began.elapsed()), big);
       });
-      ui.col(Style::new().gap(6.0).align(Align::Start, Align::Start), |ui| {
-        let line = |ui: &mut Ui, what: &str, device: &str| {
-          ui.row(Style::new().gap(8.0), |ui| {
-            ui.text(what, t.label().color(t.secondary()));
-            let device = if device.is_empty() { t!("none").to_string() } else { device.to_owned() };
+
+      // Two columns: what, at the right of its column, and which device, at the left of its.
+      let none = || t!("none").to_string();
+      let mic = match (m.mic.is_empty(), m.mic_paused) {
+        (true, _) => none(),
+        (false, true) => t!("{device} (paused)", device = m.mic),
+        (false, false) => m.mic.clone(),
+      };
+      let system = if m.system.is_empty() { none() } else { m.system.clone() };
+      let lines = [(t!("Your microphone"), mic), (t!("The other side"), system)];
+      ui.row(Style::new().gap(10.0).max_w(420.0), |ui| {
+        ui.col(Style::new().gap(6.0).align(Align::End, Align::Start), |ui| {
+          for (what, _) in &lines {
+            ui.text(what, t.label().color(t.secondary()).nowrap());
+          }
+        });
+        ui.col(Style::new().gap(6.0).min_w(0.0).align(Align::Start, Align::Start), |ui| {
+          for (_, device) in &lines {
             ui.text(device, t.label().line_limit(1));
-          });
-        };
-        line(ui, &t!("Your microphone"), &m.mic);
-        line(ui, &t!("The other side"), &m.system);
+          }
+        });
       });
+
+      ui.row(Style::new().gap(10.0).pads([6.0, 0.0, 0.0, 0.0]), |ui| {
+        let (label, icon) = match m.mic_paused {
+          true => (t!("Resume My Microphone"), Icon::MIC),
+          false => (t!("Pause My Microphone"), MIC_OFF),
+        };
+        pause = Button::new(label.as_str()).icon(icon).show(ui.id("pause-mic")).clicked;
+        let b = Button::new(t!("Stop Recording").as_str()).icon(STOP_FILLED);
+        stop = b.role(ButtonRole::Destructive).show(ui.id("stop-recording")).clicked;
+      });
+
       let note = t!("The text by speaker appears here once the meeting is transcribed.");
       let note = match self.settings.meetings_record_calls && cfg!(target_os = "macos") {
         true => format!("{}\n{note}", t!("Stops by itself when the call ends.")),
         false => note.to_string(),
       };
-      ui.text(note, TextStyle::new(t.font().size(12.0), t.secondary()));
+      let small = TextStyle::new(t.font().size(12.0), t.secondary());
+      ui.text(note, small.alignment(nimbo::TextAlignment::Center));
     });
+    if pause {
+      self.meetings.error = None;
+      self.shell.history(Request::PauseMic(!m.mic_paused));
+    }
+
+    if stop {
+      self.meetings.error = None;
+      self.shell.history(Request::StopMeeting);
+    }
   }
 
   /// A stopped meeting before its text: how far the transcription is, or the download it waits
@@ -735,18 +763,18 @@ impl Wavo {
     let state = waits.and_then(|m| self.shell.download_state(m.name));
     let small = TextStyle::new(t.font().size(12.0), t.secondary());
     let mut retry = false;
-    let s = Style::new().grow().pad(40.0).gap(10.0).align(Align::Center, Align::Center);
-    ui.col(s, |ui| {
-      let text = match (percent, waits) {
-        (Some(p), _) => t!("Transcribing… {percent}%", percent = p),
-        (None, Some(m)) if m.vad() => t!("Waits for the speech detector to download").to_string(),
-        (None, Some(_)) => t!("Waits for the speaker model to download").to_string(),
-        (None, None) => t!("Waits to be transcribed").to_string(),
-      };
-      ui.text(text, TextStyle::new(t.bold(), t.text()));
+    let title = match (percent, waits) {
+      (Some(p), _) => t!("Transcribing… {percent}%", percent = p),
+      (None, Some(m)) if m.vad() => t!("Waiting for the speech detector to download").to_string(),
+      (None, Some(_)) => t!("Waiting for the speaker model to download").to_string(),
+      (None, None) => t!("Waiting to transcribe").to_string(),
+    };
+    let text = t!("The text by speaker appears here when it’s done.");
+    empty_state(ui, HOURGLASS, &title, &text, |ui| {
       let bar =
         |ui: &mut Ui, k: Option<f32>| ui.col(Style::new().w(px(220.0)), |ui| ui.progress(k));
-      match (percent, &state) {
+      let s = Style::new().gap(6.0).align(Align::Center, Align::Start);
+      ui.col(s, |ui| match (percent, &state) {
         (Some(p), _) => _ = bar(ui, Some(f32::from(p) / 100.0)),
         (None, Some(Download::Running { done, total, .. })) => {
           bar(ui, Some(*done as f32 / (*total).max(1) as f32));
@@ -757,17 +785,12 @@ impl Wavo {
           ui.text(t!("Preparing for the Neural Engine…"), small);
         }
         (None, Some(Download::Failed(e))) => {
-          let s = small.color(t.danger());
-          ui.col(Style::new().max_w(380.0), |ui| ui.text(t!("Could not download: {e}", e), s));
+          let s = small.color(t.danger()).alignment(nimbo::TextAlignment::Center);
+          ui.col(Style::new().max_w(360.0), |ui| ui.text(t!("Could not download: {e}", e), s));
           retry = ui.id("meeting-retry-download").button(t!("Retry").as_str()).clicked;
         }
         (None, None) => {}
-      }
-
-      ui.text(
-        t!("The text by speaker appears here when it’s done."),
-        t.label().color(t.secondary()),
-      );
+      });
     });
     if let (true, Some(m)) = (retry, waits) {
       self.shell.download(m);
@@ -776,37 +799,37 @@ impl Wavo {
 
   /// A failed or unfinished meeting: why, and what can be done.
   fn broken_page(&mut self, ui: &mut Ui, dir: &Path, state: State) {
-    let t = ui.theme();
     self.meeting_bar(ui, dir, Self::meeting_title);
-    let failed = self.status.meetings.failed.iter().find(|f| f.dir == dir).cloned();
+    let failed = self.status.meetings.failed.iter().find(|f| f.dir == dir);
+    let error = failed.map(|f| f.error.clone()).filter(|e| !e.is_empty());
+    let shown = self.meetings.shown().and_then(|l| l.manifest.error.clone());
     let mut act = None;
-    let s = Style::new().grow().pad(40.0).gap(10.0).align(Align::Center, Align::Center);
-    ui.col(s, |ui| {
-      let (title, text) = match (state, &failed) {
-        (State::Failed, Some(f)) => (t!("The transcript failed"), f.error.clone()),
-        (State::Failed, None) => (t!("The transcript failed"), String::new()),
-        _ => (
-          t!("Unfinished meeting"),
-          t!("Wavo quit while recording it. Finish transcribes what was recorded.").to_string(),
-        ),
-      };
-      ui.text(title, TextStyle::new(t.bold(), t.text()));
-      ui.col(Style::new().max_w(380.0), |ui| ui.text(text, t.label().color(t.secondary())));
-      ui.row(Style::new().gap(8.0).pads([6.0, 0.0, 0.0, 0.0]), |ui| {
-        let again = match state {
-          State::Failed => (t!("Try Again"), Request::RetryMeeting(dir.to_owned())),
-          _ => (t!("Finish"), Request::FinishMeeting(dir.to_owned())),
-        };
-        let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
-        if delete.show(ui.id("meeting-delete")).clicked {
-          act = Some(Act::Delete);
-        }
+    let (title, text) = match state {
+      State::Failed => (
+        t!("The transcript failed").to_string(),
+        error.or(shown.filter(|e| !e.is_empty())).unwrap_or_else(|| {
+          t!("The transcript failed. Try Again to transcribe it once more.").to_string()
+        }),
+      ),
+      _ => (
+        t!("Unfinished recording").to_string(),
+        t!("Wavo quit while recording it. Finish transcribes what was recorded.").to_string(),
+      ),
+    };
+    empty_state(ui, Icon::WARNING, &title, &text, |ui| {
+      let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
+      if delete.show(ui.id("meeting-delete")).clicked {
+        act = Some(Act::Delete(vec![dir.to_owned()]));
+      }
 
-        let ui = ui.button_style(&BorderedProminentButtonStyle);
-        if ui.id("meeting-again").button(again.0.as_str()).clicked {
-          act = Some(Act::Request(again.1));
-        }
-      });
+      let again = match state {
+        State::Failed => (t!("Try Again"), Request::RetryMeeting(dir.to_owned())),
+        _ => (t!("Finish"), Request::FinishMeeting(dir.to_owned())),
+      };
+      let ui = ui.button_style(&BorderedProminentButtonStyle);
+      if ui.id("meeting-again").button(again.0.as_str()).clicked {
+        act = Some(Act::Request(again.1));
+      }
     });
     self.meeting_act(ui, act);
   }
@@ -830,36 +853,33 @@ impl Wavo {
     ui.toolbar(|_| {});
     let chosen = self.meetings.chosen();
     let n = chosen.len();
-    let ms: u64 = chosen.iter().map(|l| l.manifest.duration_ms).sum();
+    let ms = total(&chosen);
     let text = chosen.iter().any(|l| l.transcript && l.manifest.state == State::Done);
-    let deletes = self.selection_deletable();
+    let dirs = self.meetings.chosen_dirs();
+    let deletes = self.all_deletable(&dirs);
     let title = tn!("{count} meeting", "{count} meetings", n, count = thousands(n));
     let (copy, copied) = copy_icon(ui, self.meetings.copied);
     let mut act = None;
     empty_state(ui, STACK, &title, &length(ms), |ui| {
-      ui.el(Style::new().h(px(8.0)));
-      ui.row(Style::new().gap(8.0), |ui| {
-        let ui2 = ui.a11y_label(&copied).disabled(!text);
-        if Button::new(t!("Copy").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
-          act = Some(Act::Copy);
-        }
+      let ui2 = ui.a11y_label(&copied).disabled(!text);
+      if Button::new(t!("Copy Text").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
+        act = Some(Act::Copy(dirs.clone()));
+      }
 
-        let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
-        if delete.show(ui.disabled(!deletes).id("delete-several")).clicked {
-          act = Some(Act::Delete);
-        }
-      });
+      let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
+      if delete.show(ui.disabled(!deletes).id("delete-several")).clicked {
+        act = Some(Act::Delete(dirs.clone()));
+      }
     });
     self.meeting_act(ui, act);
   }
 
-  /// Asks to delete the selected meetings, when all of them can go.
-  fn ask_delete_meetings(&mut self) {
-    if !self.selection_deletable() {
+  /// Asks to delete the meetings in `dirs`, when all of them can go.
+  fn ask_delete_meetings(&mut self, dirs: Vec<PathBuf>) {
+    if !self.all_deletable(&dirs) {
       return;
     }
 
-    let dirs: Vec<PathBuf> = self.meetings.chosen().iter().map(|l| l.dir.clone()).collect();
     let (title, message) = match dirs.len() {
       1 => (
         t!("Delete this meeting?").to_string(),
@@ -876,9 +896,9 @@ impl Wavo {
   fn meeting_act(&mut self, ui: &mut Ui, act: Option<Act>) {
     let Some(act) = act else { return };
     match act {
-      Act::Copy => {
-        let chosen = self.meetings.chosen();
-        let done = chosen.iter().rev().filter(|l| l.manifest.state == State::Done);
+      Act::Copy(dirs) => {
+        let chosen = self.meetings.list.iter().filter(|l| dirs.contains(&l.dir));
+        let done = chosen.rev().filter(|l| l.manifest.state == State::Done);
         let texts = done.filter_map(|l| fs::read_to_string(l.dir.join(meeting::TRANSCRIPT)).ok());
         let text = texts.map(|t| t.trim_end().to_owned()).collect::<Vec<_>>().join("\n\n");
         if !text.is_empty() {
@@ -892,12 +912,12 @@ impl Wavo {
         self.meetings.error = None;
         self.shell.history(req);
       }
-      Act::Delete => self.ask_delete_meetings(),
+      Act::Delete(dirs) => self.ask_delete_meetings(dirs),
     }
   }
 
   /// Under the list: a note about the meetings for a while, else what they come to; the list's ⋯
-  /// with the meetings' folder.
+  /// with Record Meeting and the meetings' folder.
   fn meeting_foot(&mut self, ui: &mut Ui) {
     let now = ui.now();
     let m = &mut self.meetings;
@@ -913,12 +933,12 @@ impl Wavo {
       None if m.list.is_empty() => Foot::Lines(t!("No meetings").to_string(), String::new()),
       None => {
         let n = m.list.len();
-        let ms: u64 = m.list.iter().map(|l| l.manifest.duration_ms).sum();
+        let ms = total(&m.list.iter().collect::<Vec<_>>());
         let (count, total) = (thousands(n), length(ms));
         let line = tn!("{count} meeting · {total}", "{count} meetings · {total}", n, count, total);
-        let dir = m.home.join(meeting::FOLDER);
+        let dirs: Vec<PathBuf> = m.list.iter().map(|l| l.dir.clone()).collect();
         let mut under = Vec::new();
-        under.extend(m.size.get(ui, &dir, m.reads).map(size_text));
+        under.extend(m.size.get(ui, &dirs, m.reads).map(size_text));
         let first = m.list.iter().map(|l| l.manifest.started_at).filter(|&t| t > 0).min();
         let since = first.and_then(local_time).map(|l| l.day_month_year());
         under.extend(since.map(|since| t!("since {since}", since)));
@@ -927,9 +947,18 @@ impl Wavo {
     };
     let (at, _) = list_foot(ui, "meetings-more", &foot);
     let dir = self.meetings.home.join(meeting::FOLDER);
-    let menu = || Menu::new(vec![Item::button((), &show_in()).enabled(dir.is_dir())]);
-    if ui.context_menu_at(Id::of("meetings-more"), at, menu).is_some() {
-      self.shell.reveal(&dir);
+    let recording = self.status.meeting.is_some();
+    let menu = || {
+      Menu::new(vec![
+        Item::button(ListItem::Record, t!("Record Meeting").as_str()).enabled(!recording),
+        Item::Divider,
+        Item::button(ListItem::Reveal, &show_in()).enabled(dir.is_dir()),
+      ])
+    };
+    match ui.context_menu_at(Id::of("meetings-more"), at, menu) {
+      Some(ListItem::Record) => self.record_meeting(),
+      Some(ListItem::Reveal) => self.shell.reveal(&dir),
+      None => {}
     }
   }
 
@@ -941,7 +970,7 @@ impl Wavo {
     let Some(dir) = self.meetings.shown().map(|l| l.dir.clone()) else { return };
     self.meeting_bar(ui, &dir, Self::meeting_title);
     if self.meetings.open.is_none() {
-      empty_state(ui, PEOPLE, &t!("Could not read the meeting"), &t!("See the log."), |_| {});
+      empty_page(ui, PEOPLE, &t!("Could not read the meeting"), &t!("See the log."));
       return;
     }
 
@@ -1092,7 +1121,7 @@ impl Wavo {
     let Some(o) = &m.open else { return };
     let given = o.manifest.names.iter().find(|(v, _)| voices.contains(v)).map(|(_, n)| n);
     m.name = given.cloned().unwrap_or_default();
-    (m.naming, m.more) = (Some((voices, anchor)), false);
+    (m.naming, m.more, m.name_error) = (Some((voices, anchor)), false, None);
   }
 
   /// The popover that names the voices being named: what they said most at once, the name,
@@ -1112,7 +1141,7 @@ impl Wavo {
     });
     let quote = said.max_by_key(|text| text.len()).map(|q| crate::history::shorten(q, 120));
     let (mut shown, mut done, mut cancelled, name) = (true, false, false, p.name.clone());
-    let field = &mut m.name;
+    let (field, error) = (&mut m.name, m.name_error.clone());
     ui.popover(anchor, &mut shown, |ui| {
       ui.col(Style::new().w(px(282.0)).gap(6.0), |ui| {
         ui.text(t!("Who is {name}?", name), TextStyle::new(t.bold(), t.text()));
@@ -1124,8 +1153,13 @@ impl Wavo {
         ui.el(Style::new().h(px(4.0)));
         let r = ui.autofocus().id(NAME).text_field(field, t!("Name").as_str());
         let note =
-          t!("Return names every line of this voice. Two voices with one name become one person.");
+          t!("Press Return to use this name on all of its lines. Voices with the same name are one person.");
         ui.text(note, TextStyle::new(t.font().size(11.5), t.secondary()));
+        if let Some(e) = error {
+          let s = TextStyle::new(t.font().size(11.5), t.danger());
+          ui.id("name-error").text(t!("Could not rename: {e}", e), s);
+        }
+
         (done, cancelled) = (r.submitted, r.cancelled);
       });
     });
@@ -1133,20 +1167,23 @@ impl Wavo {
     shown &= !cancelled;
     if done {
       let name = m.name.trim().to_owned();
-      if let Some(o) = &m.open {
-        for &v in &voices {
-          if let Err(e) = meeting::name_voice(&o.dir, v, &name) {
-            warn!("meeting: {e:#}");
-          }
+      let failed = m.open.as_ref().and_then(|o| {
+        let named = voices.iter().map(|&v| meeting::name_voice(&o.dir, v, &name));
+        named.filter_map(Result::err).next()
+      });
+      match failed {
+        Some(e) => {
+          warn!("meeting: {e:#}");
+          m.name_error = Some(format!("{e:#}"));
         }
+        None => shown = false,
       }
 
-      shown = false;
       m.changed();
     }
 
     if !shown {
-      m.naming = None;
+      (m.naming, m.name_error) = (None, None);
     }
   }
 
@@ -1179,7 +1216,7 @@ impl Wavo {
     let naming = m.naming.as_ref().map(|n| n.1);
     let head = TextStyle::new(t.bold().size(13.0), t.text()).line_limit(1);
     let when = TextStyle::new(t.font().size(13.0), t.secondary()).nowrap();
-    let body = TextStyle::new(t.font().size(14.0), t.text()).line_h(21.0);
+    let body = body(ui);
     let note = TextStyle::new(t.font().size(12.0), t.secondary());
     let (mut clicked, mut act) = (None, None);
     ui.with_id(area).scroll_area(Style::new().grow(), |ui| {
@@ -1233,8 +1270,9 @@ impl Wavo {
                   (false, Some(_)) => s.bg(alpha(t.text(), 0.05)).radius(8.0),
                   (false, None) => s,
                 };
+                // The line's whole box selects its text, from the nearest character.
                 ui.col(Style::new().w(grow()).pads([top, 0.0, 0.0, 0.0]), |ui| {
-                  ui.with_id(id).col(s, |ui| {
+                  ui.with_id(id).selection_area(s, |ui| {
                     if let Some(d) = dictation {
                       let into = match &d.app {
                         Some(app) => t!("Dictated into {app}", app),
@@ -1251,7 +1289,7 @@ impl Wavo {
                 });
                 let rename = o.by[part].map(|p| &o.people[p]).filter(|p| !p.voices.is_empty());
                 let picked = ui.context_menu(id, || {
-                  let mut items = vec![Item::button(LineAct::Copy, t!("Copy").as_str())];
+                  let mut items = vec![Item::button(LineAct::Copy, t!("Copy Text").as_str())];
                   if let Some(p) = rename {
                     items.push(Item::Divider);
                     items.push(Item::button(LineAct::Name, &t!("Rename {name}…", name = p.name)));
@@ -1348,6 +1386,42 @@ fn oldest_stopped(list: &[Listed], dir: &Path) -> bool {
   let mut waiting =
     list.iter().filter(|l| matches!(l.manifest.state, State::Stopped | State::Transcribing));
   waiting.next_back().is_some_and(|l| l.dir == dir)
+}
+
+/// An hourglass: a meeting waiting to be transcribed.
+const HOURGLASS: Icon = Icon::new(concat!(
+  "M7 3.5h10M7 20.5h10M8 3.5v3a4 4 0 0 0 1.6 3.2L12 12l2.4-2.3A4 4 0 0 0 16 6.5v-3",
+  "M8 20.5v-3a4 4 0 0 1 1.6-3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2v3"
+))
+.symbol("hourglass");
+
+/// A microphone struck through: Pause My Microphone.
+const MIC_OFF: Icon = Icon::new(concat!(
+  "M12 3.5a3 3 0 0 1 3 3V11a3 3 0 0 1-6 0V6.5a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v3.5",
+  "M4.5 4.5l15 15"
+))
+.symbol("mic.slash");
+
+/// A square filled red: Stop Recording, apart from a checkbox.
+const STOP_FILLED: Icon =
+  Icon::filled("M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z")
+    .symbol("stop.fill");
+
+/// A clock's text `12:34` as `id`, its digits each as wide as the widest, so it doesn't jitter
+/// as it counts: tabular, its colons as they are.
+fn clock(ui: &mut Ui, id: &str, text: &str, style: TextStyle) {
+  let digit = (0..10).map(|d| ui.measure(&d.to_string(), style)).fold(0.0, f32::max);
+  // One text to assistive technology, its digits in it.
+  ui.a11y_label(text).a11y(Id::of(id), Role::StaticText);
+  ui.id(id).row(Style::new().align(Align::Start, Align::Center), |ui| {
+    for c in text.chars() {
+      let s = match c.is_ascii_digit() {
+        true => Style::new().w(px(digit)).align(Align::Center, Align::Center),
+        false => Style::new(),
+      };
+      ui.row(s, |ui| ui.text(c.to_string(), style.nowrap()));
+    }
+  });
 }
 
 /// Two people, one a step behind: the meetings' icon.

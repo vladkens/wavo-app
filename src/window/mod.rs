@@ -56,8 +56,10 @@ const CONFIRM: &str = "confirm";
 const GEAR: &str = "gear";
 const TOPICS: &str = "topics";
 const TABS: &str = "tabs";
-/// The sidebar's sides, and the page's.
+/// The sidebar's side inset: its switch, its search, its rows' selection; their text, a day's
+/// head and the line under the list [ROW_X] further in. The page's.
 const INSET: f32 = 12.0;
+const ROW_X: f32 = 10.0;
 const PAGE_X: f32 = 28.0;
 
 /// What the sidebar lists.
@@ -238,6 +240,8 @@ pub struct Wavo {
   tried: String,
   /// General's credits shown.
   credits: bool,
+  /// Cmd-F: the search shown takes the focus in the next frame.
+  find: bool,
 }
 
 impl Wavo {
@@ -276,6 +280,7 @@ impl Wavo {
       models: Models::default(),
       tried: String::new(),
       credits: false,
+      find: false,
     };
     w.refresh();
     w.transfers_seen();
@@ -302,6 +307,11 @@ impl Wavo {
     self.status = status.clone();
     if changed {
       self.meetings.changed();
+    }
+
+    // Record Meeting here: the meeting it started shows.
+    if let Some(m) = status.meeting.as_ref().filter(|_| self.meetings.starting) {
+      self.meetings.select_started(&m.dir);
     }
 
     self.dictations.revision(&self.home, status.in_memory, history);
@@ -446,7 +456,10 @@ impl Wavo {
       Request::Retranscribe(_) => t!("Could not transcribe it again"),
       Request::Restore(_) => t!("Could not put the previous text back"),
       Request::DeleteSaved => t!("Could not delete the dictations"),
+      Request::StartMeeting => t!("Could not start recording"),
       Request::StopMeeting => t!("Could not stop the recording"),
+      Request::PauseMic(true) => t!("Could not pause your microphone"),
+      Request::PauseMic(false) => t!("Could not turn your microphone back on"),
       Request::FinishMeeting(_) => t!("Could not finish the meeting"),
       Request::DeleteMeeting(_) => t!("Could not delete the meeting"),
       Request::RetryMeeting(_) => t!("Could not transcribe the meeting again"),
@@ -456,10 +469,14 @@ impl Wavo {
     match req {
       Request::Retranscribe(id) | Request::Restore(id) => self.dictations.failed(id, said),
       Request::Delete(ids) if ids.len() == 1 => self.dictations.failed(ids[0], said),
-      Request::StopMeeting => match self.status.meeting.as_ref() {
+      Request::StopMeeting | Request::PauseMic(_) => match self.status.meeting.as_ref() {
         Some(m) => self.meetings.failed(m.dir.clone(), said),
         None => self.meetings.said = Some(said),
       },
+      Request::StartMeeting => {
+        self.meetings.starting = false;
+        self.meetings.said = Some(said);
+      }
       Request::FinishMeeting(dir) | Request::DeleteMeeting(dir) | Request::RetryMeeting(dir) => {
         self.meetings.failed(dir, said)
       }
@@ -500,9 +517,13 @@ impl Wavo {
   }
 }
 
-/// Cmd-, opens the settings, as in every Mac app.
-const KEYS: &[Binding] = &[Binding::new(Shortcut::char(',').cmd(), Command::Action(SETTINGS))];
+/// Cmd-, opens the settings, as in every Mac app; Cmd-F finds in the list shown, or in Models.
+const KEYS: &[Binding] = &[
+  Binding::new(Shortcut::char(',').cmd(), Command::Action(SETTINGS)),
+  Binding::new(Shortcut::char('f').cmd(), Command::Action(FIND)),
+];
 const SETTINGS: &str = "settings";
+const FIND: &str = "find";
 
 impl App for Wavo {
   fn keymap(&self) -> &[Binding] {
@@ -532,7 +553,8 @@ impl App for Wavo {
 
   /// The file Export's or Import's panel picked; the microphones or the lid changed: read again
   /// for the Microphone row; back in front, from another app (System Settings, where a permission
-  /// was given): [Wavo::refresh]; Cmd-, opens the settings, on General unless they show.
+  /// was given): [Wavo::refresh]; Cmd-, opens the settings, on General unless they show; Escape
+  /// that nothing used goes back from them; Cmd-F focuses the search shown.
   fn event(&mut self, _cx: &mut Cx, ev: &Event) -> bool {
     match ev {
       Event::Focus(true) => {
@@ -541,6 +563,12 @@ impl App for Wavo {
       }
       Event::Command(Command::Action(SETTINGS)) => {
         self.tab.get_or_insert(Tab::General);
+        true
+      }
+      // Escape that nothing focused used: from the settings back to the list.
+      Event::Command(Command::Cancel) => self.tab.take().is_some(),
+      Event::Command(Command::Action(FIND)) => {
+        self.find = true;
         true
       }
       Event::System(Change::AudioInputs | Change::DefaultInput) => {
@@ -575,6 +603,15 @@ impl App for Wavo {
 impl Wavo {
   /// The gear at the sidebar's edge of the bar, the topics, the search and the list.
   fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
+    if std::mem::take(&mut self.find) {
+      let search = match (self.tab, self.topic) {
+        (Some(Tab::Models), _) => models::SEARCH,
+        (_, Topic::Dictations) => dictations::SEARCH,
+        (_, Topic::Meetings) => meetings::SEARCH,
+      };
+      ui.focus(Some(Id::of(search)));
+    }
+
     let t = ui.theme();
     ui.col(Style::new().grow().bg(t.panel()), |ui| {
       ui.toolbar(|ui| {

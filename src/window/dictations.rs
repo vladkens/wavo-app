@@ -15,16 +15,16 @@ use std::time::Duration;
 
 use nimbo::{
   Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
-  ListConfiguration, ListStyle, Menu, Point, Selection, Style, TextStyle, ToolbarItemPlacement, Ui,
-  Weight, alpha, grow, open, px, t, tn,
+  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextStyle,
+  ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub;
 
 use super::models::{self, Export, Import, Transfer, size_text};
-use super::{Ask, Delete, INSET, PAGE_X, Wavo};
+use super::{Ask, Delete, INSET, PAGE_X, ROW_X, Wavo};
 use crate::audio::Playback;
-use crate::history::{Entry, History, Local, RECORDINGS_DIR, fold, local_time, now_ms};
+use crate::history::{DB_FILE, Entry, History, Local, RECORDINGS_DIR, fold, local_time, now_ms};
 use crate::session::{DELETE_WAITS, Request, label};
 use crate::transfer::Imported;
 
@@ -37,7 +37,7 @@ const ENDED_TIME: Duration = Duration::from_secs(12);
 /// How long a Copy button shows its check.
 pub(super) const COPIED_TIME: Duration = Duration::from_millis(1500);
 pub(super) const LIST: &str = "dictations";
-const SEARCH: &str = "dictation-search";
+pub(super) const SEARCH: &str = "dictation-search";
 const TEXT: &str = "dictation-text";
 pub(super) const MORE: Icon =
   Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
@@ -199,14 +199,15 @@ impl Dictations {
   }
 }
 
-/// The days of `entries`, newest first: each one's entries and their length in ms.
+/// The days of `entries`, newest first: each one's entries and their length in ms, each
+/// dictation's to the second ([to_second]).
 fn days(entries: &[Entry]) -> Vec<(Day, Range<usize>, i64)> {
   let mut days: Vec<(Day, Range<usize>, i64)> = Vec::new();
   for (i, e) in entries.iter().enumerate() {
-    let day = date_of(e.created_at);
+    let (day, ms) = (date_of(e.created_at), to_second(e.duration_ms));
     match days.last_mut() {
-      Some((d, r, ms)) if *d == day => (r.end, *ms) = (i + 1, *ms + e.duration_ms),
-      _ => days.push((day, i..i + 1, e.duration_ms)),
+      Some((d, r, sum)) if *d == day => (r.end, *sum) = (i + 1, *sum + ms),
+      _ => days.push((day, i..i + 1, ms)),
     }
   }
 
@@ -235,25 +236,36 @@ pub(super) fn day_title(day: Day, now: i64) -> String {
   }
 }
 
-/// A length, short, its unit right after the number: `2.8s`, `55s`, `1m 15s`, `12m`, `1h 12m`,
-/// `312h`.
+/// A length, short, its unit right after the number, rounded to the nearest of what it shows:
+/// `2.8s` under 10 s (`3s` for a whole second: a sum), `55s`, `1m 15s`, `12m`, `1h 12m`, `312h`.
 pub(super) fn compact(ms: i64) -> String {
-  let s = ms.max(0) / 1000;
-  let (h, m) = (s / 3600, s / 60 % 60);
-  match s {
-    _ if ms <= 0 => t!("{n}s", n = 0),
+  let ms = ms.max(0);
+  if ms < 9_950 && ms % 1000 != 0 {
     // Translators: seconds, short, the unit right after the number: "2.8s".
-    _ if ms < 9_950 => t!("{n}s", n = format!("{:.1}", ms as f64 / 1000.0)),
+    return t!("{n}s", n = format!("{:.1}", ms as f64 / 1000.0));
+  }
+
+  let s = (ms + 500) / 1000;
+  let m = (s + 30) / 60;
+  let (h, rest) = (m / 60, m % 60);
+  match s {
     s if s < 60 => t!("{n}s", n = s),
     // Translators: minutes and seconds, short: "1m 15s".
     s if s < 600 && s % 60 != 0 => t!("{m}m {s}s", m = s / 60, s = s % 60),
     // Translators: minutes, short: "12m".
-    s if s < 3600 => t!("{n}m", n = s / 60),
+    _ if m < 60 => t!("{n}m", n = m),
     // Translators: hours, short: "312h".
-    _ if m == 0 || h >= 100 => t!("{n}h", n = h),
+    _ if h >= 100 => t!("{n}h", n = (m + 30) / 60),
+    _ if rest == 0 => t!("{n}h", n = h),
     // Translators: hours and minutes, short: "1h 12m".
-    _ => t!("{h}h {m}m", h, m),
+    _ => t!("{h}h {m}m", h, m = rest),
   }
+}
+
+/// `ms` to the nearest second, as a length is added up: a day's, a selection's and the totals
+/// are sums of their items' so, and the days add up to the total.
+pub(super) fn to_second(ms: i64) -> i64 {
+  (ms.max(0) + 500) / 1000 * 1000
 }
 
 /// `86,286`, the language's separator between the thousands.
@@ -365,8 +377,8 @@ fn transfer_shown(export: Option<Export>, import: Option<Import>) -> Option<Show
 
 // MARK: Disk size
 
-/// The size of a folder's files, measured on a thread for a revision of what is in it: the last
-/// one measured meanwhile.
+/// The size of some files and folders, measured on a thread for a revision of what is in them:
+/// the last one measured meanwhile.
 #[derive(Default)]
 pub(super) struct DiskSize {
   /// The revision measured last, or being measured.
@@ -376,9 +388,9 @@ pub(super) struct DiskSize {
 }
 
 impl DiskSize {
-  /// `dir`'s size as of `revision`, measured again when it moves on; asks for frames until the
-  /// thread is done.
-  pub(super) fn get(&mut self, ui: &mut Ui, dir: &Path, revision: u64) -> Option<u64> {
+  /// The size of `paths` (files, folders) as of `revision`, measured again when it moves on;
+  /// asks for frames until the thread is done.
+  pub(super) fn get(&mut self, ui: &mut Ui, paths: &[PathBuf], revision: u64) -> Option<u64> {
     match self.rx.as_ref().map(Receiver::try_recv) {
       Some(Ok(bytes)) => (self.bytes, self.rx) = (Some(bytes), None),
       Some(Err(TryRecvError::Empty)) => ui.request_frame_in(Duration::from_millis(100)),
@@ -388,9 +400,9 @@ impl DiskSize {
 
     if self.rx.is_none() && self.at != Some(revision) {
       let (tx, rx) = mpsc::channel();
-      let dir = dir.to_owned();
+      let paths = paths.to_owned();
       let spawned = std::thread::Builder::new().name("disk-size".into()).spawn(move || {
-        _ = tx.send(dir_size(&dir));
+        _ = tx.send(paths.iter().map(|p| disk_size(p)).sum());
       });
       match spawned {
         Ok(_) => (self.at, self.rx) = (Some(revision), Some(rx)),
@@ -402,13 +414,27 @@ impl DiskSize {
 
     self.bytes
   }
+
+  /// A thread measures still: what it found is taken, to show in the next frame.
+  #[cfg(test)]
+  pub(super) fn measuring(&mut self) -> bool {
+    match self.rx.as_ref().map(Receiver::try_recv) {
+      Some(Ok(bytes)) => (self.bytes, self.rx) = (Some(bytes), None),
+      Some(Err(TryRecvError::Empty)) => return true,
+      Some(Err(TryRecvError::Disconnected)) => self.rx = None,
+      None => {}
+    }
+
+    false
+  }
 }
 
-/// The size of the files in `dir` and the folders in it.
-fn dir_size(dir: &Path) -> u64 {
-  let Ok(read) = fs::read_dir(dir) else { return 0 };
+/// The size of the file `path`, or of the files in the folder and the folders in it; 0 when it
+/// isn't there.
+fn disk_size(path: &Path) -> u64 {
+  let Ok(read) = fs::read_dir(path) else { return fs::metadata(path).map_or(0, |m| m.len()) };
   let each = read.flatten().map(|e| match e.file_type() {
-    Ok(t) if t.is_dir() => dir_size(&e.path()),
+    Ok(t) if t.is_dir() => disk_size(&e.path()),
     Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
     _ => 0,
   });
@@ -417,8 +443,11 @@ fn dir_size(dir: &Path) -> u64 {
 
 // MARK: Lists
 
-/// The sidebar's rows, as Mail's: the selected ones in the accent while the list has the focus,
-/// else grey (the settings showing in the item's place too); the hovered one tinted.
+/// The sidebar's rows, as Mail's: the selected ones on the accent (`controls_theme().accent()`,
+/// their text `on_accent()`) while the list has the focus, else on the text at 10% (the settings
+/// showing in the item's place too); the hovered one on the text at 4%; selected ones one after
+/// another as one, rounded 7 at its ends; the row a menu is open on outside the selection
+/// outlined 2 in the accent, as Finder's.
 pub(super) struct Rows {
   pub(super) grey: bool,
 }
@@ -443,6 +472,10 @@ impl ListStyle for Rows {
         let (top, bottom) = (r.is_after_selected(), r.is_before_selected());
         let radii = [!top, !top, !bottom, !bottom].map(|round| if round { 7.0 } else { 0.0 });
         let frame = r.frame().radii(radii).bg(bg);
+        let frame = match r.is_clicked() && !r.is_selected() {
+          true => frame.radius(7.0).border(2.0, accent),
+          false => frame,
+        };
         ui.row(frame, |ui| r.content(ui));
       })
     });
@@ -468,6 +501,20 @@ pub(super) fn meta_style(ui: &Ui) -> TextStyle {
 pub(super) fn row_h(ui: &mut Ui) -> f32 {
   let t = ui.theme();
   ui.line_height(t.label()) + 12.0
+}
+
+/// A sidebar list's box, its rows' selection at the sidebar's inset, and a row's box, its text
+/// [ROW_X] further in, as the day heads' and the line under the list.
+pub(super) fn list_frames() -> (Style, Style) {
+  let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+  let row = Style::new().w(grow()).pads([0.0, ROW_X, 0.0, ROW_X]);
+  (frame, row.align(Align::Start, Align::Center))
+}
+
+/// The text of a dictation and of a meeting's lines: 15 on 23.
+pub(super) fn body(ui: &Ui) -> TextStyle {
+  let t = ui.theme();
+  TextStyle::new(t.font().size(15.0), t.text()).line_h(23.0)
 }
 
 /// A row's line: `text` cut short, the meta (its time) at the right.
@@ -515,7 +562,7 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
   let small = TextStyle::new(t.font().size(11.0), t.secondary());
   let (mut at, mut link) = (None, false);
   ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
-  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, 8.0, 6.0, INSET + 2.0]).gap(6.0);
+  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, 8.0, 6.0, INSET + ROW_X]).gap(6.0);
   ui.row(s.align(Align::Start, Align::Center), |ui| {
     let lines = Style::new().w(grow()).min_w(0.0).gap(1.0);
     ui.id((more, "foot")).col(lines, |ui| match foot {
@@ -561,10 +608,15 @@ pub(super) fn copy_icon(ui: &mut Ui, copied: Option<Duration>) -> (Icon, String)
   }
 }
 
-/// A page's title in the bar: bold over a line in secondary text.
+/// Where the bar's leading items start in the page: nimbo's toolbar inset.
+const BAR_LEAD: f32 = 10.0;
+
+/// A page's title in the bar, at the page's inset as its text: bold over a line in secondary
+/// text.
 pub(super) fn title_block(ui: &mut Ui, title: &str, sub: &str) {
   let t = ui.theme();
-  ui.col(Style::new().pads([0.0, 0.0, 0.0, 8.0]).align(Align::Start, Align::Center), |ui| {
+  let s = Style::new().pads([0.0, 0.0, 0.0, PAGE_X - BAR_LEAD]);
+  ui.col(s.align(Align::Start, Align::Center), |ui| {
     ui.text(title, TextStyle::new(t.bold(), t.text()).line_limit(1));
     if !sub.is_empty() {
       ui.text(sub, TextStyle::new(t.font().size(11.0), t.secondary()).line_limit(1));
@@ -584,7 +636,9 @@ pub(super) fn item_error(ui: &mut Ui, id: &str, error: &str) {
   });
 }
 
-/// An empty page: `icon` in a circle, a title, what to do, and `more` under it, in the middle.
+/// A page with no item, or several: `icon` in a circle, a title, what it is or what to do, and
+/// `more` under it (the buttons, 8 apart, 14 below), all centred in the middle; the one look of
+/// every such page, the dictations' and the meetings'.
 pub(super) fn empty_state(
   ui: &mut Ui,
   icon: Icon,
@@ -592,6 +646,15 @@ pub(super) fn empty_state(
   text: &str,
   more: impl FnOnce(&mut Ui),
 ) {
+  empty(ui, icon, title, text, Some(more));
+}
+
+/// [empty_state] with nothing under its text.
+pub(super) fn empty_page(ui: &mut Ui, icon: Icon, title: &str, text: &str) {
+  empty(ui, icon, title, text, None::<fn(&mut Ui)>);
+}
+
+fn empty(ui: &mut Ui, icon: Icon, title: &str, text: &str, more: Option<impl FnOnce(&mut Ui)>) {
   let t = ui.theme();
   let s = Style::new().grow().pad(40.0).gap(8.0).align(Align::Center, Align::Center);
   ui.col(s, |ui| {
@@ -599,13 +662,26 @@ pub(super) fn empty_state(
       Style::new().w(px(52.0)).h(px(52.0)).radius(26.0).bg(alpha(t.text(), 0.06)).center();
     ui.row(circle, |ui| _ = ui.icon(icon, 24.0, t.secondary()));
     ui.el(Style::new().h(px(4.0)));
-    ui.text(title, TextStyle::new(t.bold().size(15.0), t.text()).line_limit(1));
+    let title_style = TextStyle::new(t.bold().size(15.0), t.text());
+    ui.col(Style::new().max_w(360.0), |ui| {
+      ui.text(title, title_style.line_limit(2).alignment(TextAlignment::Center))
+    });
     if !text.is_empty() {
-      ui.col(Style::new().max_w(340.0), |ui| ui.text(text, t.body().color(t.secondary())));
+      let s = t.body().color(t.secondary()).alignment(TextAlignment::Center);
+      ui.col(Style::new().max_w(360.0).align(Align::Center, Align::Start), |ui| ui.text(text, s));
     }
 
-    more(ui);
+    if let Some(more) = more {
+      let buttons = Style::new().gap(8.0).pads([6.0, 0.0, 0.0, 0.0]);
+      ui.row(buttons.align(Align::Center, Align::Center), more);
+    }
   });
+}
+
+/// A page with nothing to show but a word: `No dictation selected`, in the middle.
+pub(super) fn quiet_page(ui: &mut Ui, text: &str) {
+  let t = ui.theme();
+  ui.col(Style::new().grow().center(), |ui| ui.text(text, t.body().color(t.secondary())));
 }
 
 /// Folds `text` for a search, as the history's does.
@@ -617,8 +693,8 @@ pub(super) fn folded(text: &str) -> String {
 
 /// What the buttons, the menus and the keys do.
 enum Act {
-  /// Copies the selected dictations' text, the oldest first, a blank line between.
-  Copy,
+  /// Copies these dictations' text, the oldest first, a blank line between.
+  Copy(Vec<i64>),
   Play(i64),
   Stop,
   CopyPath(i64),
@@ -626,8 +702,8 @@ enum Act {
   /// Transcribes these again, each one.
   Retranscribe(Vec<i64>),
   Request(Request),
-  /// Deleting the selection, asked first.
-  Delete,
+  /// Deleting these, asked first.
+  Delete(Vec<i64>),
   DeleteAll,
   Export,
   Import,
@@ -724,16 +800,27 @@ fn several_menu(chosen: &[&Entry], transcribes: bool, busy: bool) -> Menu<RowIte
 }
 
 /// The list's own: Export and Import, off while the history is kept until Wavo quits, and
-/// Delete All, off with none saved.
+/// Delete All, off with none saved; while they are kept, it deletes the saved ones the list
+/// doesn't show, and says how many.
 fn list_menu(in_memory: bool, transfers: (bool, bool), saved: usize) -> Menu<ListItem> {
   let mut items = Vec::new();
   if in_memory {
-    items.push(Item::Section(t!("Off while the history is kept until Wavo quits").to_string()));
+    let why = t!("Not available while dictations are kept until Wavo quits");
+    items.push(Item::Section(why.to_string()));
   }
 
   let export = Item::button(ListItem::Export, t!("Export All Dictations…").as_str());
   let import = Item::button(ListItem::Import, t!("Import Dictations…").as_str());
-  let all = Item::button(ListItem::DeleteAll, t!("Delete All Dictations…").as_str());
+  let all = match in_memory && saved > 0 {
+    true => tn!(
+      "Delete {count} Saved Dictation…",
+      "Delete {count} Saved Dictations…",
+      saved,
+      count = thousands(saved)
+    ),
+    false => t!("Delete All Dictations…").to_string(),
+  };
+  let all = Item::button(ListItem::DeleteAll, &all);
   items.extend([
     export.enabled(!in_memory && !transfers.0),
     import.enabled(!in_memory && !transfers.1),
@@ -747,21 +834,28 @@ fn list_menu(in_memory: bool, transfers: (bool, bool), saved: usize) -> Menu<Lis
 /// chosen as the playback ended, doesn't play it again.
 fn row_act(item: RowItem, chosen: &[&Entry]) -> Option<Act> {
   let one = chosen.first()?.id;
+  let ids = || chosen.iter().map(|e| e.id).collect();
   Some(match item {
-    RowItem::Copy => Act::Copy,
+    RowItem::Copy => Act::Copy(ids()),
     RowItem::Play => Act::Play(one),
     RowItem::Stop => Act::Stop,
     RowItem::CopyPath => Act::CopyPath(one),
     RowItem::Reveal => Act::Reveal(one),
-    RowItem::Retranscribe => Act::Retranscribe(chosen.iter().map(|e| e.id).collect()),
+    RowItem::Retranscribe => Act::Retranscribe(ids()),
     RowItem::Restore => Act::Request(Request::Restore(one)),
-    RowItem::Delete => Act::Delete,
+    RowItem::Delete => Act::Delete(ids()),
   })
 }
 
 // MARK: Pages
 
 impl Wavo {
+  /// A list's size is being measured on its thread ([DiskSize]).
+  #[cfg(test)]
+  pub(super) fn measuring(&mut self) -> bool {
+    self.dictations.size.measuring() | self.meetings.measuring()
+  }
+
   /// An export or an import that ended before the window opened isn't news under its list.
   pub(super) fn transfers_seen(&mut self) {
     let (export, import) = (self.shell.export_state(), self.shell.import_state());
@@ -781,34 +875,29 @@ impl Wavo {
     }
   }
 
-  /// One of the selection is being transcribed again: it can't be deleted.
-  fn selection_busy(&self) -> bool {
-    let d = &self.dictations;
-    self.status.retranscribing.iter().any(|&id| d.selected.contains(id as u64))
+  /// One of `ids` is being transcribed again: it can't be deleted.
+  fn busy_among(&self, ids: &[i64]) -> bool {
+    self.status.retranscribing.iter().any(|id| ids.contains(id))
+  }
+
+  /// The selected dictations' ids, newest first.
+  fn chosen_ids(&self) -> Vec<i64> {
+    self.dictations.chosen().iter().map(|e| e.id).collect()
   }
 
   /// The search, the dictations by day, what they come to under them. A click selects one, Cmd
-  /// and Shift several; a right-click opens the menu of the row, or of those selected; Space
-  /// plays the one selected, Cmd-C copies, Return goes to its text, Delete asks to delete them.
+  /// and Shift several; a right-click opens the menu of those selected, or of the row alone
+  /// outside them; Space plays the one selected, Cmd-C copies, Return goes to its text, Delete
+  /// asks to delete them, Escape goes back from the settings.
   pub(super) fn dictation_list(&mut self, ui: &mut Ui) {
-    let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
-    ui.col(pads, |ui| {
-      let prompt = t!("Search dictations");
-      ui.id(SEARCH).search_field(&mut self.dictations.search, prompt.as_str());
-    });
+    search_field(ui, SEARCH, &mut self.dictations.search, &t!("Search dictations"));
     if let Some(wait) = self.dictations.load(ui.now()) {
       ui.request_frame_in(wait);
     }
 
     let d = &self.dictations;
     if d.entries.is_empty() {
-      let t = ui.theme();
-      let empty = match !d.searched() {
-        true => "",
-        false => t!("Nothing found").as_str(),
-      };
-      let s = Style::new().grow().pad(16.0).align(Align::Center, Align::Start);
-      ui.col(s, |ui| ui.text(empty, t.label().color(t.secondary())));
+      nothing_found(ui, d.searched());
       self.dictation_foot(ui);
       return;
     }
@@ -830,7 +919,11 @@ impl Wavo {
           Some((id, true)) => Some(Act::Play(id)),
           _ => None,
         },
-        (Key::Char('c'), m) if m == CMD => Some(Act::Copy),
+        (Key::Char('c'), m) if m == CMD => Some(Act::Copy(self.chosen_ids())),
+        (Key::Named(NamedKey::Escape), m) if m.is_empty() && self.tab.is_some() => {
+          self.tab = None;
+          None
+        }
         _ => {
           ui.pass(list);
           None
@@ -847,46 +940,48 @@ impl Wavo {
       day_head(ui, &day_title(*day, now), &day_note(r.len(), *ms));
     };
     let key = |i: usize| entries[i].id as u64;
-    let h = row_h(ui);
-    let frame = Style::new().grow().pads([0.0, 8.0, 8.0, 8.0]);
-    let rows = List::new(entries.len(), h).key(&key).multi().selection(selected);
+    let (h, (frame, row_style)) = (row_h(ui), list_frames());
+    let rows = List::new(entries.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
-    let row_style = Style::new().w(grow()).pads([0.0, 10.0, 0.0, 10.0]);
     let style = if grey { &GREY_ROWS } else { &ROWS };
     let meta = meta_style(ui);
     let ui_list = ui.list_style(style).a11y_label(&t!("Dictations")).id(LIST);
-    let r =
-      rows.row_style(row_style.align(Align::Start, Align::Center)).show(ui_list, |ui, row| {
-        let e = &entries[row.index];
-        let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);
-        let (ink, dim) = inks(ui, row, grey);
-        let t = ui.theme();
-        let ink = if e.text.is_empty() && !working { dim } else { ink };
-        let time = local_time(e.created_at).map(Local::hm).unwrap_or_default();
-        row_line(ui, t.label().color(ink), &row_text(e, working), meta.color(dim), &time);
-      });
+    let r = rows.row_style(row_style).show(ui_list, |ui, row| {
+      let e = &entries[row.index];
+      let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);
+      let (ink, dim) = inks(ui, row, grey);
+      let t = ui.theme();
+      let ink = if e.text.is_empty() && !working { dim } else { ink };
+      let time = local_time(e.created_at).map(Local::hm).unwrap_or_default();
+      row_line(ui, t.label().color(ink), &row_text(e, working), meta.color(dim), &time);
+    });
     if r.pressed.is_some() {
       self.tab = None;
     }
 
     if r.delete {
-      act = Some(Act::Delete);
+      act = Some(Act::Delete(self.chosen_ids()));
     }
 
     if let Some(i) = r.activated {
       act = Some(Act::Read(self.dictations.entries[i].id));
     }
 
-    let chosen = self.dictations.chosen();
-    if let [e, ..] = chosen[..] {
-      let (st, busy) = (self.row_state(e), self.selection_busy());
+    // A right-click outside the selection is that row's alone.
+    let target = match r.clicked {
+      Some(i) => self.dictations.entries.get(i).into_iter().collect(),
+      None => self.dictations.chosen(),
+    };
+    if let [e, ..] = target[..] {
+      let ids: Vec<i64> = target.iter().map(|e| e.id).collect();
+      let (st, busy) = (self.row_state(e), self.busy_among(&ids));
       let transcribes = self.transcribes();
-      let menu = || match chosen.len() {
+      let menu = || match target.len() {
         1 => entry_menu(e, &st),
-        _ => several_menu(&chosen, transcribes, busy),
+        _ => several_menu(&target, transcribes, busy),
       };
       if let Some(item) = ui.context_menu(r.id, menu) {
-        act = row_act(item, &chosen);
+        act = row_act(item, &target);
       }
     }
 
@@ -900,9 +995,7 @@ impl Wavo {
       _ if self.dictations.entries.is_empty() => self.no_dictations(ui),
       0 => {
         ui.toolbar(|_| {});
-        let t = ui.theme();
-        let s = Style::new().grow().center();
-        ui.col(s, |ui| ui.text(t!("No dictation selected"), t.body().color(t.secondary())));
+        quiet_page(ui, &t!("No dictation selected"));
       }
       1 => self.one_dictation(ui),
       _ => self.several_dictations(ui),
@@ -939,7 +1032,7 @@ impl Wavo {
 
         let ui2 = ui.help(&copied).a11y_label(&copied).disabled(e.text.is_empty());
         if ui2.id("copy").icon_button(copy).clicked {
-          act = Some(Act::Copy);
+          act = Some(Act::Copy(vec![e.id]));
         }
 
         let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
@@ -965,7 +1058,7 @@ impl Wavo {
     ui.id(TEXT).scroll_area(Style::new().grow(), |ui| {
       let s = Style::new().w(grow()).min_h(pane).pads([14.0, PAGE_X, 24.0, PAGE_X]);
       ui.id("dictation-page").selection_area(s, |ui| {
-        let body = TextStyle::new(t.font().size(16.0), t.text()).line_h(25.0);
+        let body = body(ui);
         let body = if e.text.is_empty() { body.color(t.secondary()) } else { body };
         ui.col(Style::new().w(grow()).max_w(500.0), |ui| {
           ui.id(("text", e.id)).selectable_text(&text, body)
@@ -980,36 +1073,33 @@ impl Wavo {
     ui.toolbar(|_| {});
     let chosen = self.dictations.chosen();
     let n = chosen.len();
-    let ms: i64 = chosen.iter().map(|e| e.duration_ms).sum();
+    let ms: i64 = chosen.iter().map(|e| to_second(e.duration_ms)).sum();
     let text = chosen.iter().any(|e| !e.text.is_empty());
-    let busy = self.selection_busy();
+    let ids: Vec<i64> = chosen.iter().map(|e| e.id).collect();
+    let busy = self.busy_among(&ids);
     let recorded = chosen.iter().any(|e| e.audio_path.is_some());
     let again = self.transcribes() && !busy && recorded;
-    let ids: Vec<i64> = chosen.iter().map(|e| e.id).collect();
     let title = tn!("{count} dictation", "{count} dictations", n, count = thousands(n));
     let (copy, copied) = copy_icon(ui, self.dictations.copied);
     let mut act = None;
     empty_state(ui, STACK, &title, &compact(ms), |ui| {
-      ui.el(Style::new().h(px(8.0)));
-      ui.row(Style::new().gap(8.0), |ui| {
-        let ui2 = ui.a11y_label(&copied).disabled(!text);
-        if Button::new(t!("Copy").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
-          act = Some(Act::Copy);
-        }
+      let ui2 = ui.a11y_label(&copied).disabled(!text);
+      if Button::new(t!("Copy Text").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
+        act = Some(Act::Copy(ids.clone()));
+      }
 
-        let ui2 = match recorded {
-          true => ui.disabled(!again),
-          false => ui.help(&no_recording()).disabled(true),
-        };
-        if ui2.id("retranscribe-several").button(t!("Transcribe Again").as_str()).clicked {
-          act = Some(Act::Retranscribe(ids.clone()));
-        }
+      let ui2 = match recorded {
+        true => ui.disabled(!again),
+        false => ui.help(&no_recording()).disabled(true),
+      };
+      if ui2.id("retranscribe-several").button(t!("Transcribe Again").as_str()).clicked {
+        act = Some(Act::Retranscribe(ids.clone()));
+      }
 
-        let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
-        if delete.show(ui.disabled(busy).id("delete-several")).clicked {
-          act = Some(Act::Delete);
-        }
-      });
+      let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
+      if delete.show(ui.disabled(busy).id("delete-several")).clicked {
+        act = Some(Act::Delete(ids.clone()));
+      }
     });
     self.dictation_act(ui, act);
   }
@@ -1023,7 +1113,7 @@ impl Wavo {
     }
 
     let key = nimbo::Hotkey::parse(&self.settings.hotkey)
-      .map_or_else(|_| self.settings.hotkey.clone(), |h| h.to_string());
+      .map_or_else(|_| self.settings.hotkey.clone(), |h| h.label());
     let (title, text) = match self.dictations.in_memory {
       true => (
         t!("No dictations since Wavo started"),
@@ -1041,26 +1131,25 @@ impl Wavo {
       ),
     };
     let mut import = false;
-    let shown = !self.dictations.in_memory;
-    empty_state(ui, Icon::MIC, &title, &text, |ui| {
-      if shown {
-        ui.el(Style::new().h(px(6.0)));
-        import = ui.id("import").link(t!("Import Dictations…").as_str()).clicked;
-      }
-    });
+    match self.dictations.in_memory {
+      true => empty_page(ui, Icon::MIC, &title, &text),
+      false => empty_state(ui, Icon::MIC, &title, &text, |ui| {
+        import = ui.id("import").button(t!("Import Dictations…").as_str()).clicked;
+      }),
+    }
     if import {
       self.dictation_act(ui, Some(Act::Import));
     }
   }
 
-  /// Asks to delete the selected dictations; not while one of them is transcribed again.
-  fn ask_delete(&mut self) {
-    let doomed = self.dictations.chosen();
-    if doomed.is_empty() || self.selection_busy() {
+  /// Asks to delete dictations `ids`; not while one of them is transcribed again.
+  fn ask_delete(&mut self, ids: Vec<i64>) {
+    let d = &self.dictations;
+    let doomed: Vec<&Entry> = d.entries.iter().filter(|e| ids.contains(&e.id)).collect();
+    if doomed.is_empty() || self.busy_among(&ids) {
       return;
     }
 
-    let ids = doomed.iter().map(|e| e.id).collect();
     let audio = doomed.iter().any(|e| e.audio_path.is_some());
     let (title, message) = match doomed[..] {
       [e] => {
@@ -1121,9 +1210,9 @@ impl Wavo {
     let Some(act) = act else { return };
     let d = &mut self.dictations;
     match act {
-      Act::Copy => {
-        let chosen = d.chosen();
-        let texts = chosen.iter().rev().filter(|e| !e.text.is_empty()).map(|e| e.text.as_str());
+      Act::Copy(ids) => {
+        let chosen = d.entries.iter().filter(|e| ids.contains(&e.id));
+        let texts = chosen.rev().filter(|e| !e.text.is_empty()).map(|e| e.text.as_str());
         let text = texts.collect::<Vec<_>>().join("\n\n");
         if !text.is_empty() {
           ui.clipboard().write(text.as_str().into());
@@ -1167,7 +1256,7 @@ impl Wavo {
         d.error = None;
         self.shell.history(req);
       }
-      Act::Delete => self.ask_delete(),
+      Act::Delete(ids) => self.ask_delete(ids),
       Act::DeleteAll => self.ask_delete_all(),
       Act::Export => {
         self.panel = Some(Panel::Export);
@@ -1261,8 +1350,9 @@ impl Wavo {
     }
 
     let mut under = Vec::new();
-    let dir = self.home.join(RECORDINGS_DIR);
-    under.extend(d.size.get(ui, &dir, d.revision).map(size_text));
+    let db = self.home.join(DB_FILE);
+    let paths = [self.home.join(RECORDINGS_DIR), db.clone(), db.with_extension("db-wal")];
+    under.extend(d.size.get(ui, &paths, d.revision).map(size_text));
     under
       .extend(first.and_then(local_time).map(|l| t!("since {since}", since = l.day_month_year())));
     Foot::Lines(total, under.join(" · "))
@@ -1272,4 +1362,22 @@ impl Wavo {
 /// `Show in Finder`: what shows a file in the file manager.
 pub(super) fn show_in() -> String {
   t!("Show in {app}", app = open::file_manager())
+}
+
+/// A sidebar list's search field, `id`, at the sidebar's inset.
+pub(super) fn search_field(ui: &mut Ui, id: &str, search: &mut String, prompt: &str) {
+  let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
+  ui.col(pads, |ui| ui.id(id).search_field(search, prompt));
+}
+
+/// In a sidebar list with no rows: `Nothing found` under a search that found none, else nothing
+/// (the page says how to make one).
+pub(super) fn nothing_found(ui: &mut Ui, searched: bool) {
+  let t = ui.theme();
+  let s = Style::new().grow().pads([16.0, INSET + ROW_X, 16.0, INSET + ROW_X]);
+  ui.col(s.align(Align::Center, Align::Start), |ui| {
+    if searched {
+      ui.text(t!("Nothing found"), t.label().color(t.secondary()));
+    }
+  });
 }
