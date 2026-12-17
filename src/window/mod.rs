@@ -9,6 +9,7 @@
 mod advanced;
 mod dictations;
 mod general;
+mod icons;
 mod meetings;
 mod models;
 mod permissions;
@@ -676,7 +677,8 @@ impl Wavo {
         ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
           let on = self.tab.is_some();
           let tip = if on { t!("Close Settings") } else { t!("Settings") };
-          let r = ui.help(&tip).a11y_label(&t!("Settings")).id(GEAR).icon_button(Icon::GEAR);
+          let ui = ui.help(&tip).a11y_label(&t!("Settings")).id(GEAR);
+          let r = icons::icon_button(ui, Icon::GEAR);
           if r.clicked {
             self.tab = if on { None } else { Some(Tab::General) };
           }

@@ -441,6 +441,57 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
+/// Every icon button's glyph is the one size, the bars', the lists' feet's and the Models rows'
+/// alike; a ⋯ is named "More" with no tip, the others keep theirs.
+#[test]
+fn every_icon_button_is_one_size() {
+  let home = Home::new("window-icons", &["parakeet-v3", "gigaam-v3"]);
+  home.dictations(&[("One.", 3)]);
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  let mut glyphs = Vec::new();
+  let mut measure = |h: &Harness<Wavo>, ids: &[Id]| {
+    for &id in ids {
+      let r = h.rect(id.key("glyph")).unwrap_or_else(|| panic!("{id:?}: no glyph"));
+      glyphs.push((id, r));
+    }
+  };
+  let no_tip = |h: &Harness<Wavo>| {
+    let tree = h.a11y();
+    assert!(tree.lines().any(|l| l.trim() == r#"button "More""#), "{tree}");
+    assert!(!tree.contains(r#""More" desc"#), "a ⋯ has no tip: {tree}");
+  };
+
+  let bar = ["play", "copy", "more"].map(Id::of);
+  measure(&h, &[&[Id::of(GEAR), Id::of("dictations-more")], &bar[..]].concat());
+  no_tip(&h);
+  let tree = h.a11y();
+  assert!(tree.contains(r#"button "Play the Recording" desc "Play the Recording""#), "{tree}");
+
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  measure(&h, &["copy", "more", "meetings-more"].map(Id::of));
+  no_tip(&h);
+
+  models_tab(&mut h, "ru");
+  let row = ["download", "more"].map(|k| Id::of((k, "gigaam-v4")));
+  measure(
+    &h,
+    &[&row[..], &[Id::of(("use", "gigaam-v3")), Id::of(("in-use", "parakeet-v3"))]].concat(),
+  );
+  no_tip(&h);
+  fake.log().states.insert("gigaam-v4", Download::Preparing);
+  h.redraw();
+  h.frame();
+  measure(&h, &[Id::of(("stop", "gigaam-v4"))]);
+  for (id, r) in glyphs {
+    assert!(r.w == icons::ICON && r.h == icons::ICON, "{id:?}: {r:?}");
+  }
+}
+
 /// An item's bar, the dictation's and the meeting's: its title over the line under it, apart,
 /// the two in the bar's middle; a hairline under the bar across the item's pane. None over the
 /// settings.

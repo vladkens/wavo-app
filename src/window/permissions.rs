@@ -6,8 +6,8 @@
 
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::{
-  Align, BorderedProminentButtonStyle, FormRow, FormStyle, Hotkey, Icon, Localized, Style,
-  TextStyle, Ui, grow, px, t,
+  Align, BorderedProminentButtonStyle, FormRow, FormStyle, Frame, Hotkey, Icon, Localized, Rect,
+  Style, TextStyle, Ui, grow, px, t,
 };
 use wavo::hub::{self, ModelInfo};
 
@@ -292,7 +292,11 @@ fn status(ui: &mut Ui, step: Step) {
     }
     Step::Going(k) => {
       let inks = (t.accent(), t.line());
-      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| ring(f, r, k, inks, false));
+      // Its ink 20 across, 2 wide.
+      let draw = move |f: &mut Frame, r: Rect| {
+        ring(f, Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 2.0, k, inks, false)
+      };
+      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), draw);
     }
   }
 }

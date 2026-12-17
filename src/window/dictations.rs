@@ -21,6 +21,7 @@ use nimbo::{
 use tracing::warn;
 use wavo::hub::{self, ModelInfo};
 
+use super::icons::{icon_button, more_button};
 use super::models::{self, Export, Import, Transfer, size_text};
 use super::{Ask, Delete, INSET, PAGE_X, ROW_X, Wavo};
 use crate::audio::Playback;
@@ -643,14 +644,6 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
   (at, link)
 }
 
-/// A ⋯ that opens a menu: nimbo's, as large as the page bar's icons wherever it is. Where its
-/// menu opens, under it, when it was clicked.
-pub(super) fn more_button(ui: &mut Ui, id: Id) -> Option<Point> {
-  let ui = ui.control_size(ControlSize::Large).help(t!("More").as_str());
-  let r = ui.with_id(id).icon_button(Icon::MORE.stroke(1.5));
-  r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0))
-}
-
 /// A pull-down button's label: its name `label`, a chevron after it in its colour.
 pub(super) fn pull_down(label: &str) -> impl Fn(&mut Ui, TextStyle) + '_ {
   move |ui: &mut Ui, s: TextStyle| {
@@ -1169,12 +1162,12 @@ impl Wavo {
           false => (t!("Play the Recording").to_string(), t!("Play the Recording"), Icon::PLAY),
         };
         let ui2 = ui.help(&tip).a11y_label(&label).disabled(off);
-        if ui2.id("play").icon_button(icon).clicked {
+        if icon_button(ui2.id("play"), icon).clicked {
           act = Some(if st.playing { Act::Stop } else { Act::Play(e.id) });
         }
 
         let ui2 = ui.help(&copied).a11y_label(&copied).disabled(e.text.is_empty());
-        if ui2.id("copy").icon_button(copy).clicked {
+        if icon_button(ui2.id("copy"), copy).clicked {
           act = Some(Act::Copy(vec![e.id]));
         }
 

@@ -25,10 +25,10 @@ use wavo::hub::{self, ModelInfo};
 use super::dictations::{
   BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, ROWS, STACK, body, compact, copy_icon, date_of,
   day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks, item_error,
-  list_foot, list_frames, meta_style, models_menu, more_button, nothing_found, pull_down,
-  quiet_page, row_h, row_line, search_field, show_in, size_since, thousands, title_block,
-  to_second,
+  list_foot, list_frames, meta_style, models_menu, nothing_found, pull_down, quiet_page, row_h,
+  row_line, search_field, show_in, size_since, thousands, title_block, to_second,
 };
+use super::icons::{icon_button, more_button};
 use super::models::{Download, pretty, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
@@ -712,7 +712,7 @@ impl Wavo {
         let Some(l) = self.meetings.shown() else { return };
         let text = l.manifest.state == State::Done && l.transcript;
         let ui2 = ui.help(&copied).a11y_label(&copied).disabled(!text);
-        if ui2.id("copy").icon_button(copy).clicked {
+        if icon_button(ui2.id("copy"), copy).clicked {
           act = Some(Act::Copy(vec![l.dir.clone()]));
         }
 

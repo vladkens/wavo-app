@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:43+0200\n"
+"POT-Creation-Date: 2026-12-17 07:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1556,10 +1556,6 @@ msgstr "已导出 {size}"
 msgid "since {since}"
 msgstr "自{since}起"
 
-#: src/window/dictations.rs src/window/models.rs
-msgid "More"
-msgstr "更多"
-
 #: src/window/dictations.rs
 msgid "Copied"
 msgstr "已拷贝"
@@ -2147,6 +2143,10 @@ msgstr "{name} 未连接，且没有其他麦克风"
 #: src/window/general.rs
 msgid "Only a Bluetooth mic: the sound is worse"
 msgstr "只有蓝牙麦克风：音质较差"
+
+#: src/window/icons.rs src/window/models.rs
+msgid "More"
+msgstr "更多"
 
 #: src/window/meetings.rs
 msgid "Open Transcript"
