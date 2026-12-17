@@ -100,8 +100,8 @@ macro_rules! status_icon {
 
 /// The app icon's wave-"w" (`assets/status-icon/`); a state cuts a disc with a letter out of its
 /// right arm: R recording, T transcribing, ! needs attention; a solid dot while a meeting records.
-/// A template the OS draws at every scale, but a meeting's: red, as macOS's own recording marks,
-/// and still.
+/// A template the OS draws at every scale, but a meeting's dot: red, as macOS's own recording
+/// marks, and still (its SVG's own fill).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
   Idle,
@@ -120,11 +120,7 @@ impl Icon {
       Icon::Warning => status_icon!("warning"),
       Icon::Meeting => status_icon!("meeting"),
     };
-    let icon = TrayIcon::from_svg(svg).expect("the status icons are tested");
-    match self {
-      Icon::Meeting => icon.colored(RED),
-      _ => icon,
-    }
+    TrayIcon::from_svg(svg).expect("the status icons are tested")
   }
 
   /// The tooltip, also what accessibility says.
@@ -139,9 +135,6 @@ impl Icon {
     }
   }
 }
-
-/// macOS's system red, the HUD's recording dot's.
-const RED: [u8; 3] = [255, 59, 48];
 
 /// The phase, else a meeting recording, else a warning with any: a recording always shows.
 pub fn icon(status: &Status, warnings: &[Warning]) -> Icon {
@@ -523,18 +516,24 @@ mod tests {
     items.iter().find(|i| i.action() == Some(&action)).map(|i| i.label().to_owned())
   }
 
+  /// macOS's system red, the HUD's recording dot's.
+  const RED: [u8; 3] = [255, 59, 48];
+
+  /// An 18-point icon of even-odd paths: a template, but for a meeting's dot in red.
+  fn check(icon: TrayIcon, meeting: bool) {
+    let TrayIcon::Path { size, paths } = icon else { unreachable!() };
+    let colors: Vec<_> = paths.iter().map(|p| p.rgb).collect();
+    let want = if meeting { vec![None, Some(RED)] } else { vec![None] };
+    assert!(size == 18.0 && paths.iter().all(|p| p.even_odd && !p.d.is_empty()));
+    assert_eq!(colors, want, "the wave a template, a meeting's dot red");
+  }
+
   #[test]
   fn every_icon_is_an_18_point_even_odd_path() {
-    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning] {
-      let TrayIcon::Path { size, d, even_odd } = icon.tray() else { unreachable!() };
-      assert!(size == 18.0 && even_odd && !d.is_empty(), "{icon:?}");
+    let all = [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning, Icon::Meeting];
+    for icon in all {
+      check(icon.tray(), icon == Icon::Meeting);
     }
-
-    // A meeting's in red, not a template.
-    let TrayIcon::Colored { size, even_odd, rgb, .. } = Icon::Meeting.tray() else {
-      unreachable!()
-    };
-    assert!(size == 18.0 && even_odd && rgb == RED);
 
     // Wavo Dev's too, which only its flavor builds in.
     let dev = [
@@ -544,11 +543,8 @@ mod tests {
       include_str!("../assets/status-icon/dev/warning.svg"),
       include_str!("../assets/status-icon/dev/meeting.svg"),
     ];
-    for svg in dev {
-      let TrayIcon::Path { size, d, even_odd } = TrayIcon::from_svg(svg).unwrap() else {
-        unreachable!()
-      };
-      assert!(size == 18.0 && even_odd && !d.is_empty());
+    for (i, svg) in dev.into_iter().enumerate() {
+      check(TrayIcon::from_svg(svg).unwrap(), i == 4);
     }
   }
 
