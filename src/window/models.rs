@@ -1,11 +1,12 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Settings › Models: every model wavo has in one list, searched and filtered by language,
-//! ranked for that language as wavo measured them, the ones not measured, those with too many
-//! errors and those without punctuation folded under rows of their own. A row ends in what it
-//! offers (Download, Use, the download's ring) and its ⋯ menu, which a right-click opens too; a
-//! click only selects, several with ⌘ or ⇧, to delete together. Also the downloads themselves,
-//! and which model transcribes ([Pick]).
+//! ranked for that language as wavo measured them, those without punctuation last, the ones not
+//! measured and those with too many errors folded under rows of their own. A row ends in an icon
+//! that does what it offers, as System Settings' voices (download, the download's ring to stop
+//! it, use, in use), and its ⋯ menu, which a right-click opens too; a click only selects,
+//! several with ⌘ or ⇧, to delete together. Also the downloads themselves, and which model
+//! transcribes ([Pick]).
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -18,8 +19,8 @@ use std::time::{Duration, Instant};
 use nimbo::a11y::Role;
 use nimbo::{
   Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, Item, LinePattern, List,
-  ListResponse, Localized, Menu, Picker, Point, Rect, Selection, Style, TextStyle, Tone, Ui, alpha,
-  grow, open, paths, px, t, tn,
+  ListResponse, Localized, Menu, Picker, PlainButtonStyle, Point, Rect, Selection, Style,
+  TextStyle, Tone, Ui, alpha, grow, open, paths, px, t, tn,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -42,14 +43,13 @@ const LANG: &str = "model-lang";
 /// A fold's key in the list, past every model's ([model_key]).
 const FOLD: u64 = 1 << 32;
 /// The plate's room around its rows, where a selected row's corners round as the sidebar's; a
-/// row's sides inside it, and the ⋯ column's width.
+/// row's sides inside it.
 const INSET: f32 = 6.0;
 const ROW_X: f32 = 10.0;
-const MORE_W: f32 = 24.0;
-/// Three dots in a circle, as SF Symbols' ellipsis.circle: a row's menu.
-const MORE: Icon =
-  Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
-    .symbol("ellipsis.circle");
+/// The box of a row's icons, theirs and ⋯'s, their ink 20 points across: nimbo's circles stroked
+/// [STROKE] wide fall on whole pixels in it.
+const GLYPH: f32 = 24.0;
+const STROKE: f32 = 1.5;
 /// A bolt, as SF Symbols' bolt.fill, after a speed.
 const BOLT: Icon = Icon::filled("M14.24 1.78 6.68 13.26H12.14L10.46 22.22 18.02 10.74H12.56Z");
 const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.down");
@@ -217,14 +217,6 @@ fn plain_fits(lang: &str, m: &ModelInfo) -> bool {
   punctuated.min_by(f32::total_cmp).is_none_or(|best| best > USABLE || best >= wer * 2.0)
 }
 
-/// [plain_fits] in `lang`, in any of its languages with all of them (`""`).
-fn plain_fits_in(lang: &str, m: &ModelInfo) -> bool {
-  match lang {
-    "" => m.langs.iter().any(|l| plain_fits(l, m)),
-    l => plain_fits(l, m),
-  }
-}
-
 /// Whether models were measured in `lang` but none of them is usable there ([USABLE]).
 fn none_usable(lang: &str) -> bool {
   let measured = hub::MODELS.iter().any(|m| m.wer(lang).is_some());
@@ -380,8 +372,6 @@ enum Fold {
   Other,
   /// Too many errors in it ([USABLE]).
   Poor,
-  /// Lowercase without punctuation where a model with it does as well ([plain_fits]).
-  Plain,
 }
 
 /// A row of the list.
@@ -419,31 +409,16 @@ enum Act {
   Fold(Fold),
 }
 
-/// The widths of a row's end in this theme's fonts: the speed's, and the column of what it
-/// offers, as wide as the widest of Download, Retry, Use and In Use.
-#[derive(Clone, Copy)]
-struct Cols {
-  speed: f32,
-  end: f32,
-}
-
-impl Cols {
-  fn new(ui: &mut Ui) -> Self {
-    let t = ui.theme();
-    let small = TextStyle::new(t.small(), t.secondary()).nowrap();
-    let speed = ["8.8×", "88×"].map(|x| ui.measure(x, small)).into_iter().fold(0.0, f32::max);
-    let (h, pad) = (t.sizes().control_h(), 2.0 * t.button_padding(ControlSize::Regular));
-    let text = TextStyle::new(t.font(), t.text()).nowrap();
-    let labels = [t!("Download"), t!("Retry"), t!("Use")];
-    let button = labels.map(|l| (ui.measure(l.as_str(), text) + pad).max(h));
-    let in_use = ui.measure(t!("In Use").as_str(), text) + 16.0;
-    let end = button.into_iter().fold(in_use, f32::max);
-    Self { speed: (speed + 11.0).ceil(), end: end.ceil() }
-  }
+/// The width of a row's speed in this theme's fonts, so the bolts line up from row to row.
+fn speed_w(ui: &mut Ui) -> f32 {
+  let t = ui.theme();
+  let small = TextStyle::new(t.small(), t.secondary()).nowrap();
+  let w = ["8.8×", "88×"].map(|x| ui.measure(x, small)).into_iter().fold(0.0, f32::max);
+  (w + 11.0).ceil()
 }
 
 /// How a row shows: its name's and caption's styles, white on the accent while it is selected in
-/// the focused list ([inks], as the sidebar's), and its end's widths.
+/// the focused list ([inks], as the sidebar's), and its speed's width.
 #[derive(Clone, Copy)]
 struct Look {
   label: TextStyle,
@@ -451,7 +426,7 @@ struct Look {
   ink: Color,
   dim: Color,
   lit: bool,
-  cols: Cols,
+  speed: f32,
 }
 
 /// A row: the padding, a name and a caption, and nimbo's 2 points between.
@@ -547,30 +522,30 @@ impl Wavo {
     }
   }
 
-  /// The models of `lang` that the search finds, by [rank] with `best` first; while it finds
-  /// all, the ones of a [Fold] under its row. Where a model goes doesn't hang on whether it is on
-  /// disk, downloading or used: the list never moves under the person.
+  /// The models of `lang` that the search finds, by [rank] with `best` first and those without
+  /// punctuation after the rest; while it finds all, the ones of a [Fold] under its row. Where a
+  /// model goes doesn't hang on whether it is on disk, downloading or used: the list never moves
+  /// under the person.
   fn lines(&mut self, lang: &'static str, best: Option<&str>) -> Vec<Line> {
     let search = self.models.search.trim().to_owned();
     let mut shown: Vec<&'static ModelInfo> = engine::models()
       .filter(|m| lang.is_empty() || m.langs.contains(&lang))
       .filter(|m| finds(&search, m))
       .collect();
-    shown.sort_by_key(|m| rank(lang, best, m));
+    shown.sort_by_key(|m| (Some(m.name) != best, !m.punctuated, rank(lang, best, m)));
     if !search.is_empty() {
       return shown.into_iter().map(Line::Model).collect();
     }
 
     let measured = shown.iter().any(|m| measure(lang, m).is_some());
     let fold = |m: &ModelInfo| match () {
-      _ if !m.punctuated && !plain_fits_in(lang, m) => Some(Fold::Plain),
       _ if unusable(lang, m) => Some(Fold::Poor),
       _ if measured && measure(lang, m).is_none() => Some(Fold::Other),
       _ => None,
     };
     let mut lines: Vec<Line> =
       shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)).collect();
-    for f in [Fold::Other, Fold::Poor, Fold::Plain] {
+    for f in [Fold::Other, Fold::Poor] {
       let them: Vec<&'static ModelInfo> =
         shown.iter().copied().filter(|m| fold(m) == Some(f)).collect();
       if them.is_empty() {
@@ -606,7 +581,7 @@ impl Wavo {
   ) -> Option<Act> {
     let keys: Vec<u64> = lines.iter().map(Line::key).collect();
     let key = |i: usize| keys[i];
-    let (h, cols) = (row_h(ui, fs), Cols::new(ui));
+    let (h, speed) = (row_h(ui, fs), speed_w(ui));
     let mut sel = std::mem::take(&mut self.models.sel);
     let picked = |sel: &Selection| -> Vec<&'static ModelInfo> {
       lines.iter().filter(|l| sel.contains(l.key())).filter_map(Line::model).collect()
@@ -635,8 +610,8 @@ impl Wavo {
         let (ink, dim) = inks(ui, row, !on);
         let (label, caption) = (fs.label().color(ink), fs.caption().color(dim));
         let lit = row.selected && on;
-        let look = Look { label, caption, ink, dim, lit, cols };
-        // The controls in the row's inks too: its buttons' labels, ⋯, the badge.
+        let look = Look { label, caption, ink, dim, lit, speed };
+        // The controls in the row's inks too: the badge.
         if lit {
           ui.environment(ui.theme().with_text(ink).with_secondary(dim));
         }
@@ -669,9 +644,9 @@ impl Wavo {
     act
   }
 
-  /// A model's row: its name with Recommended (`why` on its hover), the caption or the download's
-  /// progress, its speed, what it offers and ⋯: the model's menu, or the menu of `several`
-  /// selected when it is one of them.
+  /// A model's row: its name with Recommended (`why` on its hover) and a triangle when it writes
+  /// without punctuation, the caption or the download's progress, its speed, the icon of what it
+  /// offers and ⋯: the model's menu, or the menu of `several` selected when it is one of them.
   fn model_line(
     &self,
     ui: &mut Ui,
@@ -689,6 +664,10 @@ impl Wavo {
       ui.col(Style::new().w(grow()).gap(2.0).clip(), |ui| {
         ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
           ui.text(pretty(m), look.label.line_limit(1));
+          if !m.punctuated {
+            plain_mark(ui, id.key("plain"), look.dim);
+          }
+
           if let Some(why) = why {
             ui.help(why).with_id(id.key("best")).row(Style::new().hit(), |ui| {
               ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
@@ -699,22 +678,21 @@ impl Wavo {
       });
       speed(ui, m, look);
       act = self.model_end(ui, look, m, state.as_ref());
-      ui.col(Style::new().w(px(MORE_W)).center(), |ui| {
-        let r = ui.help(t!("More").as_str()).id(("more", m.name)).icon_button(MORE);
-        let at = r.clicked.then(|| ui.rect(r.id)).flatten();
-        let at = at.map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        let menu = || match several.iter().any(|x| x.name == m.name) {
-          true => self.models_menu(several),
-          false => self.model_menu(m),
-        };
-        act = ui.context_menu_at(r.id, at, menu).or(act.take());
-      });
+      let more = Id::of(("more", m.name));
+      let clicked = glyph(ui, more, Icon::MORE, look.dim, t!("More").as_str());
+      let at = clicked.then(|| ui.rect(more)).flatten();
+      let at = at.map(|b| Point::new(b.x, b.y + b.h + 4.0));
+      let menu = || match several.iter().any(|x| x.name == m.name) {
+        true => self.models_menu(several),
+        false => self.model_menu(m),
+      };
+      act = ui.context_menu_at(more, at, menu).or(act.take());
     });
     act
   }
 
-  /// One line: the model's WER in `lang` (what it counts on hover), else its languages; no
-  /// punctuation; its size; ANE where it runs on the Neural Engine. While it downloads its
+  /// One line: the model's WER in `lang` (what it counts on hover), else its languages; its
+  /// size; ANE where it runs on the Neural Engine. While it downloads its
   /// progress; after a failure the error in red on two lines, whole on hover.
   fn model_caption(
     &self,
@@ -757,10 +735,6 @@ impl Wavo {
         None => ui.text(model_languages(m), s),
       }
 
-      if !m.punctuated {
-        ui.text(t!(" · no punctuation"), s);
-      }
-
       ui.text(format!(" · {}{}", size_text(m.size), if ane { " · " } else { "" }), s);
       if ane {
         let ui = ui.with_id(id.key("ane")).help(t!("Runs on the Apple Neural Engine").as_str());
@@ -769,8 +743,9 @@ impl Wavo {
     });
   }
 
-  /// What a model's row offers, in its column: Download (Retry after a failure), the download's
-  /// ring with its stop, Use, or In Use.
+  /// The icon of what a model's row offers, one column of them: the accent cloud to download
+  /// it (again after a failure), the download's ring to stop it, a circle to use it, the
+  /// accent's check while in use.
   fn model_end(
     &self,
     ui: &mut Ui,
@@ -778,50 +753,38 @@ impl Wavo {
     m: &'static ModelInfo,
     state: Option<&Download>,
   ) -> Option<Act> {
-    let w = look.cols.end;
     let t = ui.theme();
-    let mut act = None;
-    let pad = 2.0 * t.button_padding(ControlSize::Regular);
-    // Every button as wide as the column, its label centred.
-    let button = |ui: &mut Ui, id: (&str, &str), text: &str| {
-      let label = |ui: &mut Ui, s: TextStyle| {
-        ui.row(Style::new().w(px(w - pad)).center(), |ui| ui.text(text, s.nowrap()));
-      };
-      ui.a11y_label(text).id(id).button(label).clicked
-    };
-    ui.row(Style::new().w(px(w)).center(), |ui| match state {
+    // White on the accent of a selected row.
+    let accent = if look.lit { look.ink } else { t.accent() };
+    match state {
       Some(Download::Running { done, total, .. }) => {
         let k = *done as f32 / (*total).max(1) as f32;
-        act = stop_ring(ui, look, m, Some(k));
+        stop_ring(ui, look, m, Some(k))
       }
-      Some(Download::Preparing) => act = stop_ring(ui, look, m, None),
+      Some(Download::Preparing) => stop_ring(ui, look, m, None),
       Some(Download::Failed(_)) => {
-        if button(ui, ("download", m.name), t!("Retry").as_str()) {
-          act = Some(Act::Download(vec![m]));
-        }
+        let tip = t!("Retry Download");
+        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, &tip);
+        get.then(|| Act::Download(vec![m]))
       }
       None if !self.on_disk(m) => {
-        if button(ui, ("download", m.name), t!("Download").as_str()) {
-          act = Some(Act::Download(vec![m]));
-        }
+        let tip = t!("Download");
+        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, &tip);
+        get.then(|| Act::Download(vec![m]))
       }
       None if self.dictates(m) => {
-        let ink = TextStyle::new(t.font(), look.dim).nowrap();
-        ui.id(("in-use", m.name)).row(
-          Style::new().gap(4.0).align(Align::Center, Align::Center),
-          |ui| {
-            ui.icon(Icon::CHECK.stroke(2.4), 13.0, look.dim);
-            ui.text(t!("In Use"), ink);
-          },
-        );
+        let (id, tip) = (Id::of(("in-use", m.name)), t!("In Use"));
+        let draw = move |f: &mut Frame, r: Rect| Icon::CHECK_CIRCLE.draw(f, r, accent);
+        let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).hit();
+        ui.help(tip.as_str()).with_id(id).canvas(s, draw);
+        ui.a11y_label(&tip).a11y(id, Role::StaticText);
+        None
       }
       None => {
-        if button(ui, ("use", m.name), t!("Use").as_str()) {
-          act = Some(Act::Use(m));
-        }
+        let used = glyph(ui, Id::of(("use", m.name)), Icon::CIRCLE, look.dim, t!("Use").as_str());
+        used.then_some(Act::Use(m))
       }
-    });
-    act
+    }
   }
 
   /// A fold's row: what it holds and how many, a chevron where the rows have ⋯; a click opens or
@@ -846,10 +809,6 @@ impl Wavo {
         tn!("{n} more, not measured in {lang}", "{n} more, not measured in {lang}", n, lang = name),
       ),
       Fold::Poor => (t!("Too many errors in {lang}", lang = name), tn!("{n} more", "{n} more", n)),
-      Fold::Plain => (
-        t!("Without punctuation").to_string(),
-        tn!("{n} more, they write lowercase", "{n} more, they write lowercase", n),
-      ),
     };
     let here = them.iter().filter(|m| self.on_disk(m)).count();
     if here > 0 {
@@ -866,7 +825,7 @@ impl Wavo {
         ui.text(&caption, look.caption.line_limit(1));
       });
       let icon = if open { CHEVRON_DOWN } else { Icon::CHEVRON_RIGHT };
-      let slot = Style::new().w(px(MORE_W)).center();
+      let slot = Style::new().w(px(GLYPH)).center();
       ui.col(slot, |ui| ui.icon(icon.stroke(2.0), 13.0, look.dim));
     });
     b.clicked.then_some(Act::Fold(fold))
@@ -902,31 +861,16 @@ impl Wavo {
     }
   }
 
-  /// A model's menu, its ⋯'s and its row's: Download (Stop or Retry), or Use, Show in Finder;
-  /// Model Page; Delete…, off with the reason over it while in use.
+  /// A model's menu, its ⋯'s and its row's: what its icon doesn't do. Show in Finder, Model
+  /// Page; Delete…, off with the reason over it while in use; not on disk, Model Page alone.
   fn model_menu(&self, m: &'static ModelInfo) -> Menu<Act> {
     let card = Item::button(Act::Card(m), t!("Model Page").as_str());
     if !self.on_disk(m) {
-      let first = match self.shell.download_state(m.name) {
-        Some(Download::Running { .. } | Download::Preparing) => {
-          Item::button(Act::Stop(vec![m]), t!("Stop Download").as_str())
-        }
-        Some(Download::Failed(_)) => {
-          Item::button(Act::Download(vec![m]), t!("Retry Download").as_str())
-        }
-        None => Item::button(Act::Download(vec![m]), t!("Download").as_str()),
-      };
-      return Menu::new(vec![first, card]);
+      return Menu::new(vec![card]);
     }
 
     let show = t!("Show in {app}", app = open::file_manager());
-    let default = self.active().is_some_and(|f| f.0.name == m.name);
-    let mut items = vec![
-      Item::button(Act::Use(m), t!("Use").as_str()).enabled(!default),
-      Item::button(Act::Reveal(m), &show),
-      card,
-      Item::Divider,
-    ];
+    let mut items = vec![Item::button(Act::Reveal(m), &show), card, Item::Divider];
     let kept = self.kept(m);
     if let Some(why) = &kept {
       items.push(Item::section(why.as_str()));
@@ -1038,14 +982,22 @@ impl Wavo {
   }
 }
 
-/// The model's speed, [times] and a bolt, in the secondary colour at the right of a slot `w`
-/// wide, so the bolts line up from row to row; empty for a model not measured; what it means on
-/// hover and for assistive technology.
+/// A small triangle after a model's name, in `ink`, that it writes lowercase without
+/// punctuation: said on its hover and to assistive technology.
+fn plain_mark(ui: &mut Ui, id: Id, ink: Color) {
+  let tip = t!("Writes in lowercase, without punctuation");
+  let draw = move |f: &mut Frame, r: Rect| Icon::WARNING.draw(f, r, ink);
+  ui.help(tip.as_str()).with_id(id).canvas(Style::new().w(px(13.0)).h(px(13.0)).hit(), draw);
+  ui.a11y_label(&tip).a11y(id, Role::StaticText);
+}
+
+/// The model's speed, [times] and a bolt, in the secondary colour at the right of a slot
+/// [Look::speed] wide, so the bolts line up from row to row; empty for a model not measured;
+/// what it means on hover and for assistive technology.
 fn speed(ui: &mut Ui, m: &ModelInfo, look: Look) {
   let (t, ink) = (ui.theme(), look.dim);
   let s = TextStyle::new(t.small(), ink).nowrap();
-  let slot =
-    Style::new().w(px(look.cols.speed)).h(px(16.0)).gap(4.0).align(Align::End, Align::Center);
+  let slot = Style::new().w(px(look.speed)).h(px(16.0)).gap(4.0).align(Align::End, Align::Center);
   let (Some(x), Some(text)) = (m.speed(), speed_text(m)) else {
     ui.row(slot, |_| {});
     return;
@@ -1070,16 +1022,29 @@ fn stop_ring(ui: &mut Ui, look: Look, m: &'static ModelInfo, k: Option<f32>) -> 
     true => (look.ink, alpha(look.ink, 0.3)),
     false => (t.accent(), t.line()),
   };
-  let stop = Id::of(("stop", m.name));
   let tip = t!("Stop the Download");
-  ui.help(tip.as_str()).with_id(stop).col(
-    Style::new().w(px(24.0)).h(px(24.0)).center().hit(),
-    |ui| {
-      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| ring(f, r, k, inks, true));
-    },
-  );
-  ui.a11y_label(&tip).a11y(stop, Role::Button);
-  ui.clicked(stop).then(|| Act::Stop(vec![m]))
+  // Its ink as wide as the other icons'.
+  let draw = move |f: &mut Frame, r: Rect| {
+    ring(f, Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), k, inks, true)
+  };
+  let stop = button(ui, Id::of(("stop", m.name)), &tip, draw);
+  stop.then(|| Act::Stop(vec![m]))
+}
+
+/// A row's icon button: `icon` stroked [STROKE] wide in `ink`, `tip` its name and its hover.
+fn glyph(ui: &mut Ui, id: Id, icon: Icon, ink: Color, tip: &str) -> bool {
+  button(ui, id, tip, move |f: &mut Frame, r: Rect| icon.stroke(STROKE).draw(f, r, ink))
+}
+
+/// A button `draw` draws in a box [GLYPH] square, fainter while pressed; `tip` its name and its
+/// hover.
+fn button(ui: &mut Ui, id: Id, tip: &str, draw: impl Fn(&mut Frame, Rect) + 'static) -> bool {
+  let down = ui.pressed(id);
+  let label = move |ui: &mut Ui, _: TextStyle| {
+    let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).opacity(if down { 0.5 } else { 1.0 });
+    ui.canvas(s, draw);
+  };
+  ui.button_style(&PlainButtonStyle).help(tip).a11y_label(tip).with_id(id).button(label).clicked
 }
 
 /// A download's ring in `r`: the track, the share `k` done from the top clockwise (a quarter
