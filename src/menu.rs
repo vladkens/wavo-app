@@ -316,7 +316,7 @@ pub fn menu(
     ]),
   }
 
-  if let Some(percent) = status.meetings.transcribing {
+  if let Some(&(_, percent)) = status.meetings.transcribing.as_ref() {
     let note = t!("Transcribing the meeting: {percent}%", percent);
     items.push(Item::button(Action::MeetingNote, &note).enabled(false));
   }
@@ -908,7 +908,7 @@ mod tests {
     assert_eq!(icon(&s, &list), Icon::Warning);
 
     // Transcribed after Stop: a line under Record Meeting; a failed one asks what to do with it.
-    s.meetings = Meetings { transcribing: Some(42), ..Meetings::default() };
+    s.meetings = Meetings { transcribing: Some((PathBuf::new(), 42)), ..Meetings::default() };
     let note = |items: &[Item<Action>]| {
       let note = items.iter().find(|i| i.action() == Some(&Action::MeetingNote));
       note.map(|i| (i.label().to_owned(), i.is_enabled()))
@@ -1010,7 +1010,7 @@ mod tests {
       let mics = (&devices[..], &usb, false);
       let meeting = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
       s.meeting = None;
-      s.meetings.transcribing = Some(40);
+      s.meetings.transcribing = Some((PathBuf::new(), 40));
       s.no_model = Some(NoModel::Gone { model: "Whisper Turbo".into() });
       let list = warnings(&System::default(), "f5", &s);
       let gone_pick = Pick { active: Some(0), other: Some(("Whisper Turbo".into(), false)) };

@@ -401,8 +401,8 @@ pub struct MeetingStatus {
 pub struct Meetings {
   /// Wavo died while they recorded: each waits for the person's Finish or Delete.
   pub unfinished: Vec<Unfinished>,
-  /// How much of the meeting being transcribed is done, in percent.
-  pub transcribing: Option<u8>,
+  /// The meeting being transcribed, and how much of it is done, in percent.
+  pub transcribing: Option<(PathBuf, u8)>,
   /// A stopped meeting waits for a model of meetings to download: the voice activity detector
   /// ([engine::detector]), or the diarizer ([engine::diarizer]).
   pub waits_for: Option<&'static ModelInfo>,
@@ -2533,7 +2533,7 @@ impl<O: TextOutput> Controller<O> {
       }),
       meetings: Meetings {
         unfinished: self.unfinished.clone(),
-        transcribing: self.transcription.as_ref().map(|t| t.files.percent()),
+        transcribing: self.transcription.as_ref().map(|t| (t.files.dir.clone(), t.files.percent())),
         waits_for: self.waits_for,
         failed: self.failed.clone(),
         last: self.last_meeting.clone(),

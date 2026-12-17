@@ -2176,6 +2176,32 @@ fn a_waiting_meeting_shows_its_download() {
   assert!(h.a11y().contains(" MB / "), "its progress");
 }
 
+/// The percent shows on the meeting the session transcribes, not on an older one that waits.
+#[test]
+fn the_percent_shows_on_the_meeting_transcribed() {
+  let home = Home::new("window-transcribing", &["parakeet-v3"]);
+  let older = home.meeting(90, &CALL[..2]);
+  let newer = home.meeting(30, &CALL[..2]);
+  for dir in [&older, &newer] {
+    let manifest = Manifest { state: State::Stopped, ..Manifest::load(dir).unwrap() };
+    manifest.save(dir).unwrap();
+  }
+
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let transcribing = Some((newer.clone(), 42));
+  let meetings = session::Meetings { transcribing, ..session::Meetings::default() };
+  let status = Status { meetings, ..Status::default() };
+  h.app_mut().update(&Settings::default(), &status, 0);
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  let said = |h: &Harness<Wavo>| h.a11y().matches("static text \"Transcribing… 42%\"").count();
+  click_with(&mut h, meeting_row(&older), Modifiers::empty(), false);
+  assert_eq!(said(&h), 1, "the newer row's: {}", h.a11y());
+  click_with(&mut h, meeting_row(&newer), Modifiers::empty(), false);
+  assert_eq!(said(&h), 2, "its row's and its page's: {}", h.a11y());
+}
+
 /// A two-hour meeting builds only the lines in view while it scrolls end to end, each frame in
 /// a few milliseconds.
 #[test]

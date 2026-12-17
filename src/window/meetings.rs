@@ -627,8 +627,8 @@ impl Wavo {
       let title = match (live, l.manifest.state) {
         (Some(_), _) => t!("Recording").to_string(),
         (None, State::Stopped | State::Transcribing) => {
-          match status.meetings.transcribing.filter(|_| oldest_stopped(list, &l.dir)) {
-            Some(p) => t!("Transcribing… {percent}%", percent = p),
+          match status.meetings.transcribing.as_ref().filter(|(d, _)| *d == l.dir) {
+            Some((_, p)) => t!("Transcribing… {percent}%", percent = p),
             None => t!("Waiting to transcribe").to_string(),
           }
         }
@@ -880,8 +880,8 @@ impl Wavo {
   /// for: its progress, or why it failed and Retry.
   fn waiting_page(&mut self, ui: &mut Ui, dir: &Path) {
     let t = ui.theme();
-    let percent =
-      self.status.meetings.transcribing.filter(|_| oldest_stopped(&self.meetings.list, dir));
+    let transcribing = self.status.meetings.transcribing.as_ref();
+    let percent = transcribing.filter(|(d, _)| d == dir).map(|&(_, p)| p);
     self.meeting_bar(ui, dir, Self::meeting_title);
     let waits = self.status.meetings.waits_for.filter(|_| percent.is_none());
     let state = waits.and_then(|m| self.shell.download_state(m.name));
@@ -1629,13 +1629,6 @@ fn line_steps(ui: &mut Ui, at: usize, count: usize) -> Option<isize> {
 fn line_note(ui: &mut Ui, i: usize, text: &str, style: TextStyle) {
   let top = if i == 0 { 0.0 } else { TURN_GAP };
   ui.col(Style::new().w(grow()).pads([top, BOX_X, 0.0, BOX_X]), |ui| ui.text(text, style));
-}
-
-/// Whether `dir` is the oldest meeting waiting to be transcribed: the one being transcribed.
-fn oldest_stopped(list: &[Listed], dir: &Path) -> bool {
-  let mut waiting =
-    list.iter().filter(|l| matches!(l.manifest.state, State::Stopped | State::Transcribing));
-  waiting.next_back().is_some_and(|l| l.dir == dir)
 }
 
 /// An hourglass: a meeting waiting to be transcribed.
