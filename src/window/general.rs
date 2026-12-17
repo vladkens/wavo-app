@@ -1,15 +1,14 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Settings › General: the seven settings, by what they are for (what records and in which
-//! language, the key, calls, the system), and the version, the links and the credits under them;
-//! the rest are under Advanced.
+//! language, the key, calls, the system); the rest are under Advanced, the version under About.
 
 use std::collections::BTreeMap;
 
 use nimbo::autostart::State as Autostart;
 use nimbo::{
   Align, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag, TextStyle, Ui, grow,
-  open, paths, t,
+  t,
 };
 use tracing::info;
 use wavo::hub::{self, ModelInfo};
@@ -17,39 +16,10 @@ use wavo::hub::{self, ModelInfo};
 use super::models::{pretty, rank, recommended, shown};
 use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
 use crate::audio::{self, Auto, Choice, Microphone, Transport};
-use crate::history::{RECORDINGS_DIR, Retention};
+use crate::history::Retention;
+use crate::mic_start;
 use crate::session::label;
 use crate::settings::{Activation, KEYBOARD, Settings, language_name};
-use crate::updater::{self, State as Update};
-use crate::{meeting, mic_start};
-
-const SOURCE: &str = "https://github.com/vladkens/wavo-app";
-const COFFEE: &str = "https://buymeacoffee.com/vladkens";
-const CREDITS: &str = "credits";
-/// The last of [ACKS], the one name to translate.
-const THE_MODELS: Localized = t!("The models");
-
-/// `(name, what, url)`.
-const ACKS: [(&str, Localized, &str); 6] = [
-  ("wavo", t!("Speech recognition on this machine"), "https://github.com/vladkens/wavo"),
-  ("nimbo", t!("The UI toolkit Wavo is drawn with"), "https://github.com/vladkens/nimbo"),
-  ("Handy", t!("The app that inspired Wavo"), "https://github.com/cjpais/Handy"),
-  (
-    "transcribe.cpp",
-    t!("The models’ GGUF conversions"),
-    "https://github.com/handy-computer/transcribe.cpp",
-  ),
-  (
-    "ggml",
-    t!("The tensor library and model format, by Georgi Gerganov and others"),
-    "https://github.com/ggml-org/ggml",
-  ),
-  (
-    THE_MODELS.key(),
-    t!("OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"),
-    "https://huggingface.co/handy-computer",
-  ),
-];
 
 // What Automatic does here ([audio::automatic]): macOS tells the built-in microphone from a
 // headset on its jack, and the lid; Windows tells USB and Bluetooth, and counts its board's sound
@@ -119,12 +89,11 @@ const RECORD_CALLS_HELP: Localized = t!(
   presses Record Meeting, unless a meeting already records. A recording you stop during a call \
   starts again only with the next call."
 );
-pub(super) const STOP_WITH_CALL_HELP: Localized = t!(
+const STOP_WITH_CALL_HELP: Localized = t!(
   "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
   you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
   of 20 s ends the call too."
 );
-pub(super) const NO_UPDATES: Localized = t!("This copy of Wavo doesn’t update itself.");
 
 fn retentions() -> [Tag<'static, Retention>; 4] {
   [
@@ -180,10 +149,10 @@ fn keyboard_languages(layouts: &[(String, String)]) -> Vec<(String, String)> {
 }
 
 impl Wavo {
-  /// The seven settings in four plates, the version and the links at the page's foot.
+  /// The seven settings in four plates, and nothing under them.
   pub(super) fn general(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
-    let page = Style::new().grow().pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
+    let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
     ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
       ui.col(page, |ui| {
         ui.form_section(&fs, "", |ui| {
@@ -201,17 +170,11 @@ impl Wavo {
         ui.form_section(&fs, Section::new("").footer(how), |ui| self.shortcut_row(ui, &fs));
         if cfg!(target_os = "macos") {
           ui.form_section(&fs, "", |ui| {
-            // The call's end stops it as Advanced › Stop recording when the call ends says.
-            let (help, caption) = match self.settings.meetings_stop_with_call {
-              true => (
-                format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}"),
-                t!("Starts with a call in any app and stops when the call ends."),
-              ),
-              false => (RECORD_CALLS_HELP.to_string(), t!("Starts with a call in any app.")),
-            };
+            let help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
             let id = Some(Id::of("record-calls-row").key("info"));
             let name = marked(t!("Record calls automatically"), Mark::Info(&help), id);
-            let row = FormRow::new(name).caption(caption);
+            let row = FormRow::new(name)
+              .caption(t!("Starts with a call in any app and stops when the call ends."));
             ui.form_row(&fs, row, |ui| {
               let mut on = self.settings.meetings_record_calls;
               if ui.id("record-calls").toggle(&mut on, ()).changed {
@@ -225,8 +188,6 @@ impl Wavo {
           self.login(ui, &fs);
           self.keep_row(ui, &fs);
         });
-        ui.spacer();
-        self.about(ui);
       });
     });
   }
@@ -467,7 +428,7 @@ impl Wavo {
   }
 
   /// What keeps the shortcut from working, or works against it: a single key no administrator
-  /// can allow, Secure Input, macOS's own use of 🌐. Here and in Setup's Try it.
+  /// can allow, Secure Input, macOS's own use of 🌐. Here and in Permissions' Try it.
   pub(super) fn shortcut_mark(&self) -> Mark<'static> {
     let note = match (self.access.secure_input, self.settings.hotkey == "fn") {
       (true, _) => Some(SECURE_INPUT_NOTE.as_str()),
@@ -531,119 +492,19 @@ impl Wavo {
     });
   }
 
-  /// How long the dictations stay, and the folder their recordings and the meetings are in, shown
-  /// in the file manager.
+  /// How long the dictations stay; its ⓘ says the meetings stay until deleted.
   fn keep_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let mut cur = self.settings.history_retention;
     let mut items = retentions().to_vec();
     items.extend(legacy(cur));
-    // The recordings' folder selected, the meetings' beside it; the data folder before either.
-    let dirs = [self.home.join(RECORDINGS_DIR), self.home.join(meeting::FOLDER)];
-    let dir = dirs.into_iter().find(|d| d.is_dir()).unwrap_or_else(|| self.home.clone());
-    let mut reveal = false;
-    // The link on a line of its own, the row's, as System Settings' links under a description.
-    let caption = |ui: &mut Ui, s: TextStyle| {
-      ui.col(Style::new().w(grow()).gap(2.0).align(Align::Start, Align::Start), |ui| {
-        ui.text(t!("Meetings stay until you delete them."), s);
-        let show = t!("Show Recordings in {app}", app = open::file_manager());
-        let ui = ui.help(&paths::display(&dir));
-        reveal = ui.id("reveal-data").link(show.as_str()).clicked;
-      });
-    };
-    let row = FormRow::new(t!("Keep dictations")).caption(caption);
+    let help = t!("Meetings stay until you delete them.");
+    let row = FormRow::new(marked(t!("Keep dictations"), Mark::Info(help.as_str()), None));
     ui.form_row(fs, row, |ui| {
       if ui.id("retention").picker(&mut cur, &items).changed {
         info!("settings: keep dictations {cur:?}");
         self.edit(move |s| s.history_retention = cur);
       }
     });
-    if reveal {
-      self.shell.reveal(&dir);
-    }
-  }
-
-  /// `Wavo 0.5.0`, under it what the updater does, and the links.
-  fn about(&mut self, ui: &mut Ui) {
-    let t = ui.theme();
-    let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
-    let line = format!("{} {}", crate::INFO.name(), crate::VERSION);
-    let update = self.shell.update_state();
-    // Check for Updates opens the update's window, as the menu's item did: in every state but
-    // a check running, where the state has no step of its own.
-    let check = Some(t!("Check for Updates"));
-    let (said, act) = match &update {
-      None => (Some(NO_UPDATES.to_string()), None),
-      Some(Update::Idle | Update::Relaunched(_)) => (None, check),
-      Some(Update::Checking) => (Some(t!("Checking…").to_string()), None),
-      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), check),
-      Some(Update::Available(r)) => {
-        let version = updater::shown(&r.version);
-        (Some(t!("{version} is available", version)), Some(t!("Update…")))
-      }
-      Some(Update::Downloading(r, p)) => {
-        let version = updater::shown(&r.version);
-        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), check)
-      }
-      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), check),
-      Some(Update::Failed(..)) => (Some(t!("Update failed").to_string()), Some(t!("Retry"))),
-    };
-    let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
-    ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.col(Style::new().w(grow()).gap(2.0), |ui| {
-        ui.text(line, small);
-        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
-          if let Some(said) = said {
-            ui.id("update-state").text(said, small);
-          }
-
-          if let Some(act) = act
-            && ui.id("updates").link(act.as_str()).clicked
-          {
-            self.shell.check_updates();
-          }
-        });
-      });
-      if ui.id(("link", "source")).link("GitHub").clicked {
-        self.shell.open_url(SOURCE);
-      }
-
-      if ui.id(("link", "coffee")).link(t!("Buy Me a Coffee").as_str()).clicked {
-        self.shell.open_url(COFFEE);
-      }
-
-      let r = ui.id(CREDITS).link(t!("Credits").as_str());
-      if r.clicked {
-        self.credits = !self.credits;
-      }
-
-      self.credits(ui, r.id);
-    });
-  }
-
-  /// What Wavo is made with, each a link, in a popover over Credits.
-  fn credits(&mut self, ui: &mut Ui, anchor: Id) {
-    let mut shown = self.credits;
-    let t = ui.theme();
-    let mut open = None;
-    ui.popover(anchor, &mut shown, |ui| {
-      ui.col(Style::new().w(nimbo::px(300.0)).gap(10.0), |ui| {
-        ui.text(t!("Acknowledgements"), TextStyle::new(t.bold(), t.text()));
-        for (name, what, url) in ACKS {
-          let label = if name == THE_MODELS.key() { THE_MODELS.as_str() } else { name };
-          ui.col(Style::new().w(grow()).gap(1.0), |ui| {
-            if ui.id(("link", name)).link(label).clicked {
-              open = Some(url);
-            }
-
-            ui.text(what, TextStyle::new(t.font().size(11.5), t.secondary()));
-          });
-        }
-      });
-    });
-    self.credits = shown;
-    if let Some(url) = open {
-      self.shell.open_url(url);
-    }
   }
 }
 

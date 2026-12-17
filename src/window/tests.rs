@@ -12,7 +12,7 @@ use nimbo::{Appearance, CMD, Event, Harness, Locale, Menu, Modifiers, NamedKey};
 use super::*;
 use crate::audio::Transport;
 use crate::engine::{Turn, Word};
-use crate::history::{Entry, RECORDINGS_DIR, local_time, now_ms};
+use crate::history::{Entry, local_time, now_ms};
 use crate::meeting::{Manifest, State};
 use crate::session::MeetingStatus;
 use crate::testing::TempDir;
@@ -360,6 +360,33 @@ fn model_row(name: &str) -> Id {
   Id::of(("model", m.name))
 }
 
+/// The five tabs fit the settings pane of the narrowest window in every language, each segment at
+/// least its name's width (the bar's share of it).
+#[test]
+fn five_tabs_fit_the_narrowest_window() {
+  let home = Home::new("window-tabs", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let (w, side) = (SIDE_MIN + DETAIL_MIN, SIDE_MIN);
+  h.resize(nimbo::Size::new(w, 600.0), 2.0);
+  h.app_mut().show(Page::Settings(Tab::General));
+  for (tag, _) in crate::LANGUAGES {
+    h.set_locale(Locale::Tag(tag), crate::LOCALES);
+    h.frame();
+    h.frame();
+    if let Some(dir) = std::env::var_os("WAVO_SHOTS") {
+      h.shot(&PathBuf::from(dir).join(format!("window-tabs-narrow-{tag}.png"))).unwrap();
+    }
+
+    let bar = h.rect(Id::of(TABS)).unwrap();
+    assert!(bar.x >= side + 8.0 && bar.x + bar.w <= w - 8.0, "{tag}: {bar:?}");
+    for i in 0..5 {
+      let r = h.rect(segment(TABS, i)).unwrap();
+      assert!(r.w > 40.0 && r.x >= bar.x && r.x + r.w <= bar.x + bar.w, "{tag} {i}: {r:?}");
+    }
+  }
+}
+
 #[test]
 fn the_gear_puts_the_settings_in_place_of_the_item() {
   let home = Home::new("window-gear", &["parakeet-v3"]);
@@ -368,7 +395,8 @@ fn the_gear_puts_the_settings_in_place_of_the_item() {
   assert_eq!((h.app().topic, h.app().tab), (Topic::Dictations, None));
   click(&mut h, Id::of(GEAR));
   assert_eq!(h.app().tab, Some(Tab::General));
-  for (i, tab) in [(1, Tab::Models), (2, Tab::Setup), (0, Tab::General)] {
+  let tabs = [(1, Tab::Models), (2, Tab::Permissions), (3, Tab::Advanced), (4, Tab::About)];
+  for (i, tab) in tabs.into_iter().chain([(0, Tab::General)]) {
     click(&mut h, segment(TABS, i));
     assert_eq!(h.app().tab, Some(tab));
   }
@@ -417,8 +445,8 @@ fn the_logo_sits_between_the_buttons_and_the_gear() {
   shot(&mut h, "plain");
 }
 
-/// A settings file from before the redesign loads into its values, and Advanced shows each of
-/// them as stored; a switch there changes its setting.
+/// A settings file from before the redesign loads into the values of the settings, a fixed one's
+/// dropped, and Advanced shows each as stored; its switch changes its setting.
 #[test]
 fn advanced_shows_an_older_files_values() {
   use crate::settings::{Activation, HudPosition, HudStyle};
@@ -438,62 +466,56 @@ fn advanced_shows_an_older_files_values() {
     (s.activation, s.hud_style, s.unload_after_minutes, s.hud_position),
     (Activation::HoldOrToggle, HudStyle::Gradient, Some(15), HudPosition::Top)
   );
-  assert!(s.keep_in_clipboard && s.show_transcription_time && !s.live_preview && !s.auto_update);
   assert_eq!(
     (s.meetings_model.as_deref(), s.meetings_language.as_str()),
     (Some("gigaam-v3"), "ru")
   );
+  let fixed = Settings::default();
+  let fixed = (fixed.keep_in_clipboard, fixed.show_transcription_time, fixed.meetings_echo);
+  assert_eq!((s.keep_in_clipboard, s.show_transcription_time, s.meetings_echo), fixed);
+  assert!(s.auto_update, "fixed: on");
 
   let fake = Fake::default();
-  fake.log().update = Some(updater::State::UpToDate);
   let mut h = home.harness(&fake, settings);
   // Tall enough for the whole page: the tree has what the scroll area shows.
-  h.resize(nimbo::Size::new(WIDTH, 1500.0), 2.0);
+  h.resize(nimbo::Size::new(WIDTH, 1000.0), 2.0);
   h.app_mut().show(Page::Settings(Tab::Advanced));
   h.frame();
   h.frame();
   let tree = h.a11y();
   for shown in [
     "\"Hold to talk, or tap to start and stop\"",
-    "switch \"Keep the text on the clipboard\" on",
+    "switch \"Paste automatically\" on",
     "\"Top of the screen\"",
     "\"Gradient\"",
-    "switch \"Show the text while speaking\" off",
-    "switch \"Show the transcription time\" on",
     "\"After 15 minutes\"",
     "\"GigaAM v3\"",
     "\"Russian\"",
-    "switch \"Remove echo from my track\" off",
-    "switch \"Check for updates\" off",
+    "\"System\"",
   ] {
     assert!(tree.contains(shown), "{shown} in\n{tree}");
   }
 
-  click(&mut h, Id::of("keep"));
-  click(&mut h, Id::of("auto-update"));
-  let log = fake.log();
-  assert!(!log.settings.keep_in_clipboard && log.settings.auto_update);
+  for gone in ["Keep the text on the clipboard", "Remove echo", "Check for updates"] {
+    assert!(!tree.contains(gone), "{gone}: fixed");
+  }
+
+  click(&mut h, Id::of("paste"));
+  assert!(!fake.log().settings.auto_paste);
 }
 
-/// General says what Advanced sets: how the key records under the shortcut, and whether the
-/// call's end stops a recording under Record calls automatically.
+/// General says how the key records under the shortcut, as Advanced › Activation sets it.
 #[test]
 fn general_says_what_advanced_sets() {
   let home = Home::new("window-general-says", &["parakeet-v3"]);
   let fake = Fake::default();
-  let settings = Settings {
-    activation: crate::settings::Activation::PushToTalk,
-    meetings_stop_with_call: false,
-    ..Settings::default()
-  };
+  let settings =
+    Settings { activation: crate::settings::Activation::PushToTalk, ..Settings::default() };
   let mut h = home.harness(&fake, settings);
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
   let tree = h.a11y();
   assert!(tree.contains("\"Hold to talk.\""), "{tree}");
-  if cfg!(target_os = "macos") {
-    assert!(tree.contains("\"Starts with a call in any app.\""), "{tree}");
-  }
 }
 
 /// General has the seven settings, by name, in their order.
@@ -559,14 +581,14 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
   h.frame();
 }
 
-/// The footer says when this copy doesn't update itself and offers the check in every other state
-/// but a check running; the folder link shows the recordings.
+/// About says when this copy doesn't update itself and offers the check in every other state but
+/// a check running; its folders show the data home and the models' cache.
 #[test]
-fn the_footer_says_what_the_updater_does() {
-  let home = Home::new("window-footer", &["parakeet-v3"]);
+fn about_says_what_the_updater_does() {
+  let home = Home::new("window-about", &["parakeet-v3"]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
-  h.app_mut().show(Page::Settings(Tab::General));
+  h.app_mut().show(Page::Settings(Tab::About));
   h.frame();
   let said = h.text(Id::of("update-state"));
   assert_eq!(said, Some("This copy of Wavo doesn’t update itself."));
@@ -586,8 +608,14 @@ fn the_footer_says_what_the_updater_does() {
 
   click(&mut h, Id::of("updates"));
   assert_eq!(fake.log().checks, 1);
-  click(&mut h, Id::of("reveal-data"));
-  assert_eq!(fake.log().revealed, [home.dir.path().join(RECORDINGS_DIR)]);
+  click(&mut h, Id::of("data-folder"));
+  click(&mut h, Id::of("models-folder"));
+  assert_eq!(fake.log().revealed, [home.dir.path(), home.hub.root()]);
+  // Tall enough for the acknowledgements at the page's end.
+  h.resize(nimbo::Size::new(WIDTH, 1400.0), 2.0);
+  h.frame();
+  click(&mut h, Id::of(("link", "ggml")));
+  assert_eq!(fake.log().urls, ["https://github.com/ggml-org/ggml"]);
 }
 
 /// A click on a row selects it and uses nothing; Use uses the model, and nothing moves.
@@ -1130,11 +1158,11 @@ fn a_long_meeting_scrolls_in_view_only() {
   assert!(mean < Duration::from_millis(16), "{mean:?} a frame");
 }
 
-/// At first launch Setup asks for what is missing: a click on Allow… asks the system, Open
+/// At first launch Permissions asks for what is missing: a click on Allow… asks the system, Open
 /// Settings… once the system won't ask again; System Audio and pasting too, on macOS.
 #[test]
-fn setup_asks_for_what_is_missing() {
-  let home = Home::new("window-setup", &[]);
+fn permissions_ask_for_what_is_missing() {
+  let home = Home::new("window-permissions", &[]);
   let fake = Fake::default();
   let none = Access {
     accessibility: false,
@@ -1146,7 +1174,7 @@ fn setup_asks_for_what_is_missing() {
   };
   fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
-  h.app_mut().show(Page::Settings(Tab::Setup));
+  h.app_mut().show(Page::Settings(Tab::Permissions));
   h.frame();
   let label = |h: &Harness<Wavo>, label| h.a11y().contains(&format!("button \"{label}\""));
   assert!(label(&h, "Allow…"), "{}", h.a11y());
@@ -1159,7 +1187,7 @@ fn setup_asks_for_what_is_missing() {
   }
 
   assert_eq!(fake.log().allowed, allowed);
-  click(&mut h, Id::of("setup-download"));
+  click(&mut h, Id::of("permissions-download"));
   assert_eq!(fake.log().downloads.len(), 1, "the recommended model");
 
   // Said no to: the system's pane.
@@ -1176,13 +1204,13 @@ fn setup_asks_for_what_is_missing() {
 /// A Mac account that isn't an administrator can't allow pasting: no button, and a single key,
 /// which needs it, is no shortcut that works; Try it says so under the key.
 #[test]
-fn setup_says_what_an_administrator_must_do() {
-  let home = Home::new("window-setup-admin", &["parakeet-v3"]);
+fn permissions_say_what_an_administrator_must_do() {
+  let home = Home::new("window-permissions-admin", &["parakeet-v3"]);
   let fake = Fake::default();
   let access = fake.access();
   fake.log().access = Some(Access { accessibility: false, needs_admin: true, ..access });
   let mut h = home.harness(&fake, Settings { hotkey: "fn".into(), ..Settings::default() });
-  h.app_mut().show(Page::Settings(Tab::Setup));
+  h.app_mut().show(Page::Settings(Tab::Permissions));
   h.frame();
   if cfg!(target_os = "macos") {
     assert!(h.rect(Id::of("allow-paste")).is_none(), "nothing to click");
@@ -1250,7 +1278,7 @@ fn every_page_renders() {
     shot(&mut h, &format!("voice-{look}"));
     h.key(NamedKey::Escape, Modifiers::empty());
     h.frame();
-    for tab in [Tab::General, Tab::Models, Tab::Setup, Tab::Advanced] {
+    for tab in [Tab::General, Tab::Models, Tab::Permissions, Tab::Advanced, Tab::About] {
       h.app_mut().show(Page::Settings(tab));
       h.frame();
       shot(&mut h, &format!("{}-{look}", format!("{tab:?}").to_lowercase()));
@@ -1270,14 +1298,14 @@ fn every_page_renders() {
     let settings = Settings { model: Some("parakeet-ultra".into()), ..Settings::default() };
     let mut h = first_run.harness(&fake, settings);
     h.event(Event::Appearance(appearance));
-    h.app_mut().show(Page::Settings(Tab::Setup));
+    h.app_mut().show(Page::Settings(Tab::Permissions));
     h.frame();
     shot(&mut h, &format!("first-run-{look}"));
     h.app_mut().show(Page::Meetings);
     h.frame();
     shot(&mut h, &format!("no-meetings-{look}"));
 
-    // Not an administrator, the microphone said no to, a single key, no tray icon.
+    // Not an administrator, the microphone said no to, a single key, no tray icon, no updater.
     let fake = Fake::default();
     fake.log().access = Some(Access {
       accessibility: false,
@@ -1291,12 +1319,12 @@ fn every_page_renders() {
     let settings = Settings { hotkey: "fn".into(), ..Settings::default() };
     let mut h = home.harness(&fake, settings);
     h.event(Event::Appearance(appearance));
-    h.app_mut().show(Page::Settings(Tab::Setup));
+    h.app_mut().show(Page::Settings(Tab::Permissions));
     h.frame();
-    shot(&mut h, &format!("setup-blocked-{look}"));
-    h.app_mut().show(Page::Settings(Tab::General));
+    shot(&mut h, &format!("permissions-blocked-{look}"));
+    h.app_mut().show(Page::Settings(Tab::About));
     h.frame();
-    shot(&mut h, &format!("general-no-updates-{look}"));
+    shot(&mut h, &format!("about-no-updates-{look}"));
   }
 }
 
@@ -1457,6 +1485,8 @@ fn not_translated(dictations: &[(&str, i64)]) -> Vec<String> {
   names.extend(crate::LANGUAGES.map(|l| l.1.to_owned()));
   names.push(crate::VERSION.to_owned());
   names.extend(["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Option", "ANE"].map(Into::into));
+  // What Wavo is made with, under About.
+  names.extend(["wavo", "nimbo", "Handy", "transcribe.cpp", "ggml"].map(Into::into));
   names
 }
 
@@ -1471,8 +1501,8 @@ fn every_text_on_every_page_is_marked() {
   let fake = Fake::default();
   let mut allowed = not_translated(&dictations);
   allowed.push(nimbo::paths::display(home.hub.root()));
-  // The folder Show in Finder shows, as its help.
-  allowed.push(nimbo::paths::display(&home.dir.path().join(RECORDINGS_DIR)));
+  // The data folder About's Show in Finder shows, as its help.
+  allowed.push(nimbo::paths::display(home.dir.path()));
   let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
   let mut found = Vec::new();
   let mut h = home.harness(&fake, Settings::default());
@@ -1482,8 +1512,9 @@ fn every_text_on_every_page_is_marked() {
     Page::Meetings,
     Page::Settings(Tab::General),
     Page::Settings(Tab::Models),
-    Page::Settings(Tab::Setup),
+    Page::Settings(Tab::Permissions),
     Page::Settings(Tab::Advanced),
+    Page::Settings(Tab::About),
   ];
   for text in crate::testing::unmarked(&h.a11y(), &allowed) {
     found.push(format!("dictations: {text:?}"));

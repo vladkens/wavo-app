@@ -1,8 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! Settings › Setup, the steps of the first launch and the place to come back to when something
-//! stops: what the system allows Wavo, the tray icon where the desktop shows none, the model and
-//! its download, and a field to try the key in, with what keeps the key from working.
+//! Settings › Permissions, the steps of the first launch and the place to come back to when
+//! something stops: what the system allows Wavo, the tray icon where the desktop shows none, the
+//! model and its download, and a field to try the key in, with what keeps the key from working.
 
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::{
@@ -53,13 +53,13 @@ fn left(done: u64, total: u64, rate: Option<f64>) -> Option<String> {
 }
 
 impl Wavo {
-  pub(super) fn setup(&mut self, ui: &mut Ui) {
+  pub(super) fn permissions(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
     // The step's circle alone, no tile under it.
     let fs = fs.with_tile(Style::new().w(px(22.0)).h(px(22.0)).center());
     let t = ui.theme();
     let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(6.0);
-    ui.id(("page", Tab::Setup as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+    ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
       ui.col(page, |ui| {
         let intro = t!(
           "Hold a key, speak, let go — the text lands where you type.\nWavo needs these to work. \
@@ -216,7 +216,7 @@ impl Wavo {
           let label = if failed { t!("Retry") } else { t!("Download") };
           if ui
             .button_style(&BorderedProminentButtonStyle)
-            .id("setup-download")
+            .id("permissions-download")
             .button(label.as_str())
             .clicked
           {
@@ -227,7 +227,7 @@ impl Wavo {
         }
         false => ui,
       };
-      if ui.id("setup-change").button(t!("Change…").as_str()).clicked {
+      if ui.id("permissions-change").button(t!("Change…").as_str()).clicked {
         go = Some(false);
       }
     });
@@ -261,7 +261,7 @@ impl Wavo {
     ui.col(Style::new().w(grow()).pads([14.0, 2.0, 0.0, 2.0]).gap(8.0), |ui| {
       ui.text(t!("Try it"), TextStyle::new(t.bold(), t.text()));
       ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
-        // Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
+        // Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
         let say = t!("Click the field, hold {key} and speak.", key);
         ui.col(Style::new().w(grow()), |ui| ui.id("try-say").text(say, s));
         self.shortcut(ui);

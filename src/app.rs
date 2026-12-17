@@ -321,8 +321,8 @@ fn start(
     proxy().post(|_| _ = with_app(App::update_tick));
   }
 
-  // Nothing is asked at launch: Setup's buttons ask. Never at a launch at login. Where the desktop
-  // shows no tray icon, the window is the only way in.
+  // Nothing is asked at launch: Permissions' buttons ask. Never at a launch at login. Where the
+  // desktop shows no tray icon, the window is the only way in.
   let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
   let missing = !app.accessibility && !needs_admin() || app.mic() != Access::Granted || no_model;
@@ -368,7 +368,7 @@ fn start(
   watch_calls();
 
   if missing {
-    proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Setup))));
+    proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Permissions))));
   }
 
   Ok(())
@@ -441,7 +441,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
     Action::Warning(Warn::Accessibility | Warn::Microphone) => {
-      open_window(main, Some(Page::Settings(Tab::Setup)))
+      open_window(main, Some(Page::Settings(Tab::Permissions)))
     }
     Action::Warning(Warn::SecureInput | Warn::Hotkey) => {
       open_window(main, Some(Page::Settings(Tab::General)))
@@ -592,7 +592,7 @@ fn allow(pane: Pane) {
       with_window(Wavo::access_changed);
     }
     Pane::Microphone if permissions::microphone() == Access::NotDetermined => request_microphone(),
-    // Setup's Allow…: the pane lists the app only once the system asked.
+    // Permissions' Allow…: the pane lists the app only once the system asked.
     Pane::SystemAudio if permissions::system_audio() == Access::NotDetermined => {
       with_app(|app| app.asked_system_audio = true);
       request_system_audio();
