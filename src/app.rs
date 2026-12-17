@@ -1480,6 +1480,11 @@ impl window::Shell for AppShell {
   }
 
   fn history(&self, req: Request) {
+    // A meeting from the window downloads its models, as one from the tray does.
+    if req == Request::StartMeeting {
+      proxy().post(|_| _ = with_app(|app| app.pull_meetings()));
+    }
+
     let handle = self.handle.clone();
     spawn("history", move || match handle.request(req.clone()) {
       Ok(()) => with_window(move |prefs| prefs.history_done(&req)),
