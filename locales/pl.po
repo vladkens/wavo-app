@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 18:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Polish\n"
@@ -2137,11 +2137,6 @@ msgstr "Sprawdzanie…"
 msgid "Up to date"
 msgstr "Masz najnowszą wersję"
 
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "{name} – informacje"
-
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
 msgstr "Sprawdź uaktualnienia"
@@ -2286,12 +2281,20 @@ msgid "Resume My Microphone"
 msgstr "Wznów mój mikrofon"
 
 #: src/window/meetings.rs
+msgid "Stops by itself when the call ends."
+msgstr "Zatrzyma się samo po zakończeniu rozmowy."
+
+#: src/window/meetings.rs
 msgid "The text by speaker appears here once the meeting is transcribed."
 msgstr "Tekst według rozmówców pojawi się tutaj po transkrypcji spotkania."
 
 #: src/window/meetings.rs
-msgid "Stops by itself when the call ends."
-msgstr "Zatrzyma się samo po zakończeniu rozmowy."
+msgid "What is said appears here as it is transcribed."
+msgstr "To, co zostanie powiedziane, pojawi się tutaj w miarę transkrypcji."
+
+#: src/window/meetings.rs
+msgid "Voices on the other side are told apart once the recording stops."
+msgstr "Głosy drugiej strony zostaną rozróżnione po zatrzymaniu nagrywania."
 
 #: src/window/meetings.rs
 msgid "Waiting for the speech detector to download"
@@ -2905,3 +2908,7 @@ msgstr "Dyktuj tutaj"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Gotowe po pobraniu modelu"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "{name} – informacje"

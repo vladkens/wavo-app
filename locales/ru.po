@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 18:16+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -2128,11 +2128,6 @@ msgstr "Проверка…"
 msgid "Up to date"
 msgstr "Обновлений нет"
 
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "О программе {name}"
-
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
 msgstr "Проверить"
@@ -2277,12 +2272,20 @@ msgid "Resume My Microphone"
 msgstr "Возобновить мой микрофон"
 
 #: src/window/meetings.rs
+msgid "Stops by itself when the call ends."
+msgstr "Запись остановится сама, когда звонок закончится."
+
+#: src/window/meetings.rs
 msgid "The text by speaker appears here once the meeting is transcribed."
 msgstr "Текст по говорящим появится здесь, когда встреча будет расшифрована."
 
 #: src/window/meetings.rs
-msgid "Stops by itself when the call ends."
-msgstr "Запись остановится сама, когда звонок закончится."
+msgid "What is said appears here as it is transcribed."
+msgstr "Сказанное появляется здесь по мере расшифровки."
+
+#: src/window/meetings.rs
+msgid "Voices on the other side are told apart once the recording stops."
+msgstr "Голоса собеседников будут разделены, когда запись остановится."
 
 #: src/window/meetings.rs
 msgid "Waiting for the speech detector to download"
@@ -2901,3 +2904,7 @@ msgstr "Диктуйте сюда"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Заработает после загрузки модели"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "О программе {name}"
