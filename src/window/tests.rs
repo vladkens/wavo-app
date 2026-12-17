@@ -1871,7 +1871,9 @@ fn the_rows_scroll_clear_of_the_floating_foot() {
     (meetings::LIST, "meetings-more", meeting_row(&dirs[7])),
   ];
   for (i, (list, more, last)) in lists.into_iter().enumerate() {
+    // The totals' size read: the capsule as wide as it stays.
     click(&mut h, segment(TOPICS, i));
+    sized(&mut h);
     let (side, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(Id::of((more, "capsule"))).unwrap());
     let (left, right) = (foot.x - side.x, side.x + side.w - foot.x - foot.w);
     assert!((left - right).abs() < 1.0 && left > 15.0, "centred, its own width: {foot:?}");
@@ -1898,8 +1900,7 @@ fn the_rows_scroll_clear_of_the_floating_foot() {
   // As wide as the sidebar gets: the totals on one line.
   h.app_mut().side = 1.0;
   h.resize(nimbo::Size::new(1400.0, 360.0), 2.0);
-  h.frame();
-  h.frame();
+  sized(&mut h);
   let tree = h.a11y();
   let one = |s: &str| s.contains(" meetings · ") && s.contains(" KB · since ");
   assert!(tree.split('"').any(one), "{tree}");
