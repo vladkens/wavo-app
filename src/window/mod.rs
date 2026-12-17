@@ -2,10 +2,11 @@
 
 //! Wavo's one window: a sidebar with Dictations or Meetings, searched and grouped by day, and the
 //! one selected at the right; the gear puts the settings there instead, as tabs (General, Models,
-//! Setup). The window shows a copy of the settings and the session's status, which the shell keeps
-//! current ([Wavo::update]), and reaches the app only through [Shell]: tests run it in nimbo's
-//! harness with a fake one.
+//! Setup, Advanced). The window shows a copy of the settings and the session's status, which the
+//! shell keeps current ([Wavo::update]), and reaches the app only through [Shell]: tests run it in
+//! nimbo's harness with a fake one.
 
+mod advanced;
 mod dictations;
 mod general;
 mod meetings;
@@ -75,6 +76,7 @@ pub enum Tab {
   General,
   Models,
   Setup,
+  Advanced,
 }
 
 /// What the window opens on: a list, or a settings tab.
@@ -91,12 +93,16 @@ fn topics() -> [Tag<'static, Topic>; 2] {
   ]
 }
 
-fn tabs() -> [Tag<'static, Tab>; 3] {
-  [
-    Tag::new(Tab::General, t!("General").as_str()),
-    Tag::new(Tab::Models, t!("Models").as_str()),
-    Tag::new(Tab::Setup, t!("Setup").as_str()),
-  ]
+/// The settings' tabs by their names.
+const TAB_NAMES: [(Tab, nimbo::Localized); 4] = [
+  (Tab::General, t!("General")),
+  (Tab::Models, t!("Models")),
+  (Tab::Setup, t!("Setup")),
+  (Tab::Advanced, t!("Advanced")),
+];
+
+fn tabs() -> [Tag<'static, Tab>; 4] {
+  TAB_NAMES.map(|(tab, name)| Tag::new(tab, name.as_str()))
 }
 
 /// One window, the toolbar unified with the title bar; it fits a 13-inch MacBook Air.
@@ -651,12 +657,20 @@ impl Wavo {
     });
   }
 
-  /// The tabs in the bar's middle over the tab's page.
+  /// The tabs in the bar's middle over the tab's page, each as wide as the longest name with room
+  /// either side ("Дополнительно" too) while the page leaves room for them.
   fn settings_page(&mut self, ui: &mut Ui, tab: Tab) {
+    // The names as [Segments] draws them.
+    let t = ui.theme();
+    let s = TextStyle::new(t.font().size(12.5).weight(nimbo::Weight::Medium), t.text());
+    let widest = TAB_NAMES.iter().map(|n| ui.measure(n.1.as_str(), s)).fold(0.0, f32::max);
+    let (n, w) = (TAB_NAMES.len() as f32, ui.size().w);
+    let room = w - (self.side * w).clamp(SIDE_MIN, SIDE_MAX) - 2.0 * PAGE_X;
+    let width = ((widest + 20.0) * n + 2.0 * (n + 1.0)).clamp(300.0, room.max(300.0));
     let mut cur = tab;
     ui.toolbar(|ui| {
       ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
-        ui.col(Style::new().w(px(300.0)), |ui| {
+        ui.col(Style::new().w(px(width)), |ui| {
           ui.picker_style(&Segments).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs())
         });
       });
@@ -666,6 +680,7 @@ impl Wavo {
       Tab::General => self.general(ui),
       Tab::Models => self.models(ui),
       Tab::Setup => self.setup(ui),
+      Tab::Advanced => self.advanced(ui),
     }
   }
 }

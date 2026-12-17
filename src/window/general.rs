@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Settings › General: the seven settings, by what they are for (what records and in which
-//! language, the key, calls, the system), and the version, the links and the credits under them.
+//! language, the key, calls, the system), and the version, the links and the credits under them;
+//! the rest are under Advanced.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +19,7 @@ use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
 use crate::audio::{self, Auto, Choice, Microphone, Transport};
 use crate::history::{RECORDINGS_DIR, Retention};
 use crate::session::label;
-use crate::settings::{KEYBOARD, Settings, language_name};
+use crate::settings::{Activation, KEYBOARD, Settings, language_name};
 use crate::updater::{self, State as Update};
 use crate::{meeting, mic_start};
 
@@ -118,12 +119,12 @@ const RECORD_CALLS_HELP: Localized = t!(
   presses Record Meeting, unless a meeting already records. A recording you stop during a call \
   starts again only with the next call."
 );
-const STOP_WITH_CALL_HELP: Localized = t!(
+pub(super) const STOP_WITH_CALL_HELP: Localized = t!(
   "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
   you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
   of 20 s ends the call too."
 );
-const NO_UPDATES: Localized = t!("This copy of Wavo doesn’t update itself.");
+pub(super) const NO_UPDATES: Localized = t!("This copy of Wavo doesn’t update itself.");
 
 fn retentions() -> [Tag<'static, Retention>; 4] {
   [
@@ -191,15 +192,26 @@ impl Wavo {
           self.model_row(ui, &fs);
         });
 
-        let tap = t!("Hold to talk, or tap once to start and again to stop.");
-        ui.form_section(&fs, Section::new("").footer(tap), |ui| self.shortcut_row(ui, &fs));
+        // How the key records, as Advanced › Activation has it.
+        let how = match self.settings.activation {
+          Activation::HoldOrToggle => t!("Hold to talk, or tap once to start and again to stop."),
+          Activation::PushToTalk => t!("Hold to talk."),
+          Activation::Toggle => t!("Tap once to start and again to stop."),
+        };
+        ui.form_section(&fs, Section::new("").footer(how), |ui| self.shortcut_row(ui, &fs));
         if cfg!(target_os = "macos") {
           ui.form_section(&fs, "", |ui| {
-            let help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
+            // The call's end stops it as Advanced › Stop recording when the call ends says.
+            let (help, caption) = match self.settings.meetings_stop_with_call {
+              true => (
+                format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}"),
+                t!("Starts with a call in any app and stops when the call ends."),
+              ),
+              false => (RECORD_CALLS_HELP.to_string(), t!("Starts with a call in any app.")),
+            };
             let id = Some(Id::of("record-calls-row").key("info"));
             let name = marked(t!("Record calls automatically"), Mark::Info(&help), id);
-            let row = FormRow::new(name)
-              .caption(t!("Starts with a call in any app and stops when the call ends."));
+            let row = FormRow::new(name).caption(caption);
             ui.form_row(&fs, row, |ui| {
               let mut on = self.settings.meetings_record_calls;
               if ui.id("record-calls").toggle(&mut on, ()).changed {
@@ -443,7 +455,6 @@ impl Wavo {
     self.edit(move |s| s.model = Some(name.to_owned()));
   }
 
-  /// The recorder and its reset; a cleared value keeps the hotkey: the app needs one.
   /// The shortcut, and under it what keeps it from working.
   fn shortcut_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let mark = self.shortcut_mark();

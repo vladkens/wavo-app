@@ -381,6 +381,85 @@ fn the_gear_puts_the_settings_in_place_of_the_item() {
   assert_eq!(h.app().tab, None, "the gear again");
 }
 
+/// A settings file from before the redesign loads into its values, and Advanced shows each of
+/// them as stored; a switch there changes its setting.
+#[test]
+fn advanced_shows_an_older_files_values() {
+  use crate::settings::{Activation, HudPosition, HudStyle};
+
+  let home = Home::new("window-advanced", &["parakeet-v3", "gigaam-v3"]);
+  let file = home.dir.path().join(crate::settings::FILE);
+  let old = r#"{"schema_version": 1, "hotkey": "right_option", "activation": "hold_or_toggle",
+    "auto_paste": true, "keep_in_clipboard": true, "unload_after_minutes": 15,
+    "hud_position": "top", "hud_style": "gradient", "live_preview": false,
+    "show_transcription_time": true, "meetings_model": "gigaam-v3", "meetings_language": "ru",
+    "meetings_echo": false, "auto_update": false}"#;
+  std::fs::write(&file, old).unwrap();
+  let (settings, warning) = Settings::load(&file);
+  assert_eq!(warning, None);
+  let s = &settings;
+  assert_eq!(
+    (s.activation, s.hud_style, s.unload_after_minutes, s.hud_position),
+    (Activation::HoldOrToggle, HudStyle::Gradient, Some(15), HudPosition::Top)
+  );
+  assert!(s.keep_in_clipboard && s.show_transcription_time && !s.live_preview && !s.auto_update);
+  assert_eq!(
+    (s.meetings_model.as_deref(), s.meetings_language.as_str()),
+    (Some("gigaam-v3"), "ru")
+  );
+
+  let fake = Fake::default();
+  fake.log().update = Some(updater::State::UpToDate);
+  let mut h = home.harness(&fake, settings);
+  // Tall enough for the whole page: the tree has what the scroll area shows.
+  h.resize(nimbo::Size::new(WIDTH, 1500.0), 2.0);
+  h.app_mut().show(Page::Settings(Tab::Advanced));
+  h.frame();
+  h.frame();
+  let tree = h.a11y();
+  for shown in [
+    "\"Hold to talk, or tap to start and stop\"",
+    "switch \"Keep the text on the clipboard\" on",
+    "\"Top of the screen\"",
+    "\"Gradient\"",
+    "switch \"Show the text while speaking\" off",
+    "switch \"Show the transcription time\" on",
+    "\"After 15 minutes\"",
+    "\"GigaAM v3\"",
+    "\"Russian\"",
+    "switch \"Remove echo from my track\" off",
+    "switch \"Check for updates\" off",
+  ] {
+    assert!(tree.contains(shown), "{shown} in\n{tree}");
+  }
+
+  click(&mut h, Id::of("keep"));
+  click(&mut h, Id::of("auto-update"));
+  let log = fake.log();
+  assert!(!log.settings.keep_in_clipboard && log.settings.auto_update);
+}
+
+/// General says what Advanced sets: how the key records under the shortcut, and whether the
+/// call's end stops a recording under Record calls automatically.
+#[test]
+fn general_says_what_advanced_sets() {
+  let home = Home::new("window-general-says", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let settings = Settings {
+    activation: crate::settings::Activation::PushToTalk,
+    meetings_stop_with_call: false,
+    ..Settings::default()
+  };
+  let mut h = home.harness(&fake, settings);
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let tree = h.a11y();
+  assert!(tree.contains("\"Hold to talk.\""), "{tree}");
+  if cfg!(target_os = "macos") {
+    assert!(tree.contains("\"Starts with a call in any app.\""), "{tree}");
+  }
+}
+
 /// General has the seven settings, by name, in their order.
 #[test]
 fn general_has_seven_settings() {
@@ -1135,7 +1214,7 @@ fn every_page_renders() {
     shot(&mut h, &format!("voice-{look}"));
     h.key(NamedKey::Escape, Modifiers::empty());
     h.frame();
-    for tab in [Tab::General, Tab::Models, Tab::Setup] {
+    for tab in [Tab::General, Tab::Models, Tab::Setup, Tab::Advanced] {
       h.app_mut().show(Page::Settings(tab));
       h.frame();
       shot(&mut h, &format!("{}-{look}", format!("{tab:?}").to_lowercase()));
@@ -1368,6 +1447,7 @@ fn every_text_on_every_page_is_marked() {
     Page::Settings(Tab::General),
     Page::Settings(Tab::Models),
     Page::Settings(Tab::Setup),
+    Page::Settings(Tab::Advanced),
   ];
   for text in crate::testing::unmarked(&h.a11y(), &allowed) {
     found.push(format!("dictations: {text:?}"));
