@@ -14,9 +14,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use nimbo::{
-  Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
-  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextField,
-  TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
+  Align, Button, ButtonRole, CMD, ContentMarginPlacement, ControlSize, FileDialog, Float, Icon, Id,
+  Item, Key, List, ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Shadow, Style,
+  TextAlignment, TextField, TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow,
+  mix, open, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub;
@@ -563,43 +564,82 @@ pub(super) enum Foot {
   Progress(String, Option<f32>),
 }
 
-/// Under a list: its `foot` at the left, the list's own ⋯ (`more`, its id) at the right: where
-/// the ⋯'s menu opens when it was clicked, and whether the note's link was.
+/// How far a sidebar's floating foot ([list_foot]) is from its sides and bottom.
+const FOOT_INSET: f32 = 10.0;
+
+/// Where a list's room for its foot goes ([foot_room]): around its rows and its scrollbar.
+pub(super) const UNDER: ContentMarginPlacement = ContentMarginPlacement::Automatic;
+
+/// The capsule's id of the foot whose ⋯ is `more`.
+fn capsule_id(more: &str) -> Id {
+  Id::of((more, "capsule"))
+}
+
+/// The room a list leaves at its end for its floating foot, whose ⋯ is `more` ([list_foot]):
+/// the foot as this frame lays it out and its inset, so the last row scrolls clear of it.
+pub(super) fn foot_room(ui: &mut Ui, more: &str) -> f32 {
+  let id = capsule_id(more);
+  ui.settle(id);
+  ui.rect(id).map_or(40.0, |r| r.h) + FOOT_INSET
+}
+
+/// A floating capsule over a list, as Telegram's bar: the menus' white, or a step above the dark
+/// sidebar, the rows under it showing faintly; a hairline edge and a soft shadow.
+fn capsule(ui: &Ui) -> Style {
+  const INK: nimbo::Color = [0.0, 0.0, 0.0, 1.0];
+  let t = ui.theme();
+  let (fill, edge, shadow) = match t.scheme().is_dark() {
+    true => (alpha(mix(t.panel(), t.text(), 0.08), 0.95), alpha(t.text(), 0.14), alpha(INK, 0.5)),
+    false => (alpha(t.menu(), 0.95), alpha(INK, 0.1), alpha(INK, 0.12)),
+  };
+  let s = Style::new().bg(fill).radius(20.0).border(0.5, edge);
+  s.shadow(Shadow::new(2.0, 14.0, shadow)).hit()
+}
+
+/// Over the bottom of a sidebar's list, floating in a capsule inset [FOOT_INSET]: its `foot`
+/// centred, the list's own ⋯ (`more`, its id) at its end; the list scrolls under it
+/// ([foot_room]). Where the ⋯'s menu opens when it was clicked, and whether the note's link was.
 pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
   let t = ui.theme();
-  let small = TextStyle::new(t.font().size(11.0), t.secondary());
+  let small = TextStyle::new(t.font().size(11.0), t.secondary()).alignment(TextAlignment::Center);
   let (mut at, mut link) = (None, false);
-  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
-  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, 8.0, 6.0, INSET + ROW_X]).gap(6.0);
-  ui.row(s.align(Align::Start, Align::Center), |ui| {
-    let lines = Style::new().w(grow()).min_w(0.0).gap(1.0);
-    ui.id((more, "foot")).col(lines, |ui| match foot {
-      Foot::Lines(a, b) => {
-        ui.text(a, small.line_limit(1));
-        if !b.is_empty() {
-          ui.text(b, small.line_limit(1));
+  // As much room before the lines as the ⋯ takes after them: centred in the capsule.
+  let side = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
+  let float = Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::BOTTOM);
+  let wrap = Style::new().w(grow()).pads([0.0, FOOT_INSET, FOOT_INSET, FOOT_INSET]);
+  let s = capsule(ui).w(grow()).min_h(40.0).pad(6.0).gap(6.0);
+  ui.float(float).col(wrap, |ui| {
+    ui.with_id(capsule_id(more)).row(s.align(Align::Start, Align::Center), |ui| {
+      ui.el(Style::new().w(px(side)));
+      let lines = Style::new().w(grow()).min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
+      ui.id((more, "foot")).col(lines, |ui| match foot {
+        Foot::Lines(a, b) => {
+          ui.text(a, small.line_limit(1));
+          if !b.is_empty() {
+            ui.text(b, small.line_limit(1));
+          }
         }
-      }
-      Foot::Note { text, failed, link: l } => {
-        if *failed {
-          ui.help(text);
-        }
+        Foot::Note { text, failed, link: l } => {
+          if *failed {
+            ui.help(text);
+          }
 
-        ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
-        if let Some(l) = l {
-          let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
-          ui.col(s, |ui| {
-            link = ui.control_size(ControlSize::Small).id((more, "link")).link(l).clicked
-          });
+          ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
+          if let Some(l) = l {
+            let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
+            ui.col(s, |ui| {
+              link = ui.control_size(ControlSize::Small).id((more, "link")).link(l).clicked
+            });
+          }
         }
-      }
-      Foot::Progress(text, k) => {
-        ui.text(text, small.line_limit(1));
-        ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
-      }
+        Foot::Progress(text, k) => {
+          ui.text(text, small.line_limit(1));
+          ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
+        }
+      });
+      let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
+      at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
     });
-    let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
-    at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
   });
   (at, link)
 }
@@ -967,8 +1007,9 @@ impl Wavo {
     let rows = List::new(entries.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
     let style = if grey { &GREY_ROWS } else { &ROWS };
-    let meta = meta_style(ui);
-    let ui_list = ui.list_style(style).a11y_label(&t!("Dictations")).id(LIST);
+    let (meta, room) = (meta_style(ui), foot_room(ui, "dictations-more"));
+    let ui_list = ui.list_style(style).content_margins([0.0, 0.0, room, 0.0], UNDER);
+    let ui_list = ui_list.a11y_label(&t!("Dictations")).id(LIST);
     let r = rows.row_style(row_style).show(ui_list, |ui, row| {
       let e = &entries[row.index];
       let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);

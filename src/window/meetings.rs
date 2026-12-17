@@ -22,10 +22,10 @@ use nimbo::{
 use tracing::warn;
 
 use super::dictations::{
-  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon, date_of,
-  day_head, day_note, day_title, empty_page, empty_state, folded, inks, item_error, list_foot,
-  list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field, show_in,
-  thousands, title_block, to_second,
+  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, UNDER, body, compact, copy_icon, date_of,
+  day_head, day_note, day_title, empty_page, empty_state, folded, foot_room, inks, item_error,
+  list_foot, list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field,
+  show_in, thousands, title_block, to_second,
 };
 use super::models::{Download, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
@@ -534,8 +534,9 @@ impl Wavo {
     let rows = List::new(found.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
     let style = if grey { &GREY_ROWS } else { &ROWS };
-    let meta = meta_style(ui);
-    let ui_list = ui.list_style(style).a11y_label(&t!("Meetings")).id(LIST);
+    let (meta, room) = (meta_style(ui), foot_room(ui, "meetings-more"));
+    let ui_list = ui.list_style(style).content_margins([0.0, 0.0, room, 0.0], UNDER);
+    let ui_list = ui_list.a11y_label(&t!("Meetings")).id(LIST);
     let mut recording = false;
     let r = rows.row_style(row_style).show(ui_list, |ui, row| {
       let l = &list[found[row.index]];

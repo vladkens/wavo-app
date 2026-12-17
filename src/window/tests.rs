@@ -1802,6 +1802,52 @@ fn a_drag_anywhere_in_the_page_selects_the_text() {
   assert_eq!((a.min(b), a.max(b)), (0, "Pick the words from here to there.".len()));
 }
 
+/// Scrolls the list `id` down to its end.
+fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
+  let r = h.rect(id).unwrap();
+  let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0);
+  let (delta, mods) = (nimbo::Point::new(0.0, -5_000.0), Modifiers::empty());
+  let momentum = nimbo::Phase::None;
+  for phase in [nimbo::Phase::Began, nimbo::Phase::Ended] {
+    h.event(Event::Scroll { pos, delta, precise: true, phase, momentum, mods });
+    h.frame();
+  }
+
+  h.frame();
+}
+
+/// The lists' foot floats over their end in a capsule inset from the sidebar's sides and bottom:
+/// the rows go on under it, and the last one scrolls clear of it.
+#[test]
+fn the_rows_scroll_clear_of_the_floating_foot() {
+  let home = Home::new("window-foot-float", &["parakeet-v3"]);
+  let ids = home.dictations(SPOKEN);
+  let dirs: Vec<PathBuf> = (0..8).map(|i| home.meeting(30 + i * 20, CALL)).collect();
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let size = h.size();
+  h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
+  h.frame();
+  h.frame();
+  let lists = [
+    (dictations::LIST, "dictations-more", dictation_row(ids[0])),
+    (meetings::LIST, "meetings-more", meeting_row(&dirs[7])),
+  ];
+  for (i, (list, more, last)) in lists.into_iter().enumerate() {
+    click(&mut h, segment(TOPICS, i));
+    let (side, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(Id::of((more, "capsule"))).unwrap());
+    let (left, right) = (foot.x - side.x, side.x + side.w - foot.x - foot.w);
+    assert!((left - 10.0).abs() < 0.5 && (right - 10.0).abs() < 0.5, "{side:?} {foot:?}");
+    assert!((360.0 - foot.y - foot.h - 10.0).abs() < 0.5, "10 over the bottom: {foot:?}");
+    assert!(side.y + side.h > foot.y + foot.h, "the list goes on under it: {side:?} {foot:?}");
+    assert!(h.rect(last).is_none_or(|r| r.y + r.h > foot.y), "{more}: rows under it");
+    scroll_to_end(&mut h, Id::of(list));
+    assert!(h.scroll(Id::of(list)).unwrap().offset.y > 0.0, "{more}: scrolled");
+    let row = h.rect(last).unwrap();
+    assert!(row.y + row.h <= foot.y, "{more}: the last row clears it: {row:?} {foot:?}");
+  }
+}
+
 /// Under the list: how many, how long, their size and since when; its ⋯ has Export, Import and
 /// Delete All, the panels in Downloads; an export's progress and end take the totals' place, the
 /// archive shown in the file manager from there.
@@ -2195,6 +2241,14 @@ fn every_state_renders_in_the_lists() {
     shot(&mut h, &format!("dictations-search-{look}"));
     h.app_mut().dictations.search.clear();
     h.set_focus(Some(Id::of(dictations::LIST)));
+    h.frame();
+    // A short window: the rows under the foot, then the last one clear of it.
+    let size = h.size();
+    h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
+    shot(&mut h, &format!("dictations-short-{look}"));
+    scroll_to_end(&mut h, Id::of(dictations::LIST));
+    shot(&mut h, &format!("dictations-end-{look}"));
+    h.resize(size, 2.0);
     h.frame();
 
     h.app_mut().show(Page::Meetings);
