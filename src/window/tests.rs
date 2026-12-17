@@ -441,59 +441,82 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
-/// The app's icon and name in the sidebar's bar, big: between the window's buttons and the gear,
-/// clear of both in the narrowest sidebar and narrower; at the bar's start without the buttons
-/// (off macOS). With `WAVO_SHOTS` set, written there as `window-logo-*.png`.
+/// The window `w` wide, its sidebar `side` of it, from the start: the sidebar's width as laid
+/// out.
+fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {
+  let size = h.size();
+  h.app_mut().side = side / w;
+  h.resize(nimbo::Size::new(w, size.h), 2.0);
+  h.frame();
+  h.frame();
+  h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET
+}
+
+/// wavo's wordmark in the sidebar's bar: centred between the window's buttons and the gear,
+/// clear of both, 30 high where there is room and lower in proportion where there isn't, never
+/// squashed; at the bar's start without the buttons (off macOS); read as "Wavo".
 #[test]
 fn the_logo_sits_between_the_buttons_and_the_gear() {
   let home = Home::new("window-logo", &["parakeet-v3"]);
   let fake = Fake::default();
-  let mut h = home.harness(&fake, Settings::default());
-  let size = h.size();
-  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
-  h.frame();
-  h.frame();
-  let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
-  let lights = mac_titlebar("Wavo", false).buttons.unwrap();
-  let (start, end) = (lights.x + lights.w, gear.x);
-  assert!(logo.x >= start + 8.0 && logo.x + logo.w <= end - 8.0, "{logo:?} {lights:?} {gear:?}");
-  let mid = logo.x + logo.w / 2.0;
-  assert!((mid - (start + end) / 2.0).abs() < 8.0, "centred: {logo:?} {lights:?} {gear:?}");
-  assert!(logo.h >= 32.0, "big: {logo:?}");
-  assert!(h.a11y().contains("\"Wavo\""), "Wavo, not Wavo Dev: {}", h.a11y());
-  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
-  let shot = |h: &mut Harness<Wavo>, name: &str| {
-    if let Some(dir) = &dir {
-      std::fs::create_dir_all(dir).unwrap();
-      h.shot(&dir.join(format!("window-logo-{name}.png"))).unwrap();
-    }
-  };
-  shot(&mut h, "narrow");
-
-  // Narrower still (the panes share what there is): the name smaller, then gone; the icon stays,
-  // clear of both.
-  let mut widths = Vec::new();
-  for w in [660.0, 640.0, 600.0, 520.0] {
-    h.resize(nimbo::Size::new(w, size.h), 2.0);
-    h.frame();
+  // The window's buttons as a window with a toolbar has them.
+  let lights = mac_titlebar("Wavo", true).buttons.unwrap();
+  let (w, hi, _) = LOGO.rgba();
+  let ratio = w as f32 / hi as f32;
+  // Sidebars of 400, 300 and 240, and narrower than the window's least (the panes share it).
+  let mut heights = Vec::new();
+  for (w, side) in
+    [(1000.0, 400.0), (1000.0, 300.0), (SIDE_MIN + DETAIL_MIN, SIDE_MIN), (520.0, 0.0)]
+  {
+    let mut h = home.harness(&fake, Settings::default());
+    let width = sidebar_at(&mut h, w, side);
+    assert!(side == 0.0 || (width - side).abs() < 1.0, "{w}: a sidebar of {width}");
     let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
-    assert!(logo.x >= start + 8.0 && logo.x + logo.w <= gear.x - 8.0, "{w}: {logo:?} {gear:?}");
-    assert_eq!(logo.h, LOGO_SIDE, "{w}: the icon");
-    widths.push(logo.w);
+    let (start, end) = (lights.x + lights.w, gear.x);
+    assert!(logo.x >= start + 8.0 - 0.01 && logo.x + logo.w <= end - 8.0 + 0.01, "{w}: {logo:?}");
+    let mid = logo.x + logo.w / 2.0;
+    assert!((mid - (start + end) / 2.0).abs() < 0.5, "{w}: centred: {logo:?} {gear:?}");
+    assert!((logo.y + logo.h / 2.0 - 26.0).abs() < 0.5, "{w}: on the buttons' middle: {logo:?}");
+    assert!((logo.w - logo.h * ratio).abs() <= 0.5, "{w}: in proportion: {logo:?}");
+    heights.push(logo.h);
   }
 
-  let [smaller, smallest, .., gone] = widths[..] else { unreachable!() };
-  assert!(LOGO_SIDE < smallest && smallest < smaller && smaller < logo.w, "{widths:?} {logo:?}");
-  assert_eq!(gone, LOGO_SIDE, "no name");
-  shot(&mut h, "icon");
-
-  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+  let [h400, h300, h240, narrower] = heights[..] else { unreachable!() };
+  assert_eq!((h400, h300), (30.0, 30.0), "{heights:?}");
+  assert!((21.0..24.0).contains(&h240) && 0.0 < narrower && narrower < h240, "{heights:?}");
+  let mut h = home.harness(&fake, Settings::default());
+  assert!(h.a11y().contains("\"Wavo\""), "{}", h.a11y());
   h.set_titlebar(None);
-  h.frame();
-  h.frame();
+  sidebar_at(&mut h, 1000.0, 300.0);
   let logo = h.rect(Id::of(LOGO_ID)).unwrap();
-  assert_eq!(logo.x, INSET, "at the start");
-  shot(&mut h, "plain");
+  assert_eq!((logo.x, logo.h), (INSET, 30.0), "at the start");
+}
+
+/// The wordmark in sidebars of 240, 300 and 400, and off macOS, in both appearances. With
+/// `WAVO_SHOTS` set (`make shots`), written there as `window-logo-*.png`.
+#[test]
+fn every_state_renders_the_logo() {
+  let home = Home::new("window-logo-shots", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let fake = Fake::default();
+    let mut h = home.harness(&fake, Settings::default());
+    h.event(Event::Appearance(appearance));
+    let sides = [(SIDE_MIN + DETAIL_MIN, SIDE_MIN, "240"), (1000.0, 300.0, "300")];
+    for (w, side, name) in [sides[0], sides[1], (1000.0, 400.0, "400"), (1000.0, 300.0, "plain")] {
+      if name == "plain" {
+        h.set_titlebar(None);
+      }
+
+      sidebar_at(&mut h, w, side);
+      sized(&mut h);
+      if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+        h.shot(&dir.join(format!("window-logo-{name}-{look}.png"))).unwrap();
+      }
+    }
+  }
 }
 
 /// A settings file from before the redesign loads into the values of the settings, a fixed one's
@@ -1822,8 +1845,10 @@ fn a_drag_anywhere_in_the_page_selects_the_text() {
   assert_eq!((a.min(b), a.max(b)), (0, "Pick the words from here to there.".len()));
 }
 
-/// Turns the wheel down at `pos` until what is under it is at its end.
-fn wheel_down(h: &mut Harness<Wavo>, pos: nimbo::Point) {
+/// Scrolls the list `id` down to its end.
+fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
+  let r = h.rect(id).unwrap();
+  let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0);
   let (delta, mods) = (nimbo::Point::new(0.0, -5_000.0), Modifiers::empty());
   let momentum = nimbo::Phase::None;
   for phase in [nimbo::Phase::Began, nimbo::Phase::Ended] {
@@ -1834,57 +1859,49 @@ fn wheel_down(h: &mut Harness<Wavo>, pos: nimbo::Point) {
   h.frame();
 }
 
-/// Scrolls the list `id` down to its end.
-fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
-  let r = h.rect(id).unwrap();
-  wheel_down(h, nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0));
-}
-
-/// The lists' foot floats over their end in a capsule as wide as its text and ⋯, centred, 10
-/// over the sidebar's bottom: the rows go on under it, a click on it stays there, the wheel over
-/// it scrolls the list, and the last row scrolls clear of it. Wide enough, the totals are one
-/// line.
+/// The lists' foot: across the sidebar at its bottom, under the list, its text centred in the
+/// sidebar; the last row scrolls whole above it. Wide enough, the totals are one line.
 #[test]
-fn the_rows_scroll_clear_of_the_floating_foot() {
-  let home = Home::new("window-foot-float", &["parakeet-v3"]);
+fn the_foot_sits_under_the_list_its_text_centred() {
+  let home = Home::new("window-foot-flat", &["parakeet-v3"]);
   let ids = home.dictations(SPOKEN);
   let dirs: Vec<PathBuf> = (0..8).map(|i| home.meeting(30 + i * 20, CALL)).collect();
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let size = h.size();
   h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
-  h.frame();
-  h.frame();
   let lists = [
     (dictations::LIST, "dictations-more", dictation_row(ids[0])),
     (meetings::LIST, "meetings-more", meeting_row(&dirs[7])),
   ];
   for (i, (list, more, last)) in lists.into_iter().enumerate() {
-    // The totals' size read: the capsule as wide as it stays.
+    // The totals' size read: the foot's text as it stays.
     click(&mut h, segment(TOPICS, i));
     sized(&mut h);
-    let (side, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(Id::of((more, "capsule"))).unwrap());
-    let (left, right) = (foot.x - side.x, side.x + side.w - foot.x - foot.w);
-    assert!((left - right).abs() < 1.0 && left > 15.0, "centred, its own width: {foot:?}");
-    assert!((360.0 - foot.y - foot.h - 10.0).abs() < 0.5, "10 over the bottom: {foot:?}");
-    assert!(side.y + side.h > foot.y + foot.h, "the list goes on under it: {side:?} {foot:?}");
-    assert!(h.rect(last).is_none_or(|r| r.y + r.h > foot.y), "{more}: rows under it");
-
-    // A click on it reaches no row; the wheel over it scrolls the list.
-    let chosen = |h: &Harness<Wavo>| {
-      let keys = |s: &nimbo::Selection| s.keys().collect::<Vec<_>>();
-      (keys(&h.app().dictations.selected), keys(&h.app().meetings.selected), h.app().tab)
-    };
-    let before = chosen(&h);
-    let at = nimbo::Point::new(foot.x + 6.0, foot.y + foot.h / 2.0);
-    h.click(at.x, at.y);
-    h.frame();
-    assert_eq!(chosen(&h), before, "{more}: the click stayed on it");
-    wheel_down(&mut h, at);
-    assert!(h.scroll(Id::of(list)).unwrap().offset.y > 0.0, "{more}: scrolled");
+    let side = h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET;
+    let (rows, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(dictations::foot_id(more)).unwrap());
+    assert!((foot.y + foot.h - 360.0).abs() < 0.5, "{more}: at the bottom: {foot:?}");
+    assert!(rows.y + rows.h <= foot.y, "{more}: under the list: {rows:?} {foot:?}");
+    assert!(foot.x == 0.0 && (foot.w - side).abs() < 0.5, "{more}: across: {foot:?} {side}");
+    let line = h.rect(Id::of((more, "line", 0))).unwrap();
+    let mid = line.x + line.w / 2.0;
+    assert!((mid - side / 2.0).abs() <= 1.0, "{more}: centred: {line:?} {side}");
+    assert!(h.rect(last).is_none_or(|r| r.y + r.h > rows.y + rows.h), "{more}: rows below");
+    scroll_to_end(&mut h, Id::of(list));
     let row = h.rect(last).unwrap();
-    assert!(row.y + row.h <= foot.y, "{more}: the last row clears it: {row:?} {foot:?}");
+    assert!(row.y + row.h <= foot.y, "{more}: the last row above it: {row:?} {foot:?}");
   }
+
+  // As narrow as the sidebar gets: each line whole, none cut short by the ⋯'s room.
+  h.app_mut().side = 0.0;
+  h.resize(nimbo::Size::new(680.0, 360.0), 2.0);
+  sized(&mut h);
+  let foot = h.rect(dictations::foot_id("meetings-more")).unwrap();
+  let more = h.rect(Id::of("meetings-more")).unwrap();
+  let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
+  let lines = (0..).map_while(|i| h.rect(Id::of(("meetings-more", "line", i))));
+  let lines: Vec<_> = lines.collect();
+  assert!(lines.len() >= 2 && lines.iter().all(|r| r.w < room), "{room} {lines:?}");
 
   // As wide as the sidebar gets: the totals on one line.
   h.app_mut().side = 1.0;
@@ -1909,7 +1926,8 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   assert!(tree.contains("\"2 dictations · 4s\""), "{tree}");
   assert!(tree.contains(" KB · since "), "{tree}");
   click(&mut h, Id::of("dictations-more"));
-  let items = ["Export All Dictations…", "Import Dictations…", "Delete All Dictations…"];
+  let show = dictations::show_in();
+  let items = ["Export All Dictations…", "Import Dictations…", &show, "Delete All Dictations…"];
   assert_eq!(menu_items(&h), items);
   h.click_menu_item("Export All Dictations…");
   h.frame();
@@ -1927,9 +1945,16 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   h.frame();
   assert!(h.a11y().contains("Exported 3 KB"), "{}", h.a11y());
   click(&mut h, Id::of(("dictations-more", "link")));
-  assert_eq!(fake.log().revealed, [archive]);
+  assert_eq!(fake.log().revealed, std::slice::from_ref(&archive));
   h.wait(Duration::from_secs(13));
   assert!(h.a11y().contains("\"2 dictations · 4s\""), "the totals back: {}", h.a11y());
+
+  // The recordings' folder in the file manager.
+  click(&mut h, Id::of("dictations-more"));
+  h.click_menu_item(&show);
+  h.frame();
+  let recordings = home.dir.path().join(crate::history::RECORDINGS_DIR);
+  assert_eq!(fake.log().revealed, [archive, recordings]);
 
   click(&mut h, Id::of("dictations-more"));
   h.click_menu_item("Delete All Dictations…");
@@ -1963,7 +1988,8 @@ fn the_list_foot_says_what_waits() {
   let mut h = home.harness(&fake, settings);
   click(&mut h, Id::of("dictations-more"));
   let off = "Not available while dictations are kept until Wavo quits";
-  let items = ["Export All Dictations…", "Import Dictations…", "Delete 2 Saved Dictations…"];
+  let show = dictations::show_in();
+  let items = ["Export All Dictations…", "Import Dictations…", &show, "Delete 2 Saved Dictations…"];
   assert_eq!(menu_items(&h), items);
   assert!(h.a11y().contains(off), "{}", h.a11y());
   h.click_menu_item("Export All Dictations…");
@@ -2288,14 +2314,6 @@ fn every_state_renders_in_the_lists() {
     shot(&mut h, &format!("dictations-search-{look}"));
     h.app_mut().dictations.search.clear();
     h.set_focus(Some(Id::of(dictations::LIST)));
-    h.frame();
-    // A short window: the rows under the foot, then the last one clear of it.
-    let size = h.size();
-    h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
-    shot(&mut h, &format!("dictations-short-{look}"));
-    scroll_to_end(&mut h, Id::of(dictations::LIST));
-    shot(&mut h, &format!("dictations-end-{look}"));
-    h.resize(size, 2.0);
     h.frame();
 
     h.app_mut().show(Page::Meetings);
