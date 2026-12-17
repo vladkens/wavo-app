@@ -664,6 +664,16 @@ impl Wavo {
     self.tab.is_none() && dictations::lit(ui, &side, true)
   }
 
+  /// An update waits for the person: one to install, or one that failed to; the gear has a dot
+  /// till it's done, as Chrome's menu, and General shows it on its plate.
+  fn update_waits(&self) -> bool {
+    use updater::State as U;
+    matches!(
+      self.shell.update_state(),
+      Some(U::Available(_) | U::Failed(Some(_), _) | U::Relaunched(_))
+    )
+  }
+
   /// The gear at the sidebar's edge of the bar, the topics, the search and the list.
   fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
     if std::mem::take(&mut self.find) {
@@ -682,7 +692,7 @@ impl Wavo {
           let on = self.tab.is_some();
           let tip = if on { t!("Close Settings") } else { t!("Settings") };
           let ui = ui.help(&tip).a11y_label(&t!("Settings")).id(GEAR);
-          let r = icons::icon_button(ui, Icon::GEAR);
+          let r = icons::badged_button(ui, Icon::GEAR, self.update_waits());
           if r.clicked {
             self.tab = if on { None } else { Some(Tab::General) };
           }

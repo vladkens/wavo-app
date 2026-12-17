@@ -980,6 +980,33 @@ fn the_footer_fits_the_narrowest_window() {
   }
 }
 
+/// The gear has a dot while an update waits for the person: one to install, or one that failed
+/// to; none while it's calm, checking, downloading or restarting.
+#[test]
+fn the_gear_has_a_dot_while_an_update_waits() {
+  use updater::State as U;
+  let home = Home::new("window-gear-dot", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let h = home.harness(&fake, Settings::default());
+  let r = || Release::test("1.2.0");
+  let states = [
+    (None, false),
+    (Some(U::Idle), false),
+    (Some(U::Checking), false),
+    (Some(U::UpToDate), false),
+    (Some(U::Failed(None, "offline".into())), false),
+    (Some(U::Available(r())), true),
+    (Some(U::Downloading(r(), 40)), false),
+    (Some(U::Restarting(r())), false),
+    (Some(U::Failed(Some(r()), "no disk".into())), true),
+    (Some(U::Relaunched("it didn't start".into())), true),
+  ];
+  for (state, dot) in states {
+    fake.log().update = state.clone();
+    assert_eq!(h.app().update_waits(), dot, "{state:?}");
+  }
+}
+
 /// A click on the version line asks for the About window, as the app menu's About Wavo; it reads
 /// as the text it was, with the pointing hand over it.
 #[test]
@@ -1872,6 +1899,13 @@ fn every_page_renders() {
     h.app_mut().show(Page::Settings(Tab::General));
     h.frame();
     shot(&mut h, &format!("general-no-updates-{look}"));
+    // An update to install: its plate, the gear's dot.
+    let mut r = Release::test("1.2.0");
+    r.notes = Some("https://github.com/vladkens/wavo-app/releases/tag/v1.2.0".into());
+    fake.log().update = Some(updater::State::Available(r));
+    h.redraw();
+    h.frame();
+    shot(&mut h, &format!("general-update-{look}"));
   }
 }
 

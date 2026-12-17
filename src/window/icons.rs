@@ -109,11 +109,39 @@ impl ButtonStyle for Tile {
 /// An icon button in the window's one size ([Tile]), under the id, name and tip set for it:
 /// `icon` drawn by [draw] in the button's ink.
 pub(super) fn icon_button(ui: &mut Ui, icon: Icon) -> Response {
+  badged_button(ui, icon, false)
+}
+
+/// [icon_button], with a red dot at its glyph's top right corner while `badge`: something
+/// behind it waits for the person, as an update does behind Chrome's menu.
+pub(super) fn badged_button(ui: &mut Ui, icon: Icon, badge: bool) -> Response {
   let label = move |ui: &mut Ui, s: TextStyle| {
-    let ink = s.get_color();
-    ui.canvas(Style::new().w(px(ICON)).h(px(ICON)), move |f, r| draw(f, r, icon, ink));
+    let (ink, t) = (s.get_color(), ui.theme());
+    let (red, ground) = (t.danger(), t.panel());
+    ui.canvas(Style::new().w(px(ICON)).h(px(ICON)), move |f, r| {
+      draw(f, r, icon, ink);
+      if badge {
+        // Over the glyph's lines, which a layer draws after its quads.
+        f.layer();
+        dot(f, Point::new(r.x + r.w - DOT / 2.0, r.y + DOT / 2.0), red, ground);
+      }
+    });
   };
   Button::new(label).show(ui.button_style(&Tile))
+}
+
+/// The badge's dot across, and the gap cut round it out of the glyph.
+const DOT: f32 = 7.0;
+const DOT_GAP: f32 = 1.5;
+
+/// A dot [DOT] across round `c` in `ink`, on a ring of the `ground` [DOT_GAP] wide.
+fn dot(f: &mut Frame, c: Point, ink: Color, ground: Color) {
+  let disc = |side: f32, fill: Color| {
+    let r = Rect::new(c.x - side / 2.0, c.y - side / 2.0, side, side);
+    Quad::new(r, fill).radius(side / 2.0)
+  };
+  f.quad(disc(DOT + 2.0 * DOT_GAP, ground));
+  f.quad(disc(DOT, ink));
 }
 
 /// A ⋯ that opens a menu, named "More" with no tip: what it is shows. Where its menu opens,
