@@ -33,28 +33,28 @@ const MIC_HELP: Localized = match () {
   _ if cfg!(target_os = "macos") => {
     t!(
       "Automatic takes a USB microphone first, then the built-in one while the lid is open, then a \
-     wired one, and a Bluetooth headset only when there is no other: it records at call quality \
-     and loses the first words. System Default uses whatever the system picks."
+      wired one.\n\nIt takes a Bluetooth headset only when there is no other: it records at call \
+      quality and loses the first words.\n\nSystem Default uses whatever the system picks."
     )
   }
   _ if cfg!(windows) => {
     t!(
-      "Automatic takes a USB microphone first, then the computer’s own or a wired one, and a \
-     Bluetooth headset only when there is no other: it records at call quality and loses the \
-     first words. System Default uses whatever the system picks."
+      "Automatic takes a USB microphone first, then the computer’s own or a wired one.\n\nIt \
+      takes a Bluetooth headset only when there is no other: it records at call quality and loses \
+      the first words.\n\nSystem Default uses whatever the system picks."
     )
   }
   _ => {
     t!(
-      "Automatic and System Default both use the system’s input. Linux doesn’t tell Wavo how a \
-     microphone is attached, so neither skips a Bluetooth headset."
+      "Automatic and System Default both use the system’s input.\n\nLinux doesn’t tell Wavo how a \
+      microphone is attached, so neither skips a Bluetooth headset."
     )
   }
 };
 // The menu's slow start warning ([mic_start]) in the Microphone row: what happens, what to do.
 const SLOW_MIC: Localized = t!(
-  "The microphone takes longer and longer to start, so the first words get \
-  lost. Unplug it and plug it back in."
+  "The microphone takes longer and longer to start, so the first words get lost.\n\nUnplug it \
+  and plug it back in."
 );
 // Where the person turns launch at login back on, which the system turned off.
 const LOGIN_APPROVAL: Localized = if cfg!(windows) {
@@ -63,19 +63,19 @@ const LOGIN_APPROVAL: Localized = if cfg!(windows) {
   t!("Allow Wavo in System Settings › General › Login Items.")
 };
 const AUTO_HELP: Localized = t!(
-  "The model tells the language of each dictation by itself. Short \
-  phrases, an accent or two languages mixed can mislead it: choose the language you speak, or \
-  Keyboard layout to follow the layout you type with."
+  "The model tells the language of each dictation by itself.\n\nShort phrases, an accent or two \
+  languages mixed can mislead it.\n\nThen choose the language you speak, or Keyboard layout to \
+  follow the layout you type with."
 );
 const KEYBOARD_HELP: Localized = t!(
-  "Each dictation is in the language of the keyboard layout in use when \
-  it ends, with the model chosen for that language below. Switch the layout while you speak and \
-  the whole dictation follows it."
+  "Each dictation is in the language of the keyboard layout in use when it ends.\n\nIt goes to \
+  the model chosen for that language below.\n\nSwitch the layout while you speak, and the whole \
+  dictation follows it."
 );
 const MODEL_KEYBOARD_HELP: Localized = t!(
-  "With Keyboard layout, each language under Language goes to \
-  the model chosen there. This one takes a language set to it, one no model knows, and a layout \
-  of any other language."
+  "With Keyboard layout, each language under Language goes to the model chosen there.\n\nThis \
+  one takes the rest: a language set to it, one no model knows, and the layouts of any other \
+  language."
 );
 /// How far a keyboard language sits in from the Language row's name.
 const KEYBOARD_INDENT: f32 = 16.0;
@@ -88,16 +88,21 @@ const LONE_KEY_NOTE: Localized = t!(
   "A single key needs Accessibility, which only an administrator can \
   allow on this Mac. Use a combination like ⌥Space."
 );
+// What the retention removes ([crate::history::History::cleanup]), and what it leaves.
+const KEEP_HELP: Localized = t!(
+  "Older dictations are deleted with their recordings.\n\nWith Until Wavo quits, no dictation \
+  is written to disk.\n\nMeetings stay until you delete them."
+);
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
-  "A call is an app other than Wavo that uses the microphone and plays sound for 5 s: Wavo then \
-  presses Record Meeting, unless a meeting already records. A recording you stop during a call \
-  starts again only with the next call."
+  "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \
+  then presses Record Meeting, unless a meeting already records.\n\nA recording you stop during \
+  a call starts again only with the next call."
 );
 const STOP_WITH_CALL_HELP: Localized = t!(
   "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
-  you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
-  of 20 s ends the call too."
+  you started the recording yourself.\n\nSome apps let the microphone go while you’re muted: a \
+  mute of 20 s ends the call too."
 );
 // Under the call rule where calls aren't told ([Wavo::calls]): Windows, Linux.
 const NOT_HERE: Localized =
@@ -521,8 +526,7 @@ impl Wavo {
     let mut cur = self.settings.history_retention;
     let mut items = retentions().to_vec();
     items.extend(legacy(cur));
-    let help = t!("Meetings stay until you delete them.");
-    let row = FormRow::new(marked(t!("Keep dictations"), Mark::Info(help.as_str()), None));
+    let row = FormRow::new(marked(t!("Keep dictations"), Mark::Info(KEEP_HELP.as_str()), None));
     ui.form_row(fs, row, |ui| {
       if ui.id("retention").picker(&mut cur, &items).changed {
         info!("settings: keep dictations {cur:?}");
