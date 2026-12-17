@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:43+0200\n"
+"POT-Creation-Date: 2026-12-17 07:20+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -75,7 +75,7 @@ msgstr ""
 "“Yeniden dene” kaldığı yerden devam eder; “Sil” toplantıyı kaydıyla birlikte "
 "siler."
 
-#: src/app.rs src/window/meetings.rs
+#: src/app.rs src/window/general.rs src/window/meetings.rs
 msgid "Try Again"
 msgstr "Yeniden dene"
 
@@ -350,34 +350,26 @@ msgstr "motor zaman aşımına uğradı"
 msgid "no sound from {device}"
 msgstr "ses yok: {device}"
 
+#. Translators: in the About window; keep the names wavo and nimbo as they are, they link to
+#. their pages.
 #: src/main.rs
-msgid "Speech recognition on this machine"
-msgstr "Bu bilgisayarda konuşma tanıma"
+msgid "Speech recognition by wavo, drawn with nimbo."
+msgstr "Konuşma tanıma wavo ile, arayüz nimbo ile çizildi."
 
+#. Translators: in the About window; keep the names as they are, transcribe.cpp and ggml
+#. link to their pages. The spaces inside each model's name don't break.
 #: src/main.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Wavo’nun çizildiği arayüz kitaplığı"
+msgid ""
+"Models: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, "
+"Useful Sensors Moonshine, converted by transcribe.cpp for ggml."
+msgstr ""
+"Modeller: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, "
+"Useful Sensors Moonshine; ggml için transcribe.cpp tarafından dönüştürüldü."
 
+#. Translators: in the About window; keep the name Handy as it is, it links to its page.
 #: src/main.rs
-msgid "The app that inspired Wavo"
-msgstr "Wavo’ya ilham veren uygulama"
-
-#: src/main.rs
-msgid "The models’ GGUF conversions"
-msgstr "Modellerin GGUF dönüşümleri"
-
-#: src/main.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Georgi Gerganov ve diğerlerinin tensör kitaplığı ve model biçimi"
-
-#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
-#: src/main.rs
-msgid "The models"
-msgstr "Modeller"
-
-#: src/main.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgid "Inspired by Handy."
+msgstr "Handy’den ilham alındı."
 
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
@@ -531,6 +523,11 @@ msgstr "Son dikte başarısız oldu: {e}"
 msgid "Error: {e}"
 msgstr "Hata: {e}"
 
+#: src/menu.rs
+#, rust-format
+msgid "Open {name}"
+msgstr "{name} penceresini aç"
+
 #: src/menu.rs src/window/meetings.rs
 msgid "Record Meeting"
 msgstr "Toplantıyı kaydet"
@@ -622,7 +619,7 @@ msgstr "Model yükleniyor…"
 msgid "Transcribing…"
 msgstr "Yazıya dökülüyor…"
 
-#. Translators: the app's state in the menu's header, after an error.
+#. Translators: the app's state under the menu's Open Wavo, after an error.
 #: src/menu.rs
 msgid "Error"
 msgstr "Hata"
@@ -1233,11 +1230,11 @@ msgstr "Güncelleme yükleniyor…"
 msgid "Wavo restarts as {new} once it can."
 msgstr "Wavo, olanak bulunca {new} sürümüyle yeniden başlayacak."
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "The update failed"
 msgstr "Güncelleme başarısız oldu"
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "Couldn’t check for updates"
 msgstr "Güncellemeler denetlenemedi"
 
@@ -1251,7 +1248,7 @@ msgstr "{size} MB"
 msgid "{done} of {total}"
 msgstr "{done} / {total}"
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "Release notes"
 msgstr "Sürüm notları"
 
@@ -1271,8 +1268,7 @@ msgstr "Güncellemeyi yükle"
 msgid "Close"
 msgstr "Kapat"
 
-#: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/permissions.rs
+#: src/updater.rs src/window/meetings.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "Yeniden dene"
 
@@ -2096,9 +2092,31 @@ msgstr "Beta"
 msgid "Keep dictations"
 msgstr "Dikteleri sakla"
 
+#. Translators: General's update plate: "Wavo v1.2.0 is available".
 #: src/window/general.rs
-msgid "Check for Updates"
-msgstr "Güncelleme ara"
+#, rust-format
+msgid "{name} {version} is available"
+msgstr "{name} {version} kullanılabilir"
+
+#: src/window/general.rs
+msgid "Update"
+msgstr "Güncelle"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {name} {version}…"
+msgstr "{name} {version} indiriliyor…"
+
+#. Translators: General's update plate, once the update is downloaded: the app quits and
+#. starts again as the new version.
+#: src/window/general.rs
+#, rust-format
+msgid "{name} restarts to update"
+msgstr "{name} güncellemek için yeniden başlayacak"
+
+#: src/window/general.rs
+msgid "When nothing is recording."
+msgstr "Kayıt yapılmadığında."
 
 #: src/window/general.rs
 msgid "Checking…"
@@ -2109,26 +2127,13 @@ msgid "Up to date"
 msgstr "Güncel"
 
 #: src/window/general.rs
-msgid "Update…"
-msgstr "Güncelle…"
-
-#: src/window/general.rs
 #, rust-format
-msgid "{version} is available"
-msgstr "{version} çıktı"
+msgid "About {name}"
+msgstr "{name} Hakkında"
 
 #: src/window/general.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "{version} indiriliyor… %{percent}"
-
-#: src/window/general.rs
-msgid "Restarts to update"
-msgstr "Yeniden başlatılacak"
-
-#: src/window/general.rs
-msgid "Update failed"
-msgstr "Güncelleme başarısız"
+msgid "Check for Updates"
+msgstr "Güncelleme ara"
 
 #: src/window/general.rs
 msgid "Buy Me a Coffee"

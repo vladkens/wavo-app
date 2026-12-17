@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:43+0200\n"
+"POT-Creation-Date: 2026-12-17 07:20+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -76,7 +76,7 @@ msgstr ""
 "«Повторить» продолжит с места остановки, «Удалить» удалит встречу вместе с "
 "записью."
 
-#: src/app.rs src/window/meetings.rs
+#: src/app.rs src/window/general.rs src/window/meetings.rs
 msgid "Try Again"
 msgstr "Повторить"
 
@@ -351,34 +351,26 @@ msgstr "движок не ответил"
 msgid "no sound from {device}"
 msgstr "нет звука: {device}"
 
+#. Translators: in the About window; keep the names wavo and nimbo as they are, they link to
+#. their pages.
 #: src/main.rs
-msgid "Speech recognition on this machine"
-msgstr "Распознавание речи на этом компьютере"
+msgid "Speech recognition by wavo, drawn with nimbo."
+msgstr "Распознавание речи — wavo, интерфейс — nimbo."
 
+#. Translators: in the About window; keep the names as they are, transcribe.cpp and ggml
+#. link to their pages. The spaces inside each model's name don't break.
 #: src/main.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Библиотека интерфейса, которой нарисован Wavo"
+msgid ""
+"Models: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, "
+"Useful Sensors Moonshine, converted by transcribe.cpp for ggml."
+msgstr ""
+"Модели: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, "
+"Useful Sensors Moonshine, сконвертированные transcribe.cpp для ggml."
 
+#. Translators: in the About window; keep the name Handy as it is, it links to its page.
 #: src/main.rs
-msgid "The app that inspired Wavo"
-msgstr "Приложение, вдохновившее Wavo"
-
-#: src/main.rs
-msgid "The models’ GGUF conversions"
-msgstr "Модели, конвертированные в GGUF"
-
-#: src/main.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Тензорная библиотека и формат моделей от Georgi Gerganov и других"
-
-#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
-#: src/main.rs
-msgid "The models"
-msgstr "Модели"
-
-#: src/main.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Сбер GigaAM, Useful Sensors Moonshine"
+msgid "Inspired by Handy."
+msgstr "Вдохновлено Handy."
 
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
@@ -532,6 +524,11 @@ msgstr "Последняя диктовка не удалась: {e}"
 msgid "Error: {e}"
 msgstr "Ошибка: {e}"
 
+#: src/menu.rs
+#, rust-format
+msgid "Open {name}"
+msgstr "Открыть {name}"
+
 #: src/menu.rs src/window/meetings.rs
 msgid "Record Meeting"
 msgstr "Записать встречу"
@@ -623,7 +620,7 @@ msgstr "Загрузка модели…"
 msgid "Transcribing…"
 msgstr "Распознавание…"
 
-#. Translators: the app's state in the menu's header, after an error.
+#. Translators: the app's state under the menu's Open Wavo, after an error.
 #: src/menu.rs
 msgid "Error"
 msgstr "Ошибка"
@@ -1237,11 +1234,11 @@ msgstr "Установка обновления…"
 msgid "Wavo restarts as {new} once it can."
 msgstr "Wavo перезапустится в версии {new}, как только сможет."
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "The update failed"
 msgstr "Не удалось обновить"
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "Couldn’t check for updates"
 msgstr "Не удалось проверить обновления"
 
@@ -1255,7 +1252,7 @@ msgstr "{size} МБ"
 msgid "{done} of {total}"
 msgstr "{done} из {total}"
 
-#: src/updater.rs
+#: src/updater.rs src/window/general.rs
 msgid "Release notes"
 msgstr "Что нового"
 
@@ -1275,8 +1272,7 @@ msgstr "Установить"
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/permissions.rs
+#: src/updater.rs src/window/meetings.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "Повторить"
 
@@ -2112,9 +2108,31 @@ msgstr "Бета"
 msgid "Keep dictations"
 msgstr "Хранить диктовки"
 
+#. Translators: General's update plate: "Wavo v1.2.0 is available".
 #: src/window/general.rs
-msgid "Check for Updates"
-msgstr "Проверить"
+#, rust-format
+msgid "{name} {version} is available"
+msgstr "Доступно обновление {name} {version}"
+
+#: src/window/general.rs
+msgid "Update"
+msgstr "Обновить"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {name} {version}…"
+msgstr "Загрузка {name} {version}…"
+
+#. Translators: General's update plate, once the update is downloaded: the app quits and
+#. starts again as the new version.
+#: src/window/general.rs
+#, rust-format
+msgid "{name} restarts to update"
+msgstr "{name} перезапустится для обновления"
+
+#: src/window/general.rs
+msgid "When nothing is recording."
+msgstr "Когда ничего не записывается."
 
 #: src/window/general.rs
 msgid "Checking…"
@@ -2125,26 +2143,13 @@ msgid "Up to date"
 msgstr "Обновлений нет"
 
 #: src/window/general.rs
-msgid "Update…"
-msgstr "Обновить…"
-
-#: src/window/general.rs
 #, rust-format
-msgid "{version} is available"
-msgstr "Доступна версия {version}"
+msgid "About {name}"
+msgstr "О программе {name}"
 
 #: src/window/general.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "Загрузка {version}… {percent} %"
-
-#: src/window/general.rs
-msgid "Restarts to update"
-msgstr "Ждёт перезапуска"
-
-#: src/window/general.rs
-msgid "Update failed"
-msgstr "Не удалось обновить"
+msgid "Check for Updates"
+msgstr "Проверить"
 
 #: src/window/general.rs
 msgid "Buy Me a Coffee"
