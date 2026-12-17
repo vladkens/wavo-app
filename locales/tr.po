@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 17:43+0200\n"
+"POT-Creation-Date: 2026-12-17 18:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -2259,12 +2259,20 @@ msgid "Resume My Microphone"
 msgstr "Mikrofonumu sürdür"
 
 #: src/window/meetings.rs
+msgid "Stops by itself when the call ends."
+msgstr "Arama bitince kendiliğinden durur."
+
+#: src/window/meetings.rs
 msgid "The text by speaker appears here once the meeting is transcribed."
 msgstr "Konuşmacılara göre metin, toplantı yazıya döküldüğünde burada görünür."
 
 #: src/window/meetings.rs
-msgid "Stops by itself when the call ends."
-msgstr "Arama bitince kendiliğinden durur."
+msgid "What is said appears here as it is transcribed."
+msgstr "Söylenenler yazıya döküldükçe burada görünür."
+
+#: src/window/meetings.rs
+msgid "Voices on the other side are told apart once the recording stops."
+msgstr "Karşı taraftaki sesler, kayıt durduğunda birbirinden ayrılır."
 
 #: src/window/meetings.rs
 msgid "Waiting for the speech detector to download"
@@ -2864,7 +2872,3 @@ msgstr "Buraya dikte edin"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Model indirilince hazır"
-
-#, rust-format
-#~ msgid "About {name}"
-#~ msgstr "{name} Hakkında"

@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use nimbo::a11y::Role;
@@ -41,6 +42,7 @@ use crate::session::Request;
 pub(super) const LIST: &str = "meetings";
 pub(super) const SEARCH: &str = "meeting-search";
 const TRANSCRIPT: &str = "transcript";
+pub(super) const LIVE: &str = "live-transcript";
 const NAME: &str = "voice-name";
 pub(super) const AGAIN_SEVERAL: &str = "again-several";
 pub(super) const VOICES: &str = "voices";
@@ -78,16 +80,39 @@ impl Listed {
   }
 }
 
-/// The meeting shown, read whole.
+/// The meeting shown, read whole; or the one recording, as far as it is transcribed.
 struct Open {
   dir: PathBuf,
   key: u64,
   manifest: Manifest,
-  parts: Vec<Part>,
+  parts: Arc<Vec<Part>>,
   /// Who speaks, the one speaking longest first, and who says each part.
   people: Vec<Person>,
   by: Vec<Option<usize>>,
   rows: Vec<Row>,
+  /// It records: its text grows at the end, which stays in view.
+  live: bool,
+}
+
+impl Open {
+  /// The meeting in `dir` saying `parts`, by turn.
+  fn new(dir: PathBuf, key: u64, manifest: Manifest, parts: Arc<Vec<Part>>, live: bool) -> Self {
+    let (people, by) = meeting_text::people(&manifest, &parts);
+    let mut rows = Vec::with_capacity(parts.len() * 2);
+    let mut last = None;
+    for (part, &who) in by.iter().enumerate() {
+      if let Some(person) = who
+        && last != who
+      {
+        rows.push(Row::Head { person, part });
+      }
+
+      rows.push(Row::Part(part));
+      last = who;
+    }
+
+    Self { dir, key, manifest, parts, people, by, rows, live }
+  }
 }
 
 /// A row of the transcript: a turn's head over the lines one person says in a row, or a part.
@@ -270,7 +295,8 @@ impl Meetings {
   /// The selected meeting read whole, unless it is already.
   fn open(&mut self) {
     let Some(l) = self.shown() else { return };
-    if self.open.as_ref().is_some_and(|o| o.dir == l.dir) || l.manifest.state != State::Done {
+    let read = self.open.as_ref().is_some_and(|o| o.dir == l.dir && !o.live);
+    if read || l.manifest.state != State::Done {
       return;
     }
 
@@ -280,21 +306,18 @@ impl Meetings {
       Err(e) => return warn!("meeting {}: {e:#}", dir.display()),
     };
 
-    let (people, by) = meeting_text::people(&manifest, &parts);
-    let mut rows = Vec::with_capacity(parts.len() * 2);
-    let mut last = None;
-    for (part, &who) in by.iter().enumerate() {
-      if let Some(person) = who
-        && last != who
-      {
-        rows.push(Row::Head { person, part });
-      }
+    self.open = Some(Open::new(dir, key, manifest, Arc::new(parts), false));
+  }
 
-      rows.push(Row::Part(part));
-      last = who;
+  /// The selected meeting, recording, as `parts` say so far, unless it is already.
+  fn open_live(&mut self, parts: &Arc<Vec<Part>>) {
+    let Some(l) = self.shown() else { return };
+    if self.open.as_ref().is_some_and(|o| o.live && Arc::ptr_eq(&o.parts, parts)) {
+      return;
     }
 
-    self.open = Some(Open { dir, key, manifest, parts, people, by, rows });
+    let (dir, key, manifest) = (l.dir.clone(), l.key, l.manifest.clone());
+    self.open = Some(Open::new(dir, key, manifest, parts.clone(), true));
   }
 }
 
@@ -752,7 +775,8 @@ impl Wavo {
   }
 
   /// The time since the start, big, the devices it records under it, Pause My Microphone and
-  /// Stop Recording; the bar says since when.
+  /// Stop Recording; the bar says since when. Under them what is said, as it is transcribed, by
+  /// turn; until a line, all of it in the page's middle.
   fn recording_page(&mut self, ui: &mut Ui, dir: &Path) {
     let Some(m) = self.status.meeting.clone() else { return };
     let t = ui.theme();
@@ -760,9 +784,17 @@ impl Wavo {
     let sub = t!("since {time}", time = since.unwrap_or_default());
     self.meeting_bar(ui, dir, |_, ui| title_block(ui, &t!("Recording"), &sub));
     ui.request_frame_in(Duration::from_secs(1));
+    if let Some(parts) = &m.live {
+      self.meetings.open_live(parts);
+    }
+
+    let said = m.live.is_some() && self.meetings.open.as_ref().is_some_and(|o| !o.rows.is_empty());
     let (mut stop, mut pause) = (false, false);
-    let s = Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]).gap(20.0);
-    ui.col(s.align(Align::Center, Align::Center), |ui| {
+    let (s, y) = match said {
+      true => (Style::new().w(grow()).pads([20.0, PAGE_X, 20.0, PAGE_X]), Align::Start),
+      false => (Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]), Align::Center),
+    };
+    ui.col(s.gap(20.0).align(Align::Center, y), |ui| {
       ui.row(Style::new().gap(14.0).align(Align::Center, Align::Center), |ui| {
         ui.el(Style::new().w(px(12.0)).h(px(12.0)).radius(6.0).bg(t.danger()));
         let big = TextStyle::new(Font::ui(40.0).weight(Weight::Medium), t.text());
@@ -801,14 +833,33 @@ impl Wavo {
         stop = b.role(ButtonRole::Destructive).show(ui.id("stop-recording")).clicked;
       });
 
-      let note = t!("The text by speaker appears here once the meeting is transcribed.");
-      let note = match self.settings.meetings_record_calls && cfg!(target_os = "macos") {
-        true => format!("{}\n{note}", t!("Stops by itself when the call ends.")),
-        false => note.to_string(),
-      };
-      let small = TextStyle::new(t.font().size(12.0), t.secondary());
-      ui.text(note, small.alignment(nimbo::TextAlignment::Center));
+      let mut note = Vec::new();
+      if self.settings.meetings_record_calls && cfg!(target_os = "macos") {
+        note.push(t!("Stops by itself when the call ends."));
+      }
+
+      let later = t!("The text by speaker appears here once the meeting is transcribed.");
+      match (&m.live, said) {
+        (None, _) => note.push(later),
+        (Some(_), false) => note.push(t!("What is said appears here as it is transcribed.")),
+        (Some(_), true) => {}
+      }
+
+      if m.live.is_some() && self.settings.meetings_speakers {
+        note.push(t!("Voices on the other side are told apart once the recording stops."));
+      }
+
+      if !note.is_empty() {
+        let small = TextStyle::new(t.font().size(12.0), t.secondary());
+        let note = note.iter().map(|n| n.as_str()).collect::<Vec<_>>().join("\n");
+        ui.text(note, small.alignment(nimbo::TextAlignment::Center));
+      }
     });
+    if said {
+      hairline(ui);
+      self.transcript(ui);
+    }
+
     if pause {
       self.meetings.error = None;
       self.shell.history(Request::PauseMic(!m.mic_paused));
@@ -1325,7 +1376,8 @@ impl Wavo {
     }
 
     let found = m.hit_line.filter(|f| f.0 == o.key).and_then(|f| f.1);
-    let (area, rows) = (Id::of((TRANSCRIPT, o.key)), Id::of(("rows", o.key)));
+    let area = Id::of((if o.live { LIVE } else { TRANSCRIPT }, o.key));
+    let rows = Id::of(("rows", o.key, o.live));
     let fill = alpha(t.text(), 0.08);
     let naming = m.naming.as_ref().map(|n| n.anchor);
     let quoted = m.naming.as_ref().map(|n| n.line);
@@ -1334,7 +1386,17 @@ impl Wavo {
     let body = body(ui);
     let note = TextStyle::new(t.font().size(12.0), t.secondary());
     let (mut clicked, mut act) = (None, None);
-    ui.with_id(area).scroll_area(Style::new().grow(), |ui| {
+    // One recording follows its end as lines come, unless scrolled up; as high as its lines
+    // until they fill the page.
+    let s = match o.live {
+      true => Style::new().w(grow()),
+      false => Style::new().grow(),
+    };
+    if o.live {
+      ui.default_scroll_anchor(UnitPoint::BOTTOM);
+    }
+
+    ui.with_id(area).scroll_area(s, |ui| {
       let page = Style::new().w(grow()).pads([14.0, PAGE_X - BOX_X, 28.0, PAGE_X - BOX_X]);
       ui.with_id(rows).lazy_col(
         page,

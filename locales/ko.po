@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 17:43+0200\n"
+"POT-Creation-Date: 2026-12-17 18:16+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -2243,12 +2243,20 @@ msgid "Resume My Microphone"
 msgstr "내 마이크 재개"
 
 #: src/window/meetings.rs
+msgid "Stops by itself when the call ends."
+msgstr "통화가 끝나면 자동으로 중지됩니다."
+
+#: src/window/meetings.rs
 msgid "The text by speaker appears here once the meeting is transcribed."
 msgstr "회의가 인식되면 화자별 텍스트가 여기에 나타납니다."
 
 #: src/window/meetings.rs
-msgid "Stops by itself when the call ends."
-msgstr "통화가 끝나면 자동으로 중지됩니다."
+msgid "What is said appears here as it is transcribed."
+msgstr "말한 내용은 인식되는 대로 여기에 나타납니다."
+
+#: src/window/meetings.rs
+msgid "Voices on the other side are told apart once the recording stops."
+msgstr "상대방의 목소리는 녹음이 끝나면 구분됩니다."
 
 #: src/window/meetings.rs
 msgid "Waiting for the speech detector to download"
@@ -2837,7 +2845,3 @@ msgstr "여기에 받아쓰기"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "모델을 다운로드하면 사용 가능"
-
-#, rust-format
-#~ msgid "About {name}"
-#~ msgstr "{name}에 관하여"

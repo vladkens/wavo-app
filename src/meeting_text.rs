@@ -44,7 +44,7 @@ pub struct Options {
 }
 
 /// An utterance or a line of the transcript; times on the meeting's clock.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
   Said {
     side: Side,
@@ -73,7 +73,7 @@ pub enum Part {
 }
 
 /// A dictation's: when it was, Unix ms, and the app it went to.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
   pub at: i64,
   pub app: Option<String>,
@@ -144,6 +144,12 @@ pub fn parts(
   parts.extend(no_mic.map(|(from_ms, to_ms)| Part::NoMic { from_ms, to_ms }));
   parts.sort_by_key(Part::start_ms);
   parts
+}
+
+/// The words of "Me" whose echo can be told while "Them" is transcribed to `them_ms`: those that
+/// end [ECHO_BEFORE_MS] before it, as a word of "Them" after it can't be in their window.
+pub fn echo_known(me: &[Word], them_ms: u64) -> &[Word] {
+  &me[..me.partition_point(|w| w.end_ms + ECHO_BEFORE_MS <= them_ms)]
 }
 
 /// Which words of "Me" are the echo of "Them": runs of [ECHO_RUN] or more in a row equal to words
