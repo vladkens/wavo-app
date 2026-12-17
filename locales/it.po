@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 15:47+0200\n"
+"POT-Creation-Date: 2026-12-17 16:37+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -2419,6 +2419,20 @@ msgstr "Nessun microfono"
 #: src/window/meetings.rs
 msgid "The computer slept"
 msgstr "Il computer era in stop"
+
+#. Translators: which of a person's lines the popover that names them quotes: "2 of 5".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{line} of {count}"
+msgstr "{line} di {count}"
+
+#: src/window/meetings.rs
+msgid "Previous Line"
+msgstr "Riga precedente"
+
+#: src/window/meetings.rs
+msgid "Next Line"
+msgstr "Riga successiva"
 
 #: src/window/mod.rs
 msgid "General"
