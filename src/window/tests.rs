@@ -2202,6 +2202,31 @@ fn the_percent_shows_on_the_meeting_transcribed() {
   assert_eq!(said(&h), 2, "its row's and its page's: {}", h.a11y());
 }
 
+/// A transcription's percent steps don't read the meetings again; its end does.
+#[test]
+fn a_percent_step_reads_no_meeting_again() {
+  let home = Home::new("window-percent-step", &["parakeet-v3"]);
+  let waiting = home.meeting(90, &CALL[..2]);
+  let manifest = Manifest { state: State::Stopped, ..Manifest::load(&waiting).unwrap() };
+  manifest.save(&waiting).unwrap();
+  let done = home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  let step = |h: &mut Harness<Wavo>, transcribing| {
+    let meetings = session::Meetings { transcribing, ..session::Meetings::default() };
+    h.app_mut().update(&Settings::default(), &Status { meetings, ..Status::default() }, 0);
+    h.frame();
+  };
+  step(&mut h, Some((waiting.clone(), 10)));
+  let text = "**Anna** [00:00:04] Written behind the list's back\n";
+  std::fs::write(done.join(crate::meeting::TRANSCRIPT), text).unwrap();
+  step(&mut h, Some((waiting.clone(), 11)));
+  assert!(!h.a11y().contains("Written behind"), "{}", h.a11y());
+  step(&mut h, None);
+  assert!(h.a11y().contains("Written behind"), "{}", h.a11y());
+}
+
 /// A two-hour meeting builds only the lines in view while it scrolls end to end, each frame in
 /// a few milliseconds.
 #[test]

@@ -325,9 +325,14 @@ impl Wavo {
       self.repick();
     }
 
-    let meetings = (status.meeting.as_ref().map(|m| m.dir.clone()), &status.meetings);
-    let changed =
-      meetings != (self.status.meeting.as_ref().map(|m| m.dir.clone()), &self.status.meetings);
+    // What changes the meetings on disk: not a transcription's percent.
+    let meetings = |s: &Status| {
+      let m = &s.meetings;
+      let transcribing = m.transcribing.as_ref().map(|(dir, _)| dir.clone());
+      let recording = s.meeting.as_ref().map(|m| m.dir.clone());
+      (recording, m.unfinished.clone(), transcribing, m.failed.clone(), m.last.clone())
+    };
+    let changed = meetings(status) != meetings(&self.status);
     self.status = status.clone();
     if changed {
       self.meetings.changed();
