@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 07:30+0200\n"
+"POT-Creation-Date: 2026-12-17 15:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -619,7 +619,7 @@ msgstr "Model yükleniyor…"
 msgid "Transcribing…"
 msgstr "Yazıya dökülüyor…"
 
-#. Translators: the app's state under the menu's Open Wavo, after an error.
+#. Translators: the app's state after the menu's Open Wavo, after an error.
 #: src/menu.rs
 msgid "Error"
 msgstr "Hata"
@@ -1904,20 +1904,6 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Older dictations are deleted with their recordings.\n"
-"\n"
-"With Until Wavo quits, no dictation is written to disk.\n"
-"\n"
-"Meetings stay until you delete them."
-msgstr ""
-"Daha eski dikteler kayıtlarıyla birlikte silinir.\n"
-"\n"
-"Wavo kapanana kadar seçiliyken hiçbir dikte diske yazılmaz.\n"
-"\n"
-"Toplantılar siz silene kadar kalır."
-
-#: src/window/general.rs
-msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
@@ -2083,6 +2069,10 @@ msgstr "Aramaları otomatik kaydet"
 #: src/window/general.rs
 msgid "Beta"
 msgstr "Beta"
+
+#: src/window/general.rs
+msgid "Meetings stay until you delete them."
+msgstr "Toplantılar siz silene kadar kalır."
 
 #: src/window/general.rs
 msgid "Keep dictations"

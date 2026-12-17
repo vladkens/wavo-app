@@ -90,11 +90,6 @@ const LONE_KEY_NOTE: Localized = t!(
   "A single key needs Accessibility, which only an administrator can \
   allow on this Mac. Use a combination like ⌥Space."
 );
-// What the retention removes ([crate::history::History::cleanup]), and what it leaves.
-const KEEP_HELP: Localized = t!(
-  "Older dictations are deleted with their recordings.\n\nWith Until Wavo quits, no dictation \
-  is written to disk.\n\nMeetings stay until you delete them."
-);
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
   "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \
@@ -529,7 +524,8 @@ impl Wavo {
     let mut cur = self.settings.history_retention;
     let mut items = retentions().to_vec();
     items.extend(legacy(cur));
-    let row = FormRow::new(marked(t!("Keep dictations"), Mark::Info(KEEP_HELP.as_str()), None));
+    let help = t!("Meetings stay until you delete them.");
+    let row = FormRow::new(marked(t!("Keep dictations"), Mark::Info(help.as_str()), None));
     ui.form_row(fs, row, |ui| {
       if ui.id("retention").picker(&mut cur, &items).changed {
         info!("settings: keep dictations {cur:?}");
@@ -622,10 +618,7 @@ impl Wavo {
   /// updater's calm states (Check for Updates, Checking…, Up to date: an update to act on is the
   /// plate's), and the links; a copy that doesn't update itself shows the version alone.
   fn foot(&mut self, ui: &mut Ui) {
-    let t = ui.theme();
-    // The small print, as the links at the small size: the line fits the narrowest window in
-    // every language.
-    let small = TextStyle::new(t.small(), t.secondary()).line_limit(1);
+    let small = foot_text(ui);
     let name = crate::INFO.name();
     let line = format!("{name} {}", crate::VERSION);
     let said = match self.shell.update_state() {
@@ -637,7 +630,6 @@ impl Wavo {
     // Only a dev build's long version gives way, cut short: the rest stay whole.
     let whole = Style::new().w(Dim::Rigid);
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
-    let ui = ui.control_size(ControlSize::Small);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
       let about = t!("About {name}", name);
       if ui.button_style(&QuietLink).help(&about).id("version").button(line.as_str()).clicked {
@@ -673,14 +665,19 @@ impl Wavo {
 /// The app's icon on the update plate: 80 px, 40 points at 2x.
 const ICON: Png = Png::new(crate::ICON).side(80);
 
-/// The version line's look: the foot's small secondary text, underlined under the pointer; a link
-/// all the same, the pointing hand over it.
+/// The foot's version and the updater's state: 12 points, secondary.
+fn foot_text(ui: &Ui) -> TextStyle {
+  let t = ui.theme();
+  TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1)
+}
+
+/// The version line's look: the foot's text, underlined under the pointer; a link all the same,
+/// the pointing hand over it.
 struct QuietLink;
 
 impl ButtonStyle for QuietLink {
   fn make_body(&self, ui: &mut Ui<'_>, mut c: ButtonConfiguration<'_>) {
-    let t = ui.theme();
-    let mut s = TextStyle::new(t.small(), t.secondary()).line_limit(1);
+    let mut s = foot_text(ui);
     if c.is_hovered() {
       s = s.underline(LinePattern::Solid);
     }

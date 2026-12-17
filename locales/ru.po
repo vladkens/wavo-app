@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 07:30+0200\n"
+"POT-Creation-Date: 2026-12-17 15:47+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -620,7 +620,7 @@ msgstr "Загрузка модели…"
 msgid "Transcribing…"
 msgstr "Распознавание…"
 
-#. Translators: the app's state under the menu's Open Wavo, after an error.
+#. Translators: the app's state after the menu's Open Wavo, after an error.
 #: src/menu.rs
 msgid "Error"
 msgstr "Ошибка"
@@ -1921,20 +1921,6 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Older dictations are deleted with their recordings.\n"
-"\n"
-"With Until Wavo quits, no dictation is written to disk.\n"
-"\n"
-"Meetings stay until you delete them."
-msgstr ""
-"Более старые диктовки удаляются вместе с записями.\n"
-"\n"
-"С вариантом «До выхода из Wavo» диктовки не записываются на диск.\n"
-"\n"
-"Встречи хранятся, пока вы их не удалите."
-
-#: src/window/general.rs
-msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
@@ -2099,6 +2085,10 @@ msgstr "Записывать звонки автоматически"
 #: src/window/general.rs
 msgid "Beta"
 msgstr "Бета"
+
+#: src/window/general.rs
+msgid "Meetings stay until you delete them."
+msgstr "Встречи хранятся, пока вы их не удалите."
 
 #: src/window/general.rs
 msgid "Keep dictations"

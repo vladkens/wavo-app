@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 07:30+0200\n"
+"POT-Creation-Date: 2026-12-17 15:47+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -619,7 +619,7 @@ msgstr "모델 불러오는 중…"
 msgid "Transcribing…"
 msgstr "인식 중…"
 
-#. Translators: the app's state under the menu's Open Wavo, after an error.
+#. Translators: the app's state after the menu's Open Wavo, after an error.
 #: src/menu.rs
 msgid "Error"
 msgstr "오류"
@@ -1892,20 +1892,6 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Older dictations are deleted with their recordings.\n"
-"\n"
-"With Until Wavo quits, no dictation is written to disk.\n"
-"\n"
-"Meetings stay until you delete them."
-msgstr ""
-"오래된 받아쓰기는 녹음과 함께 삭제됩니다.\n"
-"\n"
-"‘Wavo 종료 시까지’를 선택하면 받아쓰기가 디스크에 기록되지 않습니다.\n"
-"\n"
-"회의는 직접 삭제할 때까지 남아 있습니다."
-
-#: src/window/general.rs
-msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
@@ -2068,6 +2054,10 @@ msgstr "통화 자동 녹음"
 #: src/window/general.rs
 msgid "Beta"
 msgstr "베타"
+
+#: src/window/general.rs
+msgid "Meetings stay until you delete them."
+msgstr "회의는 삭제할 때까지 남습니다."
 
 #: src/window/general.rs
 msgid "Keep dictations"
