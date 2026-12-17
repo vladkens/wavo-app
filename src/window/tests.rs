@@ -1631,12 +1631,14 @@ fn a_turn_names_its_voice_and_a_line_copies() {
   h.frame();
   h.frame();
   let who = Id::of(("who", key, 0usize));
+  // Under the turn's first line.
+  let card = meetings::part_id(key, 0).key("popover");
   click(&mut h, who);
   h.frame();
-  assert!(h.rect(who.key("popover")).is_some(), "the popover");
+  assert!(h.rect(card).is_some(), "the popover");
   h.key(NamedKey::Escape, Modifiers::empty());
   h.frame();
-  assert!(h.rect(who.key("popover")).is_none(), "Escape closes it");
+  assert!(h.rect(card).is_none(), "Escape closes it");
   click(&mut h, who);
   h.frame();
   h.type_text("Anna");
@@ -1739,8 +1741,8 @@ fn a_voice_steps_through_its_lines_from_the_strip() {
   assert!(!h.a11y().contains("1 of 1"), "{}", h.a11y());
 }
 
-/// From a turn's name the popover is at that turn's first line; ‹ scrolls to the one before, far
-/// up, and the popover goes along to the name over its turn.
+/// From a turn's name the popover is under that turn's first line, the name and the line in
+/// view; ‹ scrolls to the one before, far up, and the popover goes along under it.
 #[test]
 fn a_turns_popover_follows_its_lines() {
   let home = Home::new("window-voice-follow", &["parakeet-v3"]);
@@ -1756,11 +1758,12 @@ fn a_turns_popover_follows_its_lines() {
   click(&mut h, Id::of(meetings::NEXT_LINE));
   h.key(NamedKey::Escape, Modifiers::empty());
   h.frame();
-  let (from, to) = (meetings::who_id(key, second), meetings::who_id(key, first));
+  let (from, to) = (meetings::part_id(key, second), meetings::part_id(key, first));
   let scrolled = h.scroll(Id::of(("transcript", key))).unwrap().offset.y;
-  click(&mut h, from);
+  click(&mut h, meetings::who_id(key, second));
   h.frame();
-  assert!(h.rect(from.key("popover")).is_some(), "at the turn");
+  let (line, card) = (h.rect(from).unwrap(), h.rect(from.key("popover")).expect("at the line"));
+  assert!(card.y >= line.y + line.h, "under the line: {line:?} {card:?}");
   assert!(h.a11y().contains("\"2 of 2\""), "at its line: {}", h.a11y());
   assert_eq!(h.scroll(Id::of(("transcript", key))).unwrap().offset.y, scrolled, "not scrolled");
 
@@ -1770,10 +1773,10 @@ fn a_turns_popover_follows_its_lines() {
   }
 
   assert!(centred(&h, key, first), "the line before in the middle");
-  assert!(h.rect(from.key("popover")).is_none(), "gone from the turn scrolled away");
-  let (name, card) = (h.rect(to).expect("its name"), h.rect(to.key("popover")).expect("moved"));
-  assert!(card.y > name.y + name.h || card.y + card.h < name.y, "at it: {name:?} {card:?}");
-  assert!((card.x..card.x + card.w).contains(&(name.x + name.w / 2.0)), "{name:?} {card:?}");
+  assert!(h.rect(from.key("popover")).is_none(), "gone from the line scrolled away");
+  let (line, card) = (h.rect(to).expect("its line"), h.rect(to.key("popover")).expect("moved"));
+  assert!(card.y >= line.y + line.h, "under it: {line:?} {card:?}");
+  assert!(h.rect(meetings::who_id(key, first)).is_some(), "the name over it");
   assert!(h.a11y().contains("\"1 of 2\""), "{}", h.a11y());
 }
 
@@ -2927,12 +2930,12 @@ fn a_failed_rename_says_why() {
   h.frame();
   h.frame();
   mode(0o755);
-  assert!(h.rect(who.key("popover")).is_some(), "still open");
+  assert!(h.rect(meetings::part_id(key, 0).key("popover")).is_some(), "still open");
   assert!(h.a11y().contains("Could not rename: "), "{}", h.a11y());
   h.key(NamedKey::Enter, Modifiers::empty());
   h.frame();
   h.frame();
-  assert!(h.rect(who.key("popover")).is_none(), "named once it can be");
+  assert!(h.rect(meetings::part_id(key, 0).key("popover")).is_none(), "named once it can be");
   assert!(!h.a11y().contains("Could not rename: "), "{}", h.a11y());
 }
 

@@ -382,17 +382,6 @@ pub(super) fn who_id(key: u64, part: usize) -> Id {
   Id::of(("who", key, part))
 }
 
-/// The part that starts the turn of part `part`, its person's name over it: the first of the
-/// lines they say in a row up to it, `by` saying who says each.
-fn turn_of(by: &[Option<usize>], part: usize) -> usize {
-  let mut first = part;
-  while first > 0 && by[first - 1] == by[part] {
-    first -= 1;
-  }
-
-  first
-}
-
 // MARK: Acts
 
 /// What the buttons, the menus and the keys do to meetings.
@@ -1375,8 +1364,9 @@ impl Wavo {
               });
               if named {
                 ui.a11y_label(&p.name).a11y(id, Role::Button);
+                // The popover at the turn's first line, under it: the name and the line show.
                 if ui.clicked(id) {
-                  clicked = Some((p.voices.clone(), id, part));
+                  clicked = Some((p.voices.clone(), part_id(o.key, part), part));
                 }
               }
             }
@@ -1456,7 +1446,7 @@ impl Wavo {
     // its turn.
     if let Some(n) = &mut m.naming {
       if n.follow {
-        follow(ui, o, area, n);
+        follow(ui, o, n);
       }
 
       if n.reveal && reveal_line(ui, o, area, rows, n.line) {
@@ -1522,24 +1512,15 @@ fn reveal_line(ui: &mut Ui, o: &Open, area: Id, rows: Id, part: usize) -> bool {
   }
 }
 
-/// The naming popover `n` in the transcript `area` moves to its line's turn, the name over it,
-/// once the line is scrolled to: to the line itself where the name is out of view (a long
-/// turn). Sooner where what it points at is gone, scrolled away, to what of the two is built.
-fn follow(ui: &Ui, o: &Open, area: Id, n: &mut Naming) {
-  let (head, line) = (who_id(o.key, turn_of(&o.by, n.line)), part_id(o.key, n.line));
-  let view = ui.scroll(area).map(|sc| sc.viewport);
-  let shows = |id: Id| match (ui.rect(id), view) {
-    (Some(r), Some(v)) => r.y >= v.y && r.y + r.h <= v.y + v.h,
-    _ => false,
-  };
+/// The naming popover `n` in the transcript moves to its line, under it, once the line is
+/// scrolled to: the line and its turn's name show over it. Sooner where what it points at is
+/// gone, scrolled away, and the line is built.
+fn follow(ui: &Ui, o: &Open, n: &mut Naming) {
+  let line = part_id(o.key, n.line);
   match (n.reveal, ui.rect(n.anchor)) {
-    (false, _) => (n.anchor, n.follow) = (if shows(head) { head } else { line }, false),
-    (true, None) => {
-      if let Some(id) = [head, line].into_iter().find(|&id| ui.rect(id).is_some()) {
-        n.anchor = id;
-      }
-    }
-    (true, Some(_)) => {}
+    (false, _) => (n.anchor, n.follow) = (line, false),
+    (true, None) if ui.rect(line).is_some() => n.anchor = line,
+    _ => {}
   }
 }
 
