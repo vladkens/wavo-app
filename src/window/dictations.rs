@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use nimbo::{
   Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
-  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextStyle,
-  ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
+  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextField,
+  TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub;
@@ -324,11 +324,12 @@ pub(super) fn with_zip(file: &Path) -> PathBuf {
   (1..).map(|n| file.with_file_name(numbered(n))).find(|p| !p.exists()).unwrap()
 }
 
-/// The archive Export suggests, to the second: `wavo-export-2026-10-26-03-15-22.zip`.
-fn export_name(ms: i64) -> String {
+/// The archive Export suggests, to the second in ISO 8601's basic form:
+/// `wavo-export-20261026T031522.zip`.
+pub(super) fn export_name(ms: i64) -> String {
   let Some(t) = local_time(ms) else { return "wavo-export.zip".into() };
   let (y, mo, d, h, mi, s) = (t.year, t.month, t.day, t.hour, t.minute, ms / 1000 % 60);
-  format!("wavo-export-{y:04}-{mo:02}-{d:02}-{h:02}-{mi:02}-{s:02}.zip")
+  format!("wavo-export-{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}.zip")
 }
 
 /// `Added 120 dictations`, and the recordings that did not come.
@@ -444,22 +445,29 @@ fn disk_size(path: &Path) -> u64 {
 // MARK: Lists
 
 /// The sidebar's rows, as Mail's: the selected ones on the accent (`controls_theme().accent()`,
-/// their text `on_accent()`) while the list has the focus, else on the text at 10% (the settings
-/// showing in the item's place too); the hovered one on the text at 4%; selected ones one after
-/// another as one, rounded 7 at its ends; the row a menu is open on outside the selection
-/// outlined 2 in the accent, as Finder's.
+/// their text `on_accent()`) while the focus is on the list's side ([ROWS], [lit]), else on the
+/// text at 10% ([GREY_ROWS]); the hovered one on the text at 4%; selected ones one after another
+/// as one, rounded 7 at its ends; the row a menu is open on outside the selection outlined 2 in
+/// the accent, as Finder's.
 pub(super) struct Rows {
-  pub(super) grey: bool,
+  grey: bool,
 }
 
 pub(super) const ROWS: Rows = Rows { grey: false };
 pub(super) const GREY_ROWS: Rows = Rows { grey: true };
 
+/// Whether a list's selection is in the accent: the window is key and the focus is in one of
+/// `side` (the list, its search, their menus), or nowhere when `none` is.
+pub(super) fn lit(ui: &Ui, side: &[&str], none: bool) -> bool {
+  let inside = |f: Id| side.iter().any(|&s| f == Id::of(s) || f == Id::of(s).key("menu"));
+  ui.window_focused() && ui.focus_id().map_or(none, inside)
+}
+
 impl ListStyle for Rows {
   fn make_body<'a>(&self, ui: &mut Ui<'a>, mut c: ListConfiguration<'_, 'a>) {
     let (t, accent) = (ui.theme(), ui.controls_theme().accent());
     let fill = alpha(t.text(), 0.1);
-    let grey = self.grey || !c.is_focused();
+    let grey = self.grey;
     ui.scroll_area(c.frame(), |ui| {
       c.rows(ui, |ui, mut r| {
         let hot = ui.hot(r.id(), r.is_hovered() && !r.is_selected());
@@ -485,7 +493,7 @@ impl ListStyle for Rows {
 /// A row's two inks, its text's and its meta's: white on the accent.
 pub(super) fn inks(ui: &Ui, row: nimbo::Row, grey: bool) -> (nimbo::Color, nimbo::Color) {
   let t = ui.theme();
-  match row.selected && row.focused && !grey {
+  match row.selected && !grey {
     true => (ui.controls_theme().on_accent(), alpha(ui.controls_theme().on_accent(), 0.8)),
     false => (t.text(), t.secondary()),
   }
@@ -757,23 +765,29 @@ impl RowState {
   }
 }
 
-/// A dictation's menu: what its page's buttons do, its recording's path and place, Transcribe
-/// Again and Restore, Delete.
-fn entry_menu(e: &Entry, st: &RowState) -> Menu<RowItem> {
+/// A dictation's menu: what its page's buttons do (in its row's, not beside them in the bar's:
+/// `bar`), its recording's path and place, Transcribe Again and Restore, Delete.
+fn entry_menu(e: &Entry, st: &RowState, bar: bool) -> Menu<RowItem> {
   let (play, label) = match st.playing {
     true => (RowItem::Stop, t!("Stop")),
     false => (RowItem::Play, t!("Play the Recording")),
   };
   let show = t!("Show in {app}", app = open::file_manager());
-  let mut items = vec![
-    Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(!e.text.is_empty()),
-    Item::button(play, &label).enabled(st.playing || e.audio_path.is_some()),
+  let mut items = Vec::new();
+  if !bar {
+    items.extend([
+      Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(!e.text.is_empty()),
+      Item::button(play, &label).enabled(st.playing || e.audio_path.is_some()),
+    ]);
+  }
+
+  items.extend([
     Item::button(RowItem::CopyPath, t!("Copy Recording Path").as_str()).enabled(st.on_disk),
     Item::button(RowItem::Reveal, &show).enabled(st.on_disk),
     Item::Divider,
     Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str())
       .enabled(st.retranscribes(e)),
-  ];
+  ]);
   if st.restorable {
     let restore = Item::button(RowItem::Restore, t!("Restore the Previous Text").as_str());
     items.push(restore.enabled(!st.busy));
@@ -890,9 +904,18 @@ impl Wavo {
   /// outside them; Space plays the one selected, Cmd-C copies, Return goes to its text, Delete
   /// asks to delete them, Escape goes back from the settings.
   pub(super) fn dictation_list(&mut self, ui: &mut Ui) {
-    search_field(ui, SEARCH, &mut self.dictations.search, &t!("Search dictations"));
+    // How many the search found, once it is read: none said while it waits.
+    let d = &self.dictations;
+    let found = d.loaded.as_ref().filter(|(s, _)| s == d.search.trim()).map(|_| d.entries.len());
+    search_field(ui, SEARCH, &mut self.dictations.search, &t!("Search dictations"), found);
+    let before = self.dictations.loaded.clone();
     if let Some(wait) = self.dictations.load(ui.now()) {
       ui.request_frame_in(wait);
+    }
+
+    // Read now: the field says how many in the next frame.
+    if self.dictations.loaded != before {
+      ui.request_frame();
     }
 
     let d = &self.dictations;
@@ -932,7 +955,7 @@ impl Wavo {
     }
 
     let now = now_ms();
-    let (grey, status) = (self.tab.is_some(), &self.status);
+    let (grey, status) = (!self.sidebar_lit(ui), &self.status);
     let Dictations { entries, days, selected, .. } = &mut self.dictations;
     let starts: Vec<usize> = days.iter().map(|(_, r, _)| r.start).collect();
     let head = |ui: &mut Ui, g: usize| {
@@ -977,7 +1000,7 @@ impl Wavo {
       let (st, busy) = (self.row_state(e), self.busy_among(&ids));
       let transcribes = self.transcribes();
       let menu = || match target.len() {
-        1 => entry_menu(e, &st),
+        1 => entry_menu(e, &st, false),
         _ => several_menu(&target, transcribes, busy),
       };
       if let Some(item) = ui.context_menu(r.id, menu) {
@@ -1014,8 +1037,9 @@ impl Wavo {
       ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
         let when = local_time(e.created_at).map(Local::hm).unwrap_or_default();
         let title = format!("{}, {when}", day_title(date_of(e.created_at), now_ms()));
-        let mut sub = vec![compact(e.duration_ms)];
-        sub.extend(e.model.as_deref().map(model_name));
+        // The steady part first, the length last: the line keeps its width from one to the next.
+        let mut sub: Vec<String> = e.model.as_deref().map(model_name).into_iter().collect();
+        sub.push(compact(e.duration_ms));
         title_block(ui, &title, &sub.join(" · "));
       });
       ui.toolbar_item(ToolbarItemPlacement::PrimaryAction, |ui| {
@@ -1038,7 +1062,7 @@ impl Wavo {
         let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
         let at =
           r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || entry_menu(&e, &st)) {
+        if let Some(item) = ui.context_menu_at(r.id, at, || entry_menu(&e, &st, true)) {
           act = row_act(item, &[&e]);
         }
       });
@@ -1365,9 +1389,40 @@ pub(super) fn show_in() -> String {
 }
 
 /// A sidebar list's search field, `id`, at the sidebar's inset.
-pub(super) fn search_field(ui: &mut Ui, id: &str, search: &mut String, prompt: &str) {
+pub(super) fn search_field(
+  ui: &mut Ui,
+  id: &str,
+  search: &mut String,
+  prompt: &str,
+  found: Option<usize>,
+) {
   let pads = Style::new().w(grow()).pads([0.0, INSET, 6.0, INSET]);
-  ui.col(pads, |ui| ui.id(id).search_field(search, prompt));
+  ui.col(pads, |ui| search_box(ui, id, search, prompt, found));
+}
+
+/// A search field `id` that says after its text, while it has some, how many it `found` (once
+/// known): `12 found`, `None found`, as Mail's. Typed in, it draws again to say it.
+pub(super) fn search_box(
+  ui: &mut Ui,
+  id: &str,
+  search: &mut String,
+  prompt: &str,
+  found: Option<usize>,
+) {
+  let count = match found {
+    _ if search.trim().is_empty() => None,
+    None => None,
+    Some(0) => Some(t!("None found").to_string()),
+    Some(n) => Some(tn!("{count} found", "{count} found", n, count = thousands(n))),
+  };
+  let field = TextField::search(search, prompt);
+  let field = match &count {
+    Some(c) => field.trailing(c.as_str()),
+    None => field,
+  };
+  if field.show(ui.id(id)).changed {
+    ui.request_frame();
+  }
 }
 
 /// In a sidebar list with no rows: `Nothing found` under a search that found none, else nothing

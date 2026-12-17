@@ -26,9 +26,9 @@ use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
-  Answer, App, Binding, ButtonRole, Command, Config, Cx, Dialog, Event, Icon, Id, Picker,
-  PickerConfiguration, PickerStyle, Shadow, Shortcut, Split, Style, Tag, TextStyle,
-  ToolbarItemPlacement, Ui, alpha, grow, px, t,
+  Align, Answer, App, Binding, ButtonRole, Command, Config, Cx, Dialog, Event, Icon, Id, Picker,
+  PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag, TextStyle,
+  ToolbarItemPlacement, Ui, Weight, alpha, grow, px, t,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -600,7 +600,43 @@ impl App for Wavo {
 
 // MARK: Sidebar
 
+/// The app's icon in the sidebar's bar: its tile, 20 points.
+const LOGO: Png = Png::new(crate::ICON).tile().side(40);
+const LOGO_ID: &str = "logo";
+
+/// The app's icon and name in the sidebar's bar, `bar` high: centred between the window's
+/// buttons and the gear, at its start where there are none (off macOS, in full screen); cut
+/// short in a narrow sidebar, never under them.
+fn logo(ui: &mut Ui, bar: f32) {
+  let t = ui.theme();
+  // The gear: its tile, 8 from the divider as a sidebar's toolbar puts it, and a gap.
+  let right = 8.0 + t.sizes().control_h() + 8.0 + 12.0;
+  let buttons = ui.titlebar().and_then(|b| b.buttons);
+  let (left, align) = match buttons {
+    Some(b) => (b.x + b.w + 12.0, Align::Center),
+    None => (INSET, Align::Start),
+  };
+  let row = Style::new().w(grow()).h(px(bar)).pads([0.0, right, 0.0, left]).clip();
+  let name = TextStyle::new(t.font().size(15.0).weight(Weight::Semibold), t.text()).line_limit(1);
+  ui.row(row.align(align, Align::Center), |ui| {
+    let s = Style::new().gap(6.0).min_w(0.0).align(Align::Start, Align::Center);
+    ui.id(LOGO_ID).row(s, |ui| {
+      ui.image(LOGO, Style::new().w(px(20.0)).h(px(20.0)));
+      ui.col(Style::new().min_w(0.0), |ui| ui.text(crate::INFO.name(), name));
+    });
+  });
+}
+
 impl Wavo {
+  /// Whether the sidebar's selection is in the accent: the window is key, the item shows (not
+  /// the settings), and the focus is on the sidebar (its list, search, buttons, their menus) or
+  /// nowhere, not in the item's pane. Typing a search keeps it.
+  fn sidebar_lit(&self, ui: &Ui) -> bool {
+    let side = [dictations::LIST, dictations::SEARCH, meetings::LIST, meetings::SEARCH];
+    let side = [&side[..], &[GEAR, TOPICS, "dictations-more", "meetings-more"]].concat();
+    self.tab.is_none() && dictations::lit(ui, &side, true)
+  }
+
   /// The gear at the sidebar's edge of the bar, the topics, the search and the list.
   fn sidebar(&mut self, ui: &mut Ui, bar: f32) {
     if std::mem::take(&mut self.find) {
@@ -624,7 +660,7 @@ impl Wavo {
           }
         });
       });
-      ui.el(Style::new().h(px(bar)));
+      logo(ui, bar);
 
       let pads = Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]);
       let mut topic = self.topic;

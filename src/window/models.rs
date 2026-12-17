@@ -24,7 +24,7 @@ use nimbo::{
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
-use super::dictations::{ROWS, inks};
+use super::dictations::{GREY_ROWS, ROWS, inks, lit, search_box};
 use super::{Ask, Delete, PAGE_X, Tab, Wavo};
 use crate::engine;
 use crate::history::fold;
@@ -487,7 +487,7 @@ impl Wavo {
     ui.id(("page", Tab::Models as u8)).col(Style::new().grow(), |ui| {
       let head = Style::new().w(grow()).pads([6.0, PAGE_X, 10.0, PAGE_X]).gap(8.0);
       ui.col(head, |ui| {
-        self.models_head(ui, lang);
+        self.models_head(ui, lang, lines.len());
         let note = fs.caption().line_limit(3);
         let x = INSET + ROW_X;
         let side = Style::new().w(grow()).pads([0.0, x, 0.0, x]);
@@ -520,9 +520,10 @@ impl Wavo {
     self.model_act(act, lang);
   }
 
-  /// The search, and the language picker: All languages, then every one; at the right of a slot
-  /// that fits the longest, so the search keeps its width whichever is picked.
-  fn models_head(&mut self, ui: &mut Ui, lang: &'static str) {
+  /// The search, how many it `found`, and the language picker: All languages, then every one;
+  /// at the right of a slot that fits the longest, so the search keeps its width whichever is
+  /// picked.
+  fn models_head(&mut self, ui: &mut Ui, lang: &'static str, found: usize) {
     let t = ui.theme();
     let langs = languages();
     let widest = langs.iter().map(|l| ui.measure(&l.0, t.label())).fold(0.0, f32::max);
@@ -534,7 +535,7 @@ impl Wavo {
     ui.row(row, |ui| {
       ui.col(Style::new().w(grow()), |ui| {
         let prompt = t!("Search models");
-        ui.id(SEARCH).search_field(&mut self.models.search, prompt.as_str());
+        search_box(ui, SEARCH, &mut self.models.search, prompt.as_str(), Some(found));
       });
       ui.row(Style::new().w(px(w)).align(Align::End, Align::Center), |ui| {
         let mut p = Picker::new(&mut cur);
@@ -633,11 +634,14 @@ impl Wavo {
     let room = Style::new().grow().pads([0.0, PAGE_X, 6.0, PAGE_X]);
     let mut r = ListResponse::default();
     ui.col(room, |ui| {
-      let ui = ui.list_style(&ROWS).a11y_label(&t!("Models")).id(LIST);
+      // In the accent while the focus is on the list or its search.
+      let on = lit(ui, &[LIST, SEARCH], false);
+      let ui =
+        ui.list_style(if on { &ROWS } else { &GREY_ROWS }).a11y_label(&t!("Models")).id(LIST);
       r = list.show(ui, |ui, row| {
-        let (ink, dim) = inks(ui, row, false);
+        let (ink, dim) = inks(ui, row, !on);
         let (label, caption) = (fs.label().color(ink), fs.caption().color(dim));
-        let lit = row.selected && row.focused;
+        let lit = row.selected && on;
         let look = Look { label, caption, ink, dim, lit, cols };
         // The controls in the row's inks too: its buttons' labels, ⋯, the badge.
         if lit {

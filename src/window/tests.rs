@@ -381,6 +381,42 @@ fn the_gear_puts_the_settings_in_place_of_the_item() {
   assert_eq!(h.app().tab, None, "the gear again");
 }
 
+/// The app's icon and name in the sidebar's bar: between the window's buttons and the gear,
+/// clear of both in the narrowest sidebar; at the bar's start without the buttons (off macOS).
+/// With `WAVO_SHOTS` set, written there as `window-logo-*.png`.
+#[test]
+fn the_logo_sits_between_the_buttons_and_the_gear() {
+  let home = Home::new("window-logo", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let size = h.size();
+  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+  h.frame();
+  h.frame();
+  let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
+  let lights = mac_titlebar("Wavo", false).buttons.unwrap();
+  let (start, end) = (lights.x + lights.w, gear.x);
+  assert!(logo.x >= start + 8.0 && logo.x + logo.w <= end - 8.0, "{logo:?} {lights:?} {gear:?}");
+  let mid = logo.x + logo.w / 2.0;
+  assert!((mid - (start + end) / 2.0).abs() < 8.0, "centred: {logo:?} {lights:?} {gear:?}");
+  assert!(h.a11y().contains(&format!("\"{}\"", crate::INFO.name())), "{}", h.a11y());
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  let shot = |h: &mut Harness<Wavo>, name: &str| {
+    if let Some(dir) = &dir {
+      std::fs::create_dir_all(dir).unwrap();
+      h.shot(&dir.join(format!("window-logo-{name}.png"))).unwrap();
+    }
+  };
+  shot(&mut h, "narrow");
+
+  h.set_titlebar(None);
+  h.frame();
+  h.frame();
+  let logo = h.rect(Id::of(LOGO_ID)).unwrap();
+  assert_eq!(logo.x, INSET, "at the start");
+  shot(&mut h, "plain");
+}
+
 /// General has the seven settings, by name, in their order.
 #[test]
 fn general_has_seven_settings() {
@@ -1434,7 +1470,7 @@ fn a_dictation_says_its_length_and_model_and_copies() {
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let tree = h.a11y();
-  assert!(tree.contains("\"2.3s · Parakeet v3\""), "{tree}");
+  assert!(tree.contains("\"Parakeet v3 · 2.3s\""), "{tree}");
   // Each to the second, as a day adds them up: 2.3 s and 2.2 s.
   assert!(tree.contains("\"2 · 4s\""), "the day's count and length: {tree}");
   click(&mut h, Id::of("copy"));
@@ -1444,7 +1480,8 @@ fn a_dictation_says_its_length_and_model_and_copies() {
   assert!(h.find(nimbo::a11y::Role::Button, "Copied").is_none(), "the icon back");
 }
 
-/// A dictation's ⋯ and its row's right-click have its own items; Copy Recording Path copies it.
+/// A dictation's ⋯ and its row's right-click have its own items, the ⋯ not the bar's buttons
+/// beside it; Copy Recording Path copies it.
 #[test]
 fn a_dictation_menu_holds_its_actions() {
   let home = Home::new("window-dictation-menu", &["parakeet-v3"]);
@@ -1452,16 +1489,10 @@ fn a_dictation_menu_holds_its_actions() {
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let show = format!("Show in {}", nimbo::open::file_manager());
-  let items = [
-    "Copy Text",
-    "Play the Recording",
-    "Copy Recording Path",
-    show.as_str(),
-    "Transcribe Again",
-    "Delete…",
-  ];
+  let bar = ["Copy Recording Path", show.as_str(), "Transcribe Again", "Delete…"];
+  let items = [&["Copy Text", "Play the Recording"], &bar[..]].concat();
   click(&mut h, Id::of("more"));
-  assert_eq!(menu_items(&h), items);
+  assert_eq!(menu_items(&h), bar);
   h.click_menu_item("Copy Recording Path");
   h.frame();
   let path = h.clipboard().read().unwrap();
@@ -1481,6 +1512,65 @@ fn a_dictation_menu_holds_its_actions() {
   h.frame();
   confirm(&mut h);
   assert_eq!(fake.log().requests, [Request::Delete(vec![ids[1]])]);
+}
+
+/// The selected row stays in the accent with the focus on the sidebar, its search typed in too;
+/// it greys with the focus in the item's pane, or the window in the back.
+#[test]
+fn the_selection_keeps_the_accent_on_the_sidebar() {
+  let home = Home::new("window-lit", &["parakeet-v3"]);
+  let ids = home.dictations(&[("One thing.", 3), ("Two things.", 1)]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let fill = |h: &mut Harness<Wavo>| {
+    h.leave();
+    h.frame();
+    let r = h.rect(dictation_row(ids[1])).expect("the row");
+    h.render().pixel(r.x + 4.0, r.y + r.h / 2.0)
+  };
+  h.set_focus(Some(Id::of(dictations::LIST)));
+  let lit = fill(&mut h);
+  click(&mut h, Id::of(dictations::SEARCH));
+  h.type_text("thing");
+  h.wait(Duration::from_millis(300));
+  assert!(h.a11y().contains("2 found"), "{}", h.a11y());
+  assert_eq!(fill(&mut h), lit, "typing a search");
+
+  click(&mut h, Id::of(("text", ids[1])));
+  assert_ne!(fill(&mut h), lit, "the focus in the item's pane");
+  h.set_focus(Some(Id::of(dictations::LIST)));
+  assert_eq!(fill(&mut h), lit);
+  h.event(Event::Focus(false));
+  assert_ne!(fill(&mut h), lit, "the window in the back");
+}
+
+/// The meetings' and the models' searches say how many they found while they have text.
+#[test]
+fn every_search_says_how_many_it_found() {
+  let home = Home::new("window-found", &["parakeet-v3"]);
+  home.meeting(30, CALL);
+  home.meeting(90, &CALL[..2]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  assert!(!h.a11y().contains(" found\""), "{}", h.a11y());
+  click(&mut h, Id::of(meetings::SEARCH));
+  h.type_text("rounding");
+  h.frame();
+  assert!(h.a11y().contains("\"1 found\""), "{}", h.a11y());
+  h.type_text(" nowhere");
+  h.frame();
+  assert!(h.a11y().contains("\"None found\""), "{}", h.a11y());
+
+  h.app_mut().show(Page::Settings(Tab::Models));
+  h.frame();
+  click(&mut h, Id::of(models::SEARCH));
+  h.type_text("parakeet");
+  h.frame();
+  let tree = h.a11y();
+  let rows = tree.lines().filter(|l| l.trim_start().starts_with("row ")).count();
+  assert!(rows > 0 && tree.contains(&format!("\"{rows} found\"")), "{tree}");
 }
 
 /// Shift-click and Cmd-click select several: the page says how many, Copy joins their texts the
@@ -1553,11 +1643,12 @@ fn a_dictation_without_its_recording_says_why_it_cant_play() {
   let h = History::open(home.dir.path()).unwrap();
   let e =
     Entry { created_at: now_ms(), duration_ms: 2_000, text: "Kept.".into(), ..Entry::default() };
-  h.db.insert(&[e]).unwrap();
+  let ids = h.db.insert(&[e]).unwrap();
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   assert!(h.a11y().contains("desc \"Its recording isn’t kept\""), "{}", h.a11y());
-  click(&mut h, Id::of("more"));
+  click_with(&mut h, dictation_row(ids[0]), Modifiers::empty(), true);
+  assert!(menu_items(&h).iter().any(|i| i == "Play the Recording"), "{:?}", menu_items(&h));
   h.click_menu_item("Play the Recording");
   h.frame();
   assert!(!h.a11y().contains("no speakers"), "the menu's item is off: {}", h.a11y());
@@ -1623,6 +1714,19 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   assert_eq!(fake.log().requests, [Request::DeleteSaved]);
 }
 
+/// Export suggests its archive by the local time to the second, in ISO 8601's basic form.
+#[test]
+fn the_export_is_named_by_the_second() {
+  let ms = 1_797_480_322_000;
+  let t = local_time(ms).unwrap();
+  let (date, time) = (
+    format!("{:04}{:02}{:02}", t.year, t.month, t.day),
+    format!("{:02}{:02}{:02}", t.hour, t.minute, ms / 1000 % 60),
+  );
+  assert_eq!(dictations::export_name(ms), format!("wavo-export-{date}T{time}.zip"));
+  assert_eq!(dictations::export_name(ms).len(), "wavo-export-20261217T040257.zip".len());
+}
+
 /// A history kept until Wavo quits can't be exported or imported, and says why; Delete All
 /// waits while a dictation runs, and says so under the list.
 #[test]
@@ -1665,9 +1769,10 @@ fn a_meeting_menu_opens_its_transcript_and_deletes_it() {
   h.frame();
   h.frame();
   let show = format!("Show in {}", nimbo::open::file_manager());
-  let items = ["Copy Text", "Open Transcript", show.as_str(), "Delete…"];
+  let bar = ["Open Transcript", show.as_str(), "Delete…"];
+  let items = [&["Copy Text"], &bar[..]].concat();
   click(&mut h, Id::of("more"));
-  assert_eq!(menu_items(&h), items);
+  assert_eq!(menu_items(&h), bar);
   h.click_menu_item("Open Transcript");
   h.frame();
   assert_eq!(fake.log().opened, [newer.join(crate::meeting::TRANSCRIPT)]);
@@ -1948,11 +2053,18 @@ fn every_state_renders_in_the_lists() {
     fake.log().export = Some(Transfer::Running { done: 1_900_000_000, total: 4_900_000_000 });
     h.frame();
     shot(&mut h, &format!("dictations-exporting-{look}"));
-    let archive = home.dir.path().join("wavo-export-2026-12-17-01-15-22.zip");
+    let archive = home.dir.path().join("wavo-export-20261217T011522.zip");
     std::fs::write(&archive, [0; 4096]).unwrap();
     fake.log().export = Some(Transfer::Done((archive, 4_912_000_000)));
     h.frame();
     shot(&mut h, &format!("dictations-exported-{look}"));
+    // A search being typed: the selection in the accent all the same, how many in the field.
+    click(&mut h, Id::of(dictations::SEARCH));
+    h.type_text("the");
+    shot(&mut h, &format!("dictations-search-{look}"));
+    h.app_mut().dictations.search.clear();
+    h.set_focus(Some(Id::of(dictations::LIST)));
+    h.frame();
 
     h.app_mut().show(Page::Meetings);
     h.frame();
@@ -1975,6 +2087,9 @@ fn every_state_renders_in_the_lists() {
     click_with(&mut h, meeting_row(&live), Modifiers::empty(), false);
     h.leave();
     shot(&mut h, &format!("meeting-recording-{look}"));
+    click(&mut h, Id::of(meetings::SEARCH));
+    h.type_text("export");
+    shot(&mut h, &format!("meetings-search-{look}"));
 
     let fake = Fake::default();
     let in_memory = crate::history::Retention::UntilQuit;
@@ -2176,6 +2291,12 @@ fn models_every_state_renders() {
     h.frame();
     h.frame();
     shot(&mut h, &format!("selected-menu-{look}"));
+
+    let mut h = open(&three, &Fake::default(), russian.clone());
+    select(&mut h);
+    click(&mut h, Id::of(models::SEARCH));
+    h.type_text("parakeet");
+    shot(&mut h, &format!("search-{look}"));
 
     let mut h = open(&three, &Fake::default(), russian.clone());
     click(&mut h, Id::of(("more", "parakeet-v3")));

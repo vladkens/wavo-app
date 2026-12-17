@@ -397,15 +397,20 @@ fn deletable(l: &Listed, live: bool) -> bool {
   !live && !matches!(l.manifest.state, State::Stopped | State::Transcribing)
 }
 
-/// A meeting's menu: Copy Text, its transcript in the system's app, its folder; Finish an
-/// unfinished one, Try Again a failed one; Delete.
-fn meeting_menu(l: &Listed, live: bool) -> Menu<MeetingItem> {
+/// A meeting's menu: Copy Text (in its row's, not beside the button in the bar's: `bar`), its
+/// transcript in the system's app, its folder; Finish an unfinished one, Try Again a failed one;
+/// Delete.
+fn meeting_menu(l: &Listed, live: bool, bar: bool) -> Menu<MeetingItem> {
   let done = l.manifest.state == State::Done && l.transcript;
-  let mut items = vec![
-    Item::button(MeetingItem::Copy, t!("Copy Text").as_str()).enabled(done),
+  let mut items = Vec::new();
+  if !bar {
+    items.push(Item::button(MeetingItem::Copy, t!("Copy Text").as_str()).enabled(done));
+  }
+
+  items.extend([
     Item::button(MeetingItem::Open, t!("Open Transcript").as_str()).enabled(l.transcript),
     Item::button(MeetingItem::Reveal, &show_in()).enabled(l.dir.is_dir()),
-  ];
+  ]);
   match l.manifest.state {
     State::Interrupted | State::Recording if !live => {
       items.extend([Item::Divider, Item::button(MeetingItem::Finish, t!("Finish").as_str())])
@@ -478,7 +483,9 @@ impl Wavo {
   /// right-click opens the menu of those selected, or of the row alone outside them; Cmd-C
   /// copies, Delete asks to delete them, Escape goes back from the settings.
   pub(super) fn meeting_list(&mut self, ui: &mut Ui) {
-    search_field(ui, SEARCH, &mut self.meetings.search, &t!("Search meetings"));
+    self.meetings.load();
+    let found = Some(self.meetings.found.len());
+    search_field(ui, SEARCH, &mut self.meetings.search, &t!("Search meetings"), found);
     self.meetings.load();
     let m = &mut self.meetings;
     if m.found.is_empty() {
@@ -502,6 +509,7 @@ impl Wavo {
     }
 
     // The days: where each starts among those found, its title, how many and how long.
+    let lit = self.sidebar_lit(ui);
     let (m, now) = (&mut self.meetings, now_ms());
     let mut days: Vec<(usize, String, usize, u64)> = Vec::new();
     for (i, &at) in m.found.iter().enumerate() {
@@ -515,7 +523,7 @@ impl Wavo {
     }
 
     let starts: Vec<usize> = days.iter().map(|d| d.0).collect();
-    let (grey, status) = (self.tab.is_some(), &self.status);
+    let (grey, status) = (!lit, &self.status);
     let Meetings { list, selected, search, found, keys, .. } = m;
     let head = |ui: &mut Ui, g: usize| {
       let (_, title, n, ms) = &days[g];
@@ -587,7 +595,7 @@ impl Wavo {
     let dirs: Vec<PathBuf> = target.iter().map(|l| l.dir.clone()).collect();
     let deletes = self.all_deletable(&dirs);
     let menu = || match target[..] {
-      [l] => meeting_menu(l, self.live(&l.dir)),
+      [l] => meeting_menu(l, self.live(&l.dir), false),
       _ => several_menu(&target, deletes),
     };
     if !target.is_empty()
@@ -671,7 +679,7 @@ impl Wavo {
         let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
         let at =
           r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || meeting_menu(l, live)) {
+        if let Some(item) = ui.context_menu_at(r.id, at, || meeting_menu(l, live, true)) {
           act = item_act(item, vec![l.dir.clone()]);
         }
       });
@@ -834,7 +842,7 @@ impl Wavo {
     self.meeting_act(ui, act);
   }
 
-  /// The meeting's day and time over its length.
+  /// The meeting's day and time over the other side's app and its length, the length last.
   fn meeting_title(&self, ui: &mut Ui) {
     let Some(l) = self.meetings.shown() else { return };
     let m = &l.manifest;
@@ -842,7 +850,7 @@ impl Wavo {
     let title = format!("{}, {when}", day_title(date_of(m.started_at), now_ms()));
     let mut sub = length(m.duration_ms);
     if !m.tracks.them.device.is_empty() {
-      sub = t!("{length} · {app}", length = sub, app = m.tracks.them.device);
+      sub = t!("{app} · {length}", app = m.tracks.them.device, length = sub);
     }
 
     title_block(ui, &title, &sub);
