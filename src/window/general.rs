@@ -530,10 +530,11 @@ impl Wavo {
     let dirs = [self.home.join(RECORDINGS_DIR), self.home.join(meeting::FOLDER)];
     let dir = dirs.into_iter().find(|d| d.is_dir()).unwrap_or_else(|| self.home.clone());
     let mut reveal = false;
+    // The link on a line of its own, the row's, as System Settings' links under a description.
     let caption = |ui: &mut Ui, s: TextStyle| {
-      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0).align(Align::Start, Align::Start), |ui| {
         ui.text(t!("Meetings stay until you delete them."), s);
-        let show = t!("Show in {app}", app = open::file_manager());
+        let show = t!("Show Recordings in {app}", app = open::file_manager());
         let ui = ui.help(&paths::display(&dir));
         reveal = ui.id("reveal-data").link(show.as_str()).clicked;
       });
