@@ -56,17 +56,22 @@ pub(super) const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.
 /// A downloaded model: wavo's, and its file.
 pub type Found = (&'static ModelInfo, PathBuf);
 
-/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`: a model's name to read,
-/// its family's first unless the name starts with another.
+/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`, `Qwen3-ASR 1.7B`: a
+/// model's name to read, its family's as the family spells it unless the name starts with
+/// another.
 pub fn pretty(m: &ModelInfo) -> String {
-  let mut words = m.name.split('-');
-  let first = words.next().unwrap_or_default();
-  let first = match first.eq_ignore_ascii_case(m.family) {
-    true => m.family.to_owned(),
-    false => capital(first),
+  let words: Vec<&str> = m.name.split('-').collect();
+  let family: Vec<&str> = m.family.split('-').collect();
+  let theirs =
+    words.len() > family.len() && words.iter().zip(&family).all(|(w, f)| w.eq_ignore_ascii_case(f));
+  let (first, rest) = match theirs {
+    true => (m.family.to_owned(), &words[family.len()..]),
+    false => (capital(words[0]), &words[1..]),
   };
-  let rest = words.map(|w| match w {
+  let rest = rest.iter().map(|&w| match w {
     "ctc" | "rnnt" | "e2e" | "he" | "uk" | "en" | "asr" => w.to_uppercase(),
+    // A size in billions: `0.6B`.
+    w if w.starts_with(|c: char| c.is_ascii_digit()) && w.ends_with('b') => w.to_uppercase(),
     w if w.starts_with(|c: char| c.is_alphabetic()) && !w.starts_with('v') => capital(w),
     w => w.to_owned(),
   });
@@ -311,11 +316,13 @@ fn speed_text(m: &ModelInfo) -> Option<String> {
 }
 
 /// What wavo says of the languages of its models, to translate: [model_languages].
-const MODEL_LANGUAGES: [Localized; 11] = [
+const MODEL_LANGUAGES: [Localized; 13] = [
   // Translators: the languages a speech model knows.
   t!("100 languages"),
+  t!("14 languages"),
   t!("21 languages"),
   t!("25 European languages"),
+  t!("30 languages"),
   t!("99 languages"),
   t!("English"),
   t!("Hebrew"),
@@ -1230,6 +1237,8 @@ mod tests {
     assert_eq!(name("breeze-asr-25"), "Breeze ASR 25");
     assert_eq!(name("whisper-tiny.en"), "Whisper Tiny.en");
     assert_eq!(name("whisper-large-v3"), "Whisper Large v3");
+    assert_eq!(name("qwen3-asr-0.6b"), "Qwen3-ASR 0.6B");
+    assert_eq!(name("cohere-v2-nano"), "Cohere v2 Nano");
   }
 
   /// The recommended model first, the measured ones by their errors, then the rest, those made
@@ -1244,8 +1253,8 @@ mod tests {
       models.into_iter().map(|m| m.name).collect::<Vec<_>>()
     };
     assert_eq!(order("he")[..3], ["parakeet-he", "whisper-turbo-he", "whisper-turbo"]);
-    let en = ["parakeet-v2", RECOMMENDED, "whisper-large-v3", "breeze-asr-25", "parakeet-uk"];
-    assert_eq!(order("en")[..6], [&en[..], &["whisper-turbo"]].concat());
+    let en = ["parakeet-v2", "qwen3-asr-1.7b", "cohere-v2", "cohere-v2-nano", RECOMMENDED];
+    assert_eq!(order("en")[..6], [&en[..], &["whisper-large-v3"]].concat());
     let ru =
       ["gigaam-v4", "gigaam-multilingual-v2", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
     assert_eq!(order("ru")[..5], ru);
@@ -1267,7 +1276,7 @@ mod tests {
       ("ru", "gigaam-v4"),
       ("en", "parakeet-v2"),
       ("sv", "parakeet-ultra"),
-      ("el", "whisper-turbo"),
+      ("el", "cohere-v2"),
       ("he", "parakeet-he"),
     ];
     for (lang, name) in cases {
