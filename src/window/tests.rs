@@ -17,6 +17,7 @@ use crate::history::{Entry, local_time, now_ms};
 use crate::meeting::{Manifest, Side, State};
 use crate::meeting_text::Part;
 use crate::session::MeetingStatus;
+use crate::settings::OnCall;
 use crate::testing::TempDir;
 
 #[derive(Default)]
@@ -843,7 +844,7 @@ fn general_has_seven_settings() {
     "Language",
     "Model",
     "Dictation shortcut",
-    "Record calls automatically",
+    "Record calls",
     "Beta",
     "Open at login",
     "Keep dictations",
@@ -856,26 +857,30 @@ fn general_has_seven_settings() {
   click(&mut h, Id::of("login"));
   assert_eq!(fake.log().autostarts, [true]);
   if cfg!(target_os = "macos") {
+    assert!(tree.contains("Asks when a call starts"), "{tree}");
     click(&mut h, Id::of("record-calls"));
-    assert!(fake.log().settings.meetings_record_calls);
+    h.click_menu_item("Always");
+    h.frame();
+    assert_eq!(fake.log().settings.meetings_calls, OnCall::Always);
   }
 }
 
-/// Where calls aren't told (Windows, Linux), Record calls automatically shows, a beta still: its
-/// switch disabled at the stored value, its caption and its ⓘ saying it isn't built there yet.
+/// Where calls aren't told (Windows, Linux), Record calls shows, a beta still: its choice disabled
+/// at the stored value, its caption and its ⓘ saying it isn't built there yet.
 #[test]
 fn record_calls_shows_disabled_where_calls_arent_told() {
   let home = Home::new("window-no-calls", &["parakeet-v3"]);
   let fake = Fake::default();
-  fake.log().settings.meetings_record_calls = true;
-  let settings = Settings { meetings_record_calls: true, ..Settings::default() };
+  fake.log().settings.meetings_calls = OnCall::Always;
+  let settings = Settings { meetings_calls: OnCall::Always, ..Settings::default() };
   let mut h = home.harness(&fake, settings);
   h.app_mut().calls = false;
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
   let tree = h.a11y();
   for shown in [
-    "switch \"Record calls automatically\" on disabled",
+    "\"Always\"",
+    "disabled",
     "\"Beta\"",
     "\"Only on macOS for now.\"",
     "Pull requests are welcome.",
@@ -884,8 +889,34 @@ fn record_calls_shows_disabled_where_calls_arent_told() {
   }
 
   assert!(!tree.contains("Starts with a call"), "{tree}");
-  click(&mut h, Id::of("record-calls"));
-  assert!(fake.log().settings.meetings_record_calls, "disabled: no edit");
+  h.click_id(Id::of("record-calls"));
+  h.frame();
+  assert!(menu_items(&h).is_empty(), "disabled: no menu");
+}
+
+/// The apps answered Never show under Record calls by name, until Ask Again clears them.
+#[test]
+fn ignored_apps_show_until_asked_again() {
+  let home = Home::new("window-ignored-calls", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let ignored = vec!["/Applications/zoom.us.app".to_string(), "com.apple.avconferenced".into()];
+  fake.log().settings.meetings_ignored_apps = ignored.clone();
+  let settings = Settings { meetings_ignored_apps: ignored, ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let tree = h.a11y();
+  for shown in ["\"Never asked about\"", "\"zoom.us, FaceTime\"", "button \"Ask Again\""] {
+    assert!(tree.contains(shown), "{shown} in\n{tree}");
+  }
+
+  click(&mut h, Id::of("ask-again"));
+  assert!(fake.log().settings.meetings_ignored_apps.is_empty());
+
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  assert!(!h.a11y().contains("Never asked about"), "none ignored: no row");
 }
 
 /// The models listed top to bottom, folds as `›`.
@@ -2529,6 +2560,16 @@ fn every_page_renders() {
     h.redraw();
     h.frame();
     shot(&mut h, &format!("general-update-{look}"));
+
+    // Calls asked about each time, two apps never.
+    let fake = Fake::default();
+    let ignored = vec!["/Applications/zoom.us.app".to_string(), "com.apple.avconferenced".into()];
+    let settings = Settings { meetings_ignored_apps: ignored, ..Settings::default() };
+    let mut h = home.harness(&fake, settings);
+    h.event(Event::Appearance(appearance));
+    h.app_mut().show(Page::Settings(Tab::General));
+    h.frame();
+    shot(&mut h, &format!("general-ignored-calls-{look}"));
   }
 }
 

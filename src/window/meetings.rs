@@ -724,7 +724,7 @@ impl Wavo {
       };
       let text = t!(
         "Your microphone and the other side, written down by speaker. Start one here or from \
-        {place}, or turn on Record calls automatically.",
+        {place}.",
         place
       );
       let mut record = false;
@@ -843,7 +843,7 @@ impl Wavo {
       });
 
       let mut note = Vec::new();
-      if self.settings.meetings_record_calls && cfg!(target_os = "macos") {
+      if self.settings.meetings_stop_with_call && cfg!(target_os = "macos") {
         note.push(t!("Stops by itself when the call ends."));
       }
 

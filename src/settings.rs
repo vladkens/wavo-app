@@ -88,8 +88,10 @@ pub struct Settings {
   /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
   #[serde(skip)]
   pub meetings_speakers: bool,
-  /// A call's start records a meeting (`call_detect`, macOS).
-  pub meetings_record_calls: bool,
+  /// What a call's start does (`call_detect`, macOS).
+  pub meetings_calls: OnCall,
+  /// The apps whose calls neither ask nor record: `call_detect`'s app ids.
+  pub meetings_ignored_apps: Vec<String>,
   /// A call's end stops the recording that saw it (`call_detect`, macOS).
   #[serde(skip)]
   pub meetings_stop_with_call: bool,
@@ -111,6 +113,16 @@ pub enum HudPosition {
   #[default]
   Bottom,
   Top,
+}
+
+/// What a call's start does: ask whether to record it, record it, or nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnCall {
+  #[default]
+  Ask,
+  Always,
+  Never,
 }
 
 /// The HUD's pill under a dictation: the icon's colours flowing, or the plain pill of the system's
@@ -163,7 +175,8 @@ impl Default for Settings {
       meetings_dictations: true,
       meetings_echo: true,
       meetings_speakers: true,
-      meetings_record_calls: false,
+      meetings_calls: OnCall::Ask,
+      meetings_ignored_apps: Vec::new(),
       meetings_stop_with_call: true,
     }
   }

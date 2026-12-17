@@ -277,8 +277,8 @@ mod tests {
     let seen = calls.clone();
     watch(move |now, samples| {
       let mut calls = seen.lock().unwrap();
-      let press = calls.step(now, &samples, false, (true, true));
-      println!("look: {samples:?} → {press:?}");
+      let call = calls.step(now, &samples, false, &[]);
+      println!("look: {samples:?} → {call:?}");
       calls.on
     })
     .unwrap();
