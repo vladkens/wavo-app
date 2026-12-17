@@ -117,6 +117,12 @@ impl Local {
     t!("{month} {day}, {year}", month, day = self.day, year = self.year)
   }
 
+  /// `Oct 17, 2026`, as [Local::day_month_year].
+  pub fn short_day_month_year(self) -> String {
+    let month = Self::month_of(&SHORT_MONTHS, self.month);
+    t!("{month} {day}, {year}", month, day = self.day, year = self.year)
+  }
+
   fn month_of(months: &[Localized; 12], month: u32) -> &'static str {
     months.get((month as usize).wrapping_sub(1)).map_or("", |m| m.as_str())
   }

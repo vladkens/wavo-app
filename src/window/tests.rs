@@ -552,6 +552,30 @@ fn every_state_renders_the_logo() {
   }
 }
 
+/// A big history's foot in the narrowest sidebar and a wide one, in both appearances. With
+/// `WAVO_SHOTS` set (`make shots`), written there as `window-foot-big-*.png`.
+#[test]
+fn every_state_renders_a_big_foot() {
+  let home = Home::new("window-foot-shots", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let fake = Fake::default();
+    let mut h = home.harness(&fake, Settings::default());
+    h.event(Event::Appearance(appearance));
+    sized(&mut h);
+    // November 2, 2026, at noon UTC.
+    h.app_mut().set_totals(18_323, (45 * 60 + 29) * 60_000, 1_793_620_800_000, 5_300_000_000);
+    for (w, side, name) in [(SIDE_MIN + DETAIL_MIN, SIDE_MIN, "240"), (1000.0, 400.0, "400")] {
+      sidebar_at(&mut h, w, side);
+      if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+        h.shot(&dir.join(format!("window-foot-big-{name}-{look}.png"))).unwrap();
+      }
+    }
+  }
+}
+
 /// A settings file from before the redesign loads into the values of the settings, a fixed one's
 /// dropped, and Advanced shows each as stored; its switch changes its setting.
 #[test]
@@ -1893,7 +1917,7 @@ fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
 }
 
 /// The lists' foot: across the sidebar at its bottom, under the list, its text centred in the
-/// sidebar; the last row scrolls whole above it. Wide enough, the totals are one line.
+/// sidebar; the last row scrolls whole above it. The totals are two lines however wide.
 #[test]
 fn the_foot_sits_under_the_list_its_text_centred() {
   let home = Home::new("window-foot-flat", &["parakeet-v3"]);
@@ -1925,24 +1949,31 @@ fn the_foot_sits_under_the_list_its_text_centred() {
     assert!(row.y + row.h <= foot.y, "{more}: the last row above it: {row:?} {foot:?}");
   }
 
-  // As narrow as the sidebar gets: each line whole, none cut short by the ⋯'s room.
-  h.app_mut().side = 0.0;
-  h.resize(nimbo::Size::new(680.0, 360.0), 2.0);
-  sized(&mut h);
-  let foot = h.rect(dictations::foot_id("meetings-more")).unwrap();
-  let more = h.rect(Id::of("meetings-more")).unwrap();
-  let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
-  let lines = (0..).map_while(|i| h.rect(Id::of(("meetings-more", "line", i))));
-  let lines: Vec<_> = lines.collect();
-  assert!(lines.len() >= 2 && lines.iter().all(|r| r.w < room), "{room} {lines:?}");
-
-  // As wide as the sidebar gets: the totals on one line.
-  h.app_mut().side = 1.0;
-  h.resize(nimbo::Size::new(1400.0, 360.0), 2.0);
-  sized(&mut h);
-  let tree = h.a11y();
-  let one = |s: &str| s.contains(" meetings · ") && s.contains(" KB · since ");
-  assert!(tree.split('"').any(one), "{tree}");
+  // A big history in the narrowest sidebar and the widest: two lines, as high, the second with
+  // the date short where it doesn't fit whole; neither cut short.
+  click(&mut h, segment(TOPICS, 0));
+  // November 2, 2026, at noon UTC.
+  let first = 1_793_620_800_000;
+  h.app_mut().set_totals(18_323, (45 * 60 + 29) * 60_000, first, 5_300_000_000);
+  let narrow = [(680.0, 0.0, "5.3 GB · since Nov 2, 2026")];
+  for (w, side, under) in
+    narrow.into_iter().chain([(1000.0, 400.0, "5.3 GB · since November 2, 2026")])
+  {
+    h.app_mut().side = side / w;
+    h.resize(nimbo::Size::new(w, 360.0), 2.0);
+    h.frame();
+    h.frame();
+    let foot = h.rect(dictations::foot_id("dictations-more")).unwrap();
+    let more = h.rect(Id::of("dictations-more")).unwrap();
+    let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
+    let lines: Vec<_> =
+      (0..3).map_while(|i| h.rect(Id::of(("dictations-more", "line", i)))).collect();
+    assert!(lines.len() == 2 && lines.iter().all(|r| r.w < room), "{w}: {room} {lines:?}");
+    assert_eq!(foot.h, dictations::FOOT_H, "{w}: {foot:?}");
+    let tree = h.a11y();
+    let said = |s: &str| tree.contains(&format!("\"{s}\""));
+    assert!(said("18,323 dictations · 45h 29m") && said(under), "{w}: {tree}");
+  }
 }
 
 /// Under the list: how many, how long, their size and since when; its ⋯ has Export, Import and

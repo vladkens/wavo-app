@@ -25,7 +25,7 @@ use super::dictations::{
   BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon,
   date_of, day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks,
   item_error, list_foot, list_frames, meta_style, nothing_found, quiet_page, row_h, row_line,
-  search_field, show_in, thousands, title_block, to_second,
+  search_field, show_in, size_since, thousands, title_block, to_second,
 };
 use super::models::{Download, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
@@ -939,19 +939,16 @@ impl Wavo {
         ui.request_frame_in(*at + NOTE_TIME - now);
         Foot::Note { text: note.clone(), failed: true, link: None }
       }
-      None if m.list.is_empty() => Foot::Lines(t!("No meetings").to_string(), String::new()),
+      None if m.list.is_empty() => Foot::lines(t!("No meetings").to_string(), String::new()),
       None => {
         let n = m.list.len();
         let ms = total(&m.list.iter().collect::<Vec<_>>());
         let (count, total) = (thousands(n), length(ms));
         let line = tn!("{count} meeting · {total}", "{count} meetings · {total}", n, count, total);
         let dirs: Vec<PathBuf> = m.list.iter().map(|l| l.dir.clone()).collect();
-        let mut under = Vec::new();
-        under.extend(m.size.get(ui, &dirs, m.reads).map(size_text));
+        let size = m.size.get(ui, &dirs, m.reads).map(size_text);
         let first = m.list.iter().map(|l| l.manifest.started_at).filter(|&t| t > 0).min();
-        let since = first.and_then(local_time).map(|l| l.day_month_year());
-        under.extend(since.map(|since| t!("since {since}", since)));
-        Foot::Lines(line, under.join(" · "))
+        Foot::Lines(line, size_since(size, first.and_then(local_time)))
       }
     };
     let (at, _) = list_foot(ui, "meetings-more", &foot);

@@ -553,7 +553,9 @@ pub(super) fn day_note(n: usize, ms: i64) -> String {
 
 /// What the line under a list says: two lines of totals, how a transfer goes, a note.
 pub(super) enum Foot {
-  Lines(String, String),
+  /// How many and how long over the second line: as said, and with a shorter date for where
+  /// that doesn't fit ([size_since]).
+  Lines(String, [String; 2]),
   /// A note, red when it failed, with a link that does something about it.
   Note {
     text: String,
@@ -563,19 +565,37 @@ pub(super) enum Foot {
   Progress(String, Option<f32>),
 }
 
+impl Foot {
+  /// Totals of one line, or two that read the same however narrow.
+  pub(super) fn lines(top: String, under: String) -> Self {
+    Foot::Lines(top, [under.clone(), under])
+  }
+}
+
+/// `4.9 GB · since November 2, 2025` under a list's totals, and the same with the date short,
+/// `since Nov 2, 2025`, for a sidebar the first doesn't fit.
+pub(super) fn size_since(size: Option<String>, first: Option<Local>) -> [String; 2] {
+  [Local::day_month_year, Local::short_day_month_year].map(|date| {
+    let since = first.map(|l| t!("since {since}", since = date(l)));
+    size.iter().cloned().chain(since).collect::<Vec<_>>().join(" · ")
+  })
+}
+
 /// The foot's padding at each end, its ⋯ at the right, and the gap either side of its text.
 const FOOT_X: f32 = 8.0;
 const FOOT_GAP: f32 = 6.0;
+/// The foot's height, whatever it says: two lines of its text.
+pub(super) const FOOT_H: f32 = 44.0;
 
 /// The foot's id under the list whose ⋯ is `more`.
 pub(super) fn foot_id(more: &str) -> Id {
   Id::of((more, "foot-bar"))
 }
 
-/// Under a list, across the sidebar under a hairline: its `foot` centred in the sidebar, the
-/// totals on one line where they fit; the list's own ⋯ (`more`, its id) at the right, as much
-/// room at the left. Where the ⋯'s menu opens when it was clicked, and whether the note's link
-/// was.
+/// Under a list, across the sidebar under a hairline, [FOOT_H] high: its `foot` centred in the
+/// sidebar, two lines at most, the totals' second one with a shorter date where it doesn't fit,
+/// then cut short; the list's own ⋯ (`more`, its id) at the right, as much room at the left.
+/// Where the ⋯'s menu opens when it was clicked, and whether the note's link was.
 pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
   let t = ui.theme();
   let small = TextStyle::new(t.font().size(11.0), t.secondary()).alignment(TextAlignment::Center);
@@ -585,21 +605,19 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
   let id = foot_id(more);
   ui.settle(id);
   let button = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
-  let room = ui.rect(id).map_or(0.0, |r| r.w - 2.0 * (FOOT_X + button + FOOT_GAP));
-  let totals = match foot {
-    Foot::Lines(a, b) => totals(ui, [a.as_str(), b.as_str()], room, small),
-    _ => vec![],
-  };
+  let room = ui.rect(id).map_or(f32::INFINITY, |r| r.w - 2.0 * (FOOT_X + button + FOOT_GAP));
 
   hairline(ui);
-  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, FOOT_X, 6.0, FOOT_X]).gap(FOOT_GAP);
+  let s = Style::new().w(grow()).h(px(FOOT_H)).pads([0.0, FOOT_X, 0.0, FOOT_X]).gap(FOOT_GAP);
   ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
     ui.el(Style::new().w(px(button)));
     let lines = Style::new().w(grow()).min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
     ui.id((more, "foot")).col(lines, |ui| match foot {
-      Foot::Lines(..) => {
-        for (i, line) in totals.iter().enumerate() {
-          ui.id((more, "line", i)).text(line, small.line_limit(1));
+      Foot::Lines(top, [under, short]) => {
+        ui.id((more, "line", 0)).text(top, small.line_limit(1));
+        let under = if ui.measure(under, small) <= room { under } else { short };
+        if !under.is_empty() {
+          ui.id((more, "line", 1)).text(under, small.line_limit(1));
         }
       }
       Foot::Note { text, failed, link: l } => {
@@ -607,7 +625,9 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
           ui.help(text);
         }
 
-        ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
+        // Two lines in all, the link's one of them.
+        let style = if *failed { small.color(t.danger()) } else { small };
+        ui.text(text, style.line_limit(if l.is_some() { 1 } else { 2 }));
         if let Some(l) = l {
           let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
           ui.col(s, |ui| {
@@ -624,29 +644,6 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
     at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
   });
   (at, link)
-}
-
-/// The totals' lines in `room`: all on one where they fit, else each of `lines` on its own, else
-/// their ` · `-parts as few to a line as fit.
-fn totals(ui: &mut Ui, lines: [&str; 2], room: f32, style: TextStyle) -> Vec<String> {
-  let lines = lines.into_iter().filter(|l| !l.is_empty());
-  let one = lines.clone().collect::<Vec<_>>().join(" · ");
-  if ui.measure(&one, style) <= room {
-    return vec![one];
-  }
-  if lines.clone().all(|l| ui.measure(l, style) <= room) {
-    return lines.map(str::to_string).collect();
-  }
-  let mut packed: Vec<String> = vec![];
-  for part in lines.flat_map(|l| l.split(" · ")) {
-    match packed.last_mut() {
-      Some(last) if ui.measure(&format!("{last} · {part}"), style) <= room => {
-        *last = format!("{last} · {part}")
-      }
-      _ => packed.push(part.to_string()),
-    }
-  }
-  packed
 }
 
 /// A Copy button's icon: a check for [COPIED_TIME] after a copy.
@@ -1435,25 +1432,29 @@ impl Wavo {
   /// until Wavo quits` under it.
   fn dictation_totals(&mut self, ui: &mut Ui) -> Foot {
     let d = &mut self.dictations;
-    let Some((n, ms, first)) = d.total else { return Foot::Lines(String::new(), String::new()) };
+    let Some((n, ms, first)) = d.total else { return Foot::lines(String::new(), String::new()) };
     if n == 0 {
-      return Foot::Lines(t!("No dictations").to_string(), String::new());
+      return Foot::lines(t!("No dictations").to_string(), String::new());
     }
 
     let (count, spoken) = (thousands(n), compact(ms));
     let total =
       tn!("{count} dictation · {spoken}", "{count} dictations · {spoken}", n, count, spoken);
     if d.in_memory {
-      return Foot::Lines(total, t!("Kept until Wavo quits").to_string());
+      return Foot::lines(total, t!("Kept until Wavo quits").to_string());
     }
 
-    let mut under = Vec::new();
     let db = self.home.join(DB_FILE);
     let paths = [self.home.join(RECORDINGS_DIR), db.clone(), db.with_extension("db-wal")];
-    under.extend(d.size.get(ui, &paths, d.revision).map(size_text));
-    under
-      .extend(first.and_then(local_time).map(|l| t!("since {since}", since = l.day_month_year())));
-    Foot::Lines(total, under.join(" · "))
+    let size = d.size.get(ui, &paths, d.revision).map(size_text);
+    Foot::Lines(total, size_since(size, first.and_then(local_time)))
+  }
+
+  /// The totals of a history this big: `n` dictations `ms` long since `first`, `bytes` on disk.
+  #[cfg(test)]
+  pub(super) fn set_totals(&mut self, n: usize, ms: i64, first: i64, bytes: u64) {
+    let d = &mut self.dictations;
+    (d.total, d.size.bytes) = (Some((n, ms, Some(first))), Some(bytes));
   }
 }
 
