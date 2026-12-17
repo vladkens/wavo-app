@@ -1720,7 +1720,8 @@ fn a_dictation_menu_holds_its_actions() {
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let show = format!("Show in {}", nimbo::open::file_manager());
-  let bar = ["Copy Recording Path", show.as_str(), "Transcribe Again", "Delete…"];
+  // Transcribe Again's submenu: its items under its name.
+  let bar = ["Copy Recording Path", show.as_str(), "Parakeet v3", "Delete…"];
   let items = [&["Copy Text", "Play the Recording"], &bar[..]].concat();
   click(&mut h, Id::of("more"));
   assert_eq!(menu_items(&h), bar);
@@ -1819,11 +1820,11 @@ fn several_dictations_are_selected_and_acted_on() {
   click(&mut h, Id::of("copy-several"));
   assert_eq!(h.clipboard().read().as_deref(), Some("Two.\n\nThree.\n\nFour."));
   click_with(&mut h, dictation_row(ids[2]), Modifiers::empty(), true);
-  assert_eq!(menu_items(&h), ["Copy Text", "Transcribe Again", "Delete…"]);
-  h.click_menu_item("Transcribe Again");
+  assert_eq!(menu_items(&h), ["Copy Text", "Parakeet v3", "Delete…"]);
+  h.click_menu_item("Parakeet v3");
   h.frame();
   let newest_first = [ids[3], ids[2], ids[1]];
-  let again = newest_first.map(Request::Retranscribe);
+  let again = newest_first.map(|id| Request::Retranscribe(id, Some("parakeet-v3".into())));
   assert_eq!(fake.log().requests, again);
   fake.log().requests.clear();
   h.key(NamedKey::Backspace, Modifiers::empty());
@@ -1865,6 +1866,60 @@ fn the_list_keys_copy_play_and_read() {
   h.key(',', CMD);
   h.frame();
   assert_eq!(h.app().tab, Some(Tab::General));
+}
+
+/// Transcribe Again, in a dictation's ⋯ and its row's menu, is a submenu of the models on disk,
+/// as Models lists them, a ✓ by the one that transcribed it; the one picked transcribes it, and
+/// its page says so after. Several selected, their page's pull-down has the same, no ✓.
+#[test]
+fn transcribe_again_picks_its_model() {
+  let home = Home::new("window-again", &["parakeet-v3", "gigaam-v3"]);
+  let ids = home.dictations(&[("One.", 3), ("Two.", 1)]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let names = ["GigaAM v3", "Parakeet v3"];
+  let order: Vec<String> = h.app().again_models().iter().map(|m| models::pretty(m)).collect();
+  assert_eq!(order, names, "as Models lists them");
+  click(&mut h, Id::of("more"));
+  let items = menu_items(&h);
+  assert_eq!(items[2..4], names, "{items:?}");
+  let tree = h.a11y();
+  let on =
+    |name: &str| tree.lines().any(|l| l.contains(&format!("\"{name}\"")) && l.contains("selected"));
+  assert!(on("Parakeet v3") && !on("GigaAM v3"), "the ✓ by the one it was: {tree}");
+  h.click_menu_item("GigaAM v3");
+  h.frame();
+  assert_eq!(fake.log().requests, [Request::Retranscribe(ids[1], Some("gigaam-v3".into()))]);
+
+  // The session transcribed it so: its page says by which.
+  let file = hub::lookup("gigaam-v3").unwrap().file().trim_end_matches(".gguf").to_owned();
+  let db = History::open(home.dir.path()).unwrap();
+  db.db.update_text(ids[1], "Two.", Some(&file), None).unwrap();
+  h.app_mut().update(&Settings::default(), &Status::default(), 1);
+  h.frame();
+  assert!(h.a11y().contains("\"GigaAM v3 · 1.8s\""), "{}", h.a11y());
+  click_with(&mut h, dictation_row(ids[1]), Modifiers::empty(), true);
+  let tree = h.a11y();
+  let on =
+    |name: &str| tree.lines().any(|l| l.contains(&format!("\"{name}\"")) && l.contains("selected"));
+  assert!(on("GigaAM v3") && !on("Parakeet v3"), "its row's menu: {tree}");
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+
+  // Both selected: the page's pull-down, no ✓.
+  fake.log().requests.clear();
+  click_with(&mut h, dictation_row(ids[0]), Modifiers::SHIFT, false);
+  click(&mut h, Id::of("retranscribe-several"));
+  assert_eq!(menu_items(&h), names);
+  assert!(
+    !h.a11y().lines().any(|l| l.contains("menu item") && l.contains("selected")),
+    "{}",
+    h.a11y()
+  );
+  h.click_menu_item("Parakeet v3");
+  h.frame();
+  let again = [ids[1], ids[0]].map(|id| Request::Retranscribe(id, Some("parakeet-v3".into())));
+  assert_eq!(fake.log().requests, again);
 }
 
 /// Play and Transcribe Again of a dictation without its recording say why they are off.
@@ -2297,7 +2352,7 @@ fn no_dictations_show_the_hotkey_as_keys() {
 /// and one recording. With `WAVO_SHOTS` set (`make shots`), written there as `window-*.png`.
 #[test]
 fn every_state_renders_in_the_lists() {
-  let home = Home::new("window-list-shots", &["parakeet-v3"]);
+  let home = Home::new("window-list-shots", &["parakeet-v3", "gigaam-v3", "whisper-turbo"]);
   let ids = home.dictations(SPOKEN);
   let older = home.meeting(26 * 60, &CALL[..3]);
   let done = home.meeting(45, CALL);
@@ -2360,6 +2415,9 @@ fn every_state_renders_in_the_lists() {
     shot(&mut h, &format!("dictations-several-{look}"));
     click_with(&mut h, dictation_row(ids[3]), Modifiers::empty(), true);
     shot(&mut h, &format!("dictations-several-menu-{look}"));
+    escape(&mut h);
+    click(&mut h, Id::of("retranscribe-several"));
+    shot(&mut h, &format!("dictations-several-again-{look}"));
     escape(&mut h);
     click(&mut h, Id::of("dictations-more"));
     shot(&mut h, &format!("dictations-list-menu-{look}"));

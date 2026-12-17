@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:34+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Ukrainian\n"
@@ -1566,6 +1566,11 @@ msgstr "Не вдалося імпортувати: {e}"
 msgid "Exported {size}"
 msgstr "Експортовано {size}"
 
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "з {since}"
+
 #: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
 msgid "More"
 msgstr "Більше"
@@ -1581,6 +1586,10 @@ msgstr "Скопіювати"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "Запис не збережено"
+
+#: src/window/dictations.rs
+msgid "Transcribe Again"
+msgstr "Розпізнати наново"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1602,10 +1611,6 @@ msgstr "Скопіювати текст"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "Скопіювати шлях до запису"
-
-#: src/window/dictations.rs
-msgid "Transcribe Again"
-msgstr "Розпізнати наново"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1767,11 +1772,6 @@ msgstr[2] "{count} диктувань · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "Зберігаються до виходу з Wavo"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "з {since}"
 
 #: src/window/dictations.rs
 msgid "None found"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:34+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1544,6 +1544,11 @@ msgstr "无法导入：{e}"
 msgid "Exported {size}"
 msgstr "已导出 {size}"
 
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "自{since}起"
+
 #: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
 msgid "More"
 msgstr "更多"
@@ -1559,6 +1564,10 @@ msgstr "拷贝"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "录音未保留"
+
+#: src/window/dictations.rs
+msgid "Transcribe Again"
+msgstr "重新识别"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1580,10 +1589,6 @@ msgstr "拷贝文本"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "拷贝录音路径"
-
-#: src/window/dictations.rs
-msgid "Transcribe Again"
-msgstr "重新识别"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1731,11 +1736,6 @@ msgstr[0] "{count} 条听写 · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "保留到 Wavo 退出"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "自{since}起"
 
 #: src/window/dictations.rs
 msgid "None found"

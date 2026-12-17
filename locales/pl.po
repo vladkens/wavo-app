@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:34+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Polish\n"
@@ -1568,6 +1568,11 @@ msgstr "Nie udało się zaimportować: {e}"
 msgid "Exported {size}"
 msgstr "Wyeksportowano: {size}"
 
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "od {since}"
+
 #: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
 msgid "More"
 msgstr "Więcej"
@@ -1583,6 +1588,10 @@ msgstr "Kopiuj"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "Nagrania nie zachowano"
+
+#: src/window/dictations.rs
+msgid "Transcribe Again"
+msgstr "Transkrybuj ponownie"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1604,10 +1613,6 @@ msgstr "Kopiuj tekst"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "Kopiuj ścieżkę nagrania"
-
-#: src/window/dictations.rs
-msgid "Transcribe Again"
-msgstr "Transkrybuj ponownie"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1769,11 +1774,6 @@ msgstr[2] "{count} dyktowań · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "Przechowywane do zamknięcia Wavo"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "od {since}"
 
 #: src/window/dictations.rs
 msgid "None found"

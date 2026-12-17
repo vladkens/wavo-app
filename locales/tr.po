@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:34+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -1556,6 +1556,11 @@ msgstr "İçe aktarılamadı: {e}"
 msgid "Exported {size}"
 msgstr "{size} dışa aktarıldı"
 
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "{since} tarihinden beri"
+
 #: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
 msgid "More"
 msgstr "Daha fazla"
@@ -1571,6 +1576,10 @@ msgstr "Kopyala"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "Kaydı saklanmadı"
+
+#: src/window/dictations.rs
+msgid "Transcribe Again"
+msgstr "Yeniden yazıya dök"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1592,10 +1601,6 @@ msgstr "Metni kopyala"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "Kayıt yolunu kopyala"
-
-#: src/window/dictations.rs
-msgid "Transcribe Again"
-msgstr "Yeniden yazıya dök"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1750,11 +1755,6 @@ msgstr[1] "{count} dikte · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "Wavo kapanana kadar tutulur"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "{since} tarihinden beri"
 
 #: src/window/dictations.rs
 msgid "None found"

@@ -52,7 +52,7 @@ const MORE: Icon =
     .symbol("ellipsis.circle");
 /// A bolt, as SF Symbols' bolt.fill, after a speed.
 const BOLT: Icon = Icon::filled("M14.24 1.78 6.68 13.26H12.14L10.46 22.22 18.02 10.74H12.56Z");
-const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.down");
+pub(super) const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.down");
 
 /// A downloaded model: wavo's, and its file.
 pub type Found = (&'static ModelInfo, PathBuf);
@@ -261,7 +261,7 @@ pub(super) fn recommended(lang: &str) -> Option<&'static ModelInfo> {
 
 /// The model recommended for `lang` and why: [recommended], else whisper-turbo where it takes the
 /// language and wasn't measured on it, the best general model; [RECOMMENDED] for all languages.
-fn best_for(lang: &str) -> Option<(&'static str, String)> {
+pub(super) fn best_for(lang: &str) -> Option<(&'static str, String)> {
   let name = language_name(lang);
   match (lang, recommended(lang)) {
     ("", _) => Some((RECOMMENDED, t!("The default model").to_string())),
@@ -462,7 +462,7 @@ fn row_h(ui: &mut Ui, fs: &FormStyle) -> f32 {
 impl Wavo {
   /// The language listed: the one picked, else the dictation language when a model knows it,
   /// else all.
-  fn model_lang(&self) -> &'static str {
+  pub(super) fn model_lang(&self) -> &'static str {
     if let Some(lang) = self.models.lang {
       return lang;
     }

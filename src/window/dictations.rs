@@ -19,7 +19,7 @@ use nimbo::{
   TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
-use wavo::hub;
+use wavo::hub::{self, ModelInfo};
 
 use super::models::{self, Export, Import, Transfer, size_text};
 use super::{Ask, Delete, INSET, PAGE_X, ROW_X, Wavo};
@@ -765,8 +765,8 @@ enum Act {
   Stop,
   CopyPath(i64),
   Reveal(i64),
-  /// Transcribes these again, each one.
-  Retranscribe(Vec<i64>),
+  /// Transcribes these again, each one, with this model (wavo's name).
+  Retranscribe(Vec<i64>, &'static str),
   Request(Request),
   /// Deleting these, asked first.
   Delete(Vec<i64>),
@@ -786,7 +786,8 @@ enum RowItem {
   Stop,
   CopyPath,
   Reveal,
-  Retranscribe,
+  /// Transcribe Again with this model (wavo's name).
+  Retranscribe(&'static str),
   Restore,
   Delete,
 }
@@ -806,22 +807,48 @@ fn no_recording() -> String {
   t!("Its recording isn’t kept").to_string()
 }
 
-/// A dictation as its menu and its page show it: playing; the model `transcribes`; `busy`, being
-/// transcribed again, when it can't change; its previous text `restorable`; its recording
-/// `on_disk`.
+/// A dictation as its menu and its page show it: playing; the `models` it can be transcribed
+/// again with ([Wavo::again_models]); `busy`, being transcribed again, when it can't change; its
+/// previous text `restorable`; its recording `on_disk`.
 struct RowState {
   playing: bool,
-  transcribes: bool,
+  models: Vec<&'static ModelInfo>,
   busy: bool,
   restorable: bool,
   on_disk: bool,
 }
 
 impl RowState {
-  /// Transcribe Again is on: the model transcribes, the recording is there, and it isn't busy.
+  /// Transcribe Again is on: a model is on disk, the recording is there, and it isn't busy.
   fn retranscribes(&self, e: &Entry) -> bool {
-    self.transcribes && !self.busy && e.audio_path.is_some()
+    !self.models.is_empty() && !self.busy && e.audio_path.is_some()
   }
+}
+
+/// The downloaded `models` to transcribe an item again with, by their names, in the order of
+/// [Wavo::again_models]: a ✓ by the one that transcribed it where `check` names it (wavo's name;
+/// `Some` for one item, `None` for several, none checked); each runs `pick` of its wavo name. In a
+/// submenu, "Transcribe Again"; alone, its pull-down's.
+pub(super) fn models_menu<A>(
+  models: &[&'static ModelInfo],
+  check: Option<&str>,
+  pick: impl Fn(&'static str) -> A,
+) -> Menu<A> {
+  let item = |m: &&'static ModelInfo| match check {
+    Some(used) => Item::toggle(pick(m.name), &models::pretty(m), m.name == used),
+    None => Item::button(pick(m.name), &models::pretty(m)),
+  };
+  Menu::new(models.iter().map(item).collect())
+}
+
+/// Transcribe Again's submenu of [models_menu].
+fn again_submenu<A>(menu: Menu<A>) -> Item<A> {
+  Item::submenu(t!("Transcribe Again").as_str(), menu)
+}
+
+/// Transcribe Again's ✓: the model that transcribed `e`, by wavo's name; none without text.
+fn used_model(e: &Entry) -> String {
+  e.model.as_deref().map(label).unwrap_or_default()
 }
 
 /// A dictation's menu: what its page's buttons do (in its row's, not beside them in the bar's:
@@ -844,7 +871,7 @@ fn entry_menu(e: &Entry, st: &RowState, bar: bool) -> Menu<RowItem> {
     Item::button(RowItem::CopyPath, t!("Copy Recording Path").as_str()).enabled(st.on_disk),
     Item::button(RowItem::Reveal, &show).enabled(st.on_disk),
     Item::Divider,
-    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str())
+    again_submenu(models_menu(&st.models, Some(&used_model(e)), RowItem::Retranscribe))
       .enabled(st.retranscribes(e)),
   ]);
   if st.restorable {
@@ -859,14 +886,14 @@ fn entry_menu(e: &Entry, st: &RowState, bar: bool) -> Menu<RowItem> {
 
 /// The menu of a row among several selected: what is done to all of them; none while one of them
 /// is transcribed again but Copy.
-fn several_menu(chosen: &[&Entry], transcribes: bool, busy: bool) -> Menu<RowItem> {
+fn several_menu(chosen: &[&Entry], models: &[&'static ModelInfo], busy: bool) -> Menu<RowItem> {
   let text = chosen.iter().any(|e| !e.text.is_empty());
-  let again = transcribes && !busy && chosen.iter().any(|e| e.audio_path.is_some());
+  let again = !models.is_empty() && !busy && chosen.iter().any(|e| e.audio_path.is_some());
   let delete = Item::button(RowItem::Delete, t!("Delete…").as_str()).role(ButtonRole::Destructive);
   Menu::new(vec![
     Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(text),
     Item::Divider,
-    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str()).enabled(again),
+    again_submenu(models_menu(models, None, RowItem::Retranscribe)).enabled(again),
     Item::Divider,
     delete.enabled(!busy),
   ])
@@ -921,7 +948,7 @@ fn row_act(item: RowItem, chosen: &[&Entry]) -> Option<Act> {
     RowItem::Stop => Act::Stop,
     RowItem::CopyPath => Act::CopyPath(one),
     RowItem::Reveal => Act::Reveal(one),
-    RowItem::Retranscribe => Act::Retranscribe(ids()),
+    RowItem::Retranscribe(model) => Act::Retranscribe(ids(), model),
     RowItem::Restore => Act::Request(Request::Restore(one)),
     RowItem::Delete => Act::Delete(ids()),
   })
@@ -948,11 +975,21 @@ impl Wavo {
     let (d, status) = (&self.dictations, &self.status);
     RowState {
       playing: d.playing.as_ref().is_some_and(|(id, _)| *id == e.id),
-      transcribes: self.transcribes(),
+      models: self.again_models(),
       busy: status.retranscribing.contains(&e.id),
       restorable: status.restorable.contains(&e.id),
       on_disk: d.db.as_deref().and_then(|db| db.audio_file(e)).is_some(),
     }
+  }
+
+  /// The downloaded models to transcribe a dictation again with, in the order Models lists them
+  /// in its language ([models::rank]).
+  pub(super) fn again_models(&self) -> Vec<&'static ModelInfo> {
+    let lang = self.model_lang();
+    let best = models::best_for(lang).map(|b| b.0);
+    let mut found: Vec<&'static ModelInfo> = self.found.iter().map(|f| f.0).collect();
+    found.sort_by_key(|m| models::rank(lang, best, m));
+    found
   }
 
   /// One of `ids` is being transcribed again: it can't be deleted.
@@ -1064,10 +1101,9 @@ impl Wavo {
     if let [e, ..] = target[..] {
       let ids: Vec<i64> = target.iter().map(|e| e.id).collect();
       let (st, busy) = (self.row_state(e), self.busy_among(&ids));
-      let transcribes = self.transcribes();
       let menu = || match target.len() {
         1 => entry_menu(e, &st, false),
-        _ => several_menu(&target, transcribes, busy),
+        _ => several_menu(&target, &st.models, busy),
       };
       if let Some(item) = ui.context_menu(r.id, menu) {
         act = row_act(item, &target);
@@ -1169,7 +1205,8 @@ impl Wavo {
     let ids: Vec<i64> = chosen.iter().map(|e| e.id).collect();
     let busy = self.busy_among(&ids);
     let recorded = chosen.iter().any(|e| e.audio_path.is_some());
-    let again = self.transcribes() && !busy && recorded;
+    let models = self.again_models();
+    let again = !models.is_empty() && !busy && recorded;
     let title = tn!("{count} dictation", "{count} dictations", n, count = thousands(n));
     let (copy, copied) = copy_icon(ui, self.dictations.copied);
     let mut act = None;
@@ -1183,8 +1220,21 @@ impl Wavo {
         true => ui.disabled(!again),
         false => ui.help(&no_recording()).disabled(true),
       };
-      if ui2.id("retranscribe-several").button(t!("Transcribe Again").as_str()).clicked {
-        act = Some(Act::Retranscribe(ids.clone()));
+      let label = t!("Transcribe Again");
+      // A pull-down's: its name, a chevron after it in its colour.
+      let pull_down = |ui: &mut Ui, s: TextStyle| {
+        let (chevron, color) = (models::CHEVRON_DOWN.default_stroke(2.0), s.get_color());
+        let row = Style::new().gap(5.0).align(Align::Start, Align::Center);
+        ui.row(row, |ui| {
+          ui.text(label.as_str(), s);
+          ui.canvas(Style::new().w(px(10.0)).h(px(10.0)), move |f, r| chevron.draw(f, r, color));
+        });
+      };
+      let r = Button::new(pull_down).show(ui2.a11y_label(&label).id("retranscribe-several"));
+      let at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+      let menu = || models_menu(&models, None, |m| m);
+      if let Some(model) = ui.context_menu_at(r.id, at, menu) {
+        act = Some(Act::Retranscribe(ids.clone(), model));
       }
 
       let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
@@ -1333,14 +1383,14 @@ impl Wavo {
         }
       }
       Act::Stop => d.playing = None,
-      Act::Retranscribe(ids) => {
+      Act::Retranscribe(ids, model) => {
         let busy = &self.status.retranscribing;
         let recorded = |id: &i64| d.entries.iter().any(|e| e.id == *id && e.audio_path.is_some());
         let ids: Vec<i64> =
           ids.into_iter().filter(|id| !busy.contains(id) && recorded(id)).collect();
         d.error = d.error.take().filter(|(id, _)| !ids.contains(id));
         for id in ids {
-          self.shell.history(Request::Retranscribe(id));
+          self.shell.history(Request::Retranscribe(id, Some(model.to_owned())));
         }
       }
       Act::Request(req) => {
