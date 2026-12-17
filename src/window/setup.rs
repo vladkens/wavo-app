@@ -11,6 +11,7 @@ use nimbo::{
 };
 use wavo::hub::{self, ModelInfo};
 
+use super::dictations::compact;
 use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended, ring, size_text};
 use super::{Mark, PAGE_X, Tab, Wavo};
 
@@ -38,13 +39,16 @@ enum Step {
   Blocked,
 }
 
-/// `2 min left`, `40 s left` at `rate` bytes a second.
+/// `2m 5s left`, `40s left` at `rate` bytes a second, as the window writes a length ([compact]);
+/// whole seconds, an estimate has no tenths.
 fn left(done: u64, total: u64, rate: Option<f64>) -> Option<String> {
-  let secs = (total.saturating_sub(done) as f64 / rate.filter(|r| *r > 0.0)?).ceil() as u64;
-  Some(match secs {
-    s if s < 60 => t!("{seconds} s left", seconds = s),
-    s => t!("{minutes} min left", minutes = s.div_ceil(60)),
-  })
+  let secs = (total.saturating_sub(done) as f64 / rate.filter(|r| *r > 0.0)?).ceil() as i64;
+  let time = match secs {
+    s if s < 10 => t!("{n}s", n = s),
+    s => compact(s * 1000),
+  };
+  // Translators: a download's time left: "2m 5s left".
+  Some(t!("{time} left", time))
 }
 
 impl Wavo {
@@ -295,5 +299,21 @@ fn status(ui: &mut Ui, step: Step) {
       let inks = (t.accent(), t.line());
       ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| ring(f, r, k, inks, false));
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// A download's time left as the window writes a length, in whole seconds; none without a rate.
+  #[test]
+  fn the_time_left_is_compact() {
+    let after = |secs: u64| left(0, secs * 1000, Some(1000.0)).unwrap();
+    assert_eq!(
+      [after(3), after(40), after(125), after(720)],
+      ["3s left", "40s left", "2m 5s left", "12m left"]
+    );
+    assert_eq!(left(0, 1000, None), None);
   }
 }
