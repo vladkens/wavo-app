@@ -605,12 +605,13 @@ impl App for Wavo {
 // MARK: Sidebar
 
 /// wavo's wordmark in the sidebar's bar, at twice its widest ([LOGO_H] high).
-const LOGO: Png = Png::new(include_bytes!("../../assets/logo.png")).side(280);
+const LOGO: Png = Png::new(include_bytes!("../../assets/logo.png")).side(190);
 const LOGO_ID: &str = "logo";
 const LOGO_BAR: &str = "logo-bar";
 
-/// The wordmark's height where the bar has room: lower, in proportion, where it hasn't.
-const LOGO_H: f32 = 30.0;
+/// The wordmark's height where the bar has room, in line with the window's buttons and the gear
+/// as Zoom's is: lower, in proportion, where it hasn't.
+const LOGO_H: f32 = 20.0;
 
 /// wavo's wordmark in the sidebar's bar, `bar` high: centred between the window's buttons and
 /// the gear, at its start where there are none (off macOS, in full screen); smaller where they

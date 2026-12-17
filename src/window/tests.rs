@@ -453,7 +453,7 @@ fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {
 }
 
 /// wavo's wordmark in the sidebar's bar: centred between the window's buttons and the gear,
-/// clear of both, 30 high where there is room and lower in proportion where there isn't, never
+/// clear of both, 20 high where there is room and lower in proportion where there isn't, never
 /// squashed; at the bar's start without the buttons (off macOS); read as "Wavo".
 #[test]
 fn the_logo_sits_between_the_buttons_and_the_gear() {
@@ -482,14 +482,14 @@ fn the_logo_sits_between_the_buttons_and_the_gear() {
   }
 
   let [h400, h300, h240, narrower] = heights[..] else { unreachable!() };
-  assert_eq!((h400, h300), (30.0, 30.0), "{heights:?}");
-  assert!((21.0..24.0).contains(&h240) && 0.0 < narrower && narrower < h240, "{heights:?}");
+  assert_eq!((h400, h300, h240), (20.0, 20.0, 20.0), "{heights:?}");
+  assert!(0.0 < narrower && narrower < h240, "{heights:?}");
   let mut h = home.harness(&fake, Settings::default());
   assert!(h.a11y().contains("\"Wavo\""), "{}", h.a11y());
   h.set_titlebar(None);
   sidebar_at(&mut h, 1000.0, 300.0);
   let logo = h.rect(Id::of(LOGO_ID)).unwrap();
-  assert_eq!((logo.x, logo.h), (INSET, 30.0), "at the start");
+  assert_eq!((logo.x, logo.h), (INSET, 20.0), "at the start");
 }
 
 /// The wordmark in sidebars of 240, 300 and 400, and off macOS, in both appearances. With
