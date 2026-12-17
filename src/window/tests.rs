@@ -3356,6 +3356,25 @@ fn a_failed_meeting_says_why() {
   assert!(h.a11y().contains("the model is gone"), "{}", h.a11y());
 }
 
+/// A meeting that can't be read says so, not the one shown before it.
+#[test]
+fn an_unreadable_meeting_shows_no_other_text() {
+  let home = Home::new("window-unreadable", &["parakeet-v3"]);
+  let broken = home.meeting(30, &CALL[3..5]);
+  let read = home.meeting(20, &CALL[..2]);
+  std::fs::write(broken.join(crate::meeting::TURNS), "{").unwrap();
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click_with(&mut h, meeting_row(&read), Modifiers::empty(), false);
+  assert!(h.a11y().contains("Off how much"), "{}", h.a11y());
+  click_with(&mut h, meeting_row(&broken), Modifiers::empty(), false);
+  let tree = h.a11y();
+  assert!(tree.contains("Could not read the meeting"), "{tree}");
+  assert!(!tree.contains("Off how much"), "{tree}");
+}
+
 /// A name the meeting can't take keeps the popover open and says why.
 #[cfg(unix)]
 #[test]

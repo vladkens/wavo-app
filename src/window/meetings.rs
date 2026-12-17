@@ -305,7 +305,10 @@ impl Meetings {
     let (dir, key, manifest) = (l.dir.clone(), l.key, l.manifest.clone());
     let parts = match meeting::parts(&dir, &manifest) {
       Ok(parts) => parts,
-      Err(e) => return warn!("meeting {}: {e:#}", dir.display()),
+      Err(e) => {
+        self.open = None;
+        return warn!("meeting {}: {e:#}", dir.display());
+      }
     };
 
     self.open = Some(Open::new(dir, key, manifest, Arc::new(parts), false));
