@@ -441,6 +441,39 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
+/// An item's bar, the dictation's and the meeting's: its title over the line under it, apart,
+/// the two in the bar's middle; a hairline under the bar across the item's pane. None over the
+/// settings.
+#[test]
+fn an_items_bar_has_a_hairline_under_it() {
+  let home = Home::new("window-bar", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  for topic in ["dictation", "meeting"] {
+    if topic == "meeting" {
+      h.app_mut().show(Page::Meetings);
+      h.frame();
+      h.frame();
+    }
+
+    let line = |h: &Harness<Wavo>, n: u8| h.rect(Id::of((dictations::BAR_TITLE, n))).unwrap();
+    let (title, sub) = (line(&h, 0), line(&h, 1));
+    assert!(sub.y - (title.y + title.h) >= 2.0, "{topic}: apart: {title:?} {sub:?}");
+    let mid = (title.y + sub.y + sub.h) / 2.0;
+    assert!((mid - 26.0).abs() <= 1.0, "{topic}: in the bar's middle: {title:?} {sub:?}");
+    let rule = h.rect(Id::of(dictations::BAR_RULE)).unwrap();
+    let side = h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET;
+    let across = rule.x >= side && rule.x - side < 2.0 && rule.x + rule.w == h.size().w;
+    assert!(rule.y == 52.0 && rule.h == 1.0 && across, "{topic}: under the bar: {rule:?}");
+  }
+
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  assert!(h.rect(Id::of(dictations::BAR_RULE)).is_none(), "the settings");
+}
+
 /// The window `w` wide, its sidebar `side` of it, from the start: the sidebar's width as laid
 /// out.
 fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {

@@ -591,7 +591,7 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
     _ => vec![],
   };
 
-  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
+  hairline(ui);
   let s = Style::new().w(grow()).min_h(44.0).pads([6.0, FOOT_X, 6.0, FOOT_X]).gap(FOOT_GAP);
   ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
     ui.el(Style::new().w(px(button)));
@@ -664,15 +664,31 @@ pub(super) fn copy_icon(ui: &mut Ui, copied: Option<Duration>) -> (Icon, String)
 /// Where the bar's leading items start in the page: nimbo's toolbar inset.
 const BAR_LEAD: f32 = 10.0;
 
+/// Between a page's title and the line under it in the bar.
+const TITLE_GAP: f32 = 3.0;
+
+/// The title in an item's bar, `(BAR_TITLE, 0)`, and the line under it, `1`; the hairline under
+/// the bar.
+pub(super) const BAR_TITLE: &str = "bar-title";
+pub(super) const BAR_RULE: &str = "bar-rule";
+
+/// A hairline across its column: under an item's bar, the bar apart from the item; over a list's
+/// foot.
+pub(super) fn hairline(ui: &mut Ui) {
+  let t = ui.theme();
+  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
+}
+
 /// A page's title in the bar, at the page's inset as its text: bold over a line in secondary
-/// text.
+/// text, [TITLE_GAP] apart, the two in the bar's middle.
 pub(super) fn title_block(ui: &mut Ui, title: &str, sub: &str) {
   let t = ui.theme();
-  let s = Style::new().pads([0.0, 0.0, 0.0, PAGE_X - BAR_LEAD]);
+  let s = Style::new().pads([0.0, 0.0, 0.0, PAGE_X - BAR_LEAD]).gap(TITLE_GAP);
   ui.col(s.align(Align::Start, Align::Center), |ui| {
-    ui.text(title, TextStyle::new(t.bold(), t.text()).line_limit(1));
+    ui.id((BAR_TITLE, 0)).text(title, TextStyle::new(t.bold(), t.text()).line_limit(1));
     if !sub.is_empty() {
-      ui.text(sub, TextStyle::new(t.font().size(11.0), t.secondary()).line_limit(1));
+      let style = TextStyle::new(t.font().size(11.0), t.secondary());
+      ui.id((BAR_TITLE, 1)).text(sub, style.line_limit(1));
     }
   });
 }
@@ -1120,6 +1136,7 @@ impl Wavo {
         }
       });
     });
+    hairline(ui.id(BAR_RULE));
 
     if let Some((_, error)) = self.dictations.error.as_ref().filter(|(id, _)| *id == e.id) {
       item_error(ui, "dictation-error", error);

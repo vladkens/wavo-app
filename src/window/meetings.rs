@@ -22,10 +22,10 @@ use nimbo::{
 use tracing::warn;
 
 use super::dictations::{
-  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon, date_of,
-  day_head, day_note, day_title, empty_page, empty_state, folded, inks, item_error, list_foot,
-  list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field, show_in,
-  thousands, title_block, to_second,
+  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon,
+  date_of, day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks,
+  item_error, list_foot, list_frames, meta_style, nothing_found, quiet_page, row_h, row_line,
+  search_field, show_in, thousands, title_block, to_second,
 };
 use super::models::{Download, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
@@ -684,6 +684,7 @@ impl Wavo {
         }
       });
     });
+    hairline(ui.id(BAR_RULE));
     if let Some((_, error)) = self.meetings.error.as_ref().filter(|(d, _)| d == dir) {
       item_error(ui, "meeting-error", error);
     }
