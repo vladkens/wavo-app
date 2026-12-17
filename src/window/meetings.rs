@@ -279,11 +279,15 @@ impl Meetings {
   }
 
   /// The meeting recording in `dir` selected alone, as Record Meeting here asked, once the list
-  /// has it.
+  /// has it; a search that hides it keeps the selection.
   pub(super) fn select_started(&mut self, dir: &Path) {
     self.load();
-    let Some(i) = self.found.iter().position(|&i| self.list[i].dir == dir) else { return };
+    if !self.list.iter().any(|l| l.dir == dir) {
+      return;
+    }
+
     self.starting = false;
+    let Some(i) = self.found.iter().position(|&i| self.list[i].dir == dir) else { return };
     self.selected.clear();
     self.selected.select(self.keys[i], i);
   }

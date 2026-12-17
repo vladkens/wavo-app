@@ -3301,6 +3301,37 @@ fn a_meeting_starts_and_stops_in_the_window() {
   assert_eq!(fake.log().requests.last(), Some(&Request::StartMeeting));
 }
 
+/// Record Meeting under a search that hides the recording keeps the selection, then and after
+/// the search.
+#[test]
+fn a_recording_a_search_hides_takes_no_selection() {
+  let home = Home::new("window-record-hidden", &["parakeet-v3"]);
+  let call = home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click(&mut h, Id::of(meetings::SEARCH));
+  h.type_text("rounding");
+  h.frame();
+  click(&mut h, Id::of("meetings-more"));
+  h.click_menu_item("Record Meeting");
+  h.frame();
+  assert_eq!(fake.log().requests, [Request::StartMeeting]);
+
+  let live = home.meeting(0, &[]);
+  let manifest = Manifest { state: State::Recording, started_at: now_ms(), ..Manifest::default() };
+  manifest.save(&live).unwrap();
+  let key = meetings::key(&call);
+  for mic_paused in [false, true] {
+    h.app_mut().update(&Settings::default(), &recording(&live, mic_paused), 0);
+    h.frame();
+    assert_eq!(h.app().meetings.selected.keys().collect::<Vec<_>>(), [key]);
+    h.app_mut().meetings.search.clear();
+    h.frame();
+  }
+}
+
 /// What a meeting recording says so far, as the session has it: `lines` as [CALL]'s, "Them"
 /// one voice.
 fn live_parts(lines: &[(Option<u32>, u64, &str)]) -> std::sync::Arc<Vec<Part>> {
