@@ -6,14 +6,15 @@
 
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::{
-  Align, BorderedProminentButtonStyle, FormRow, FormStyle, Icon, Localized, Style, TextStyle, Ui,
-  grow, px, t,
+  Align, BorderedProminentButtonStyle, FormRow, FormStyle, Hotkey, Icon, Localized, Style,
+  TextStyle, Ui, grow, px, t,
 };
 use wavo::hub::{self, ModelInfo};
 
 use super::dictations::compact;
+use super::general::shortcut_note;
 use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended, ring, size_text};
-use super::{Mark, PAGE_X, Tab, Wavo};
+use super::{PAGE_X, Tab, Wavo};
 
 const MICROPHONE_WHY: Localized = t!("Wavo hears you only while you hold the shortcut.");
 const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text is only copied.");
@@ -226,7 +227,7 @@ impl Wavo {
         }
         false => ui,
       };
-      if ui.id("setup-change").link(t!("Change…").as_str()).clicked {
+      if ui.id("setup-change").button(t!("Change…").as_str()).clicked {
         go = Some(false);
       }
     });
@@ -248,30 +249,24 @@ impl Wavo {
     best.unwrap_or_else(|| hub::lookup(RECOMMENDED).expect("wavo's model"))
   }
 
-  /// "Try it": the key, which changes there, what keeps it from working, and a field to dictate
-  /// into; a dictation there stays out of the history ([crate::session::TextOutput::own]).
+  /// "Try it": what to do, the key written in it, and the key's recorder beside, which changes it;
+  /// what keeps the key from working; a field to dictate into, whose dictations stay out of the
+  /// history ([crate::session::TextOutput::own]).
   fn try_it(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let s = TextStyle::new(t.font(), t.secondary());
-    ui.col(Style::new().w(grow()).pads([14.0, 2.0, 0.0, 2.0]).gap(6.0), |ui| {
+    let hotkey = &self.settings.hotkey;
+    let key = Hotkey::parse(hotkey).map_or_else(|_| hotkey.clone(), |h| h.label());
+    let mark = self.shortcut_mark();
+    ui.col(Style::new().w(grow()).pads([14.0, 2.0, 0.0, 2.0]).gap(8.0), |ui| {
       ui.text(t!("Try it"), TextStyle::new(t.bold(), t.text()));
-      ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
-        ui.text(t!("Click the field, hold"), s);
+      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+        // Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
+        let say = t!("Click the field, hold {key} and speak.", key);
+        ui.col(Style::new().w(grow()), |ui| ui.id("try-say").text(say, s));
         self.shortcut(ui);
-        ui.text(t!("and speak. Click the key to change it."), s);
       });
-      let small = TextStyle::new(t.font().size(12.0), t.secondary());
-      match self.shortcut_mark() {
-        Mark::None => {}
-        Mark::Info(note) => ui.id("try-note").text(note, small),
-        Mark::Warning(note) => {
-          ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Start), |ui| {
-            ui.icon(Icon::WARNING.stroke(1.6), 14.0, t.warning());
-            ui.id("try-note").text(note, small.color(t.text()));
-          });
-        }
-      }
-
+      shortcut_note(ui, mark, TextStyle::new(t.font().size(12.0), t.secondary()));
       let ready = self.transcribes();
       let prompt = match ready {
         true => t!("Dictate here"),

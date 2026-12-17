@@ -1031,11 +1031,11 @@ fn setup_says_what_an_administrator_must_do() {
     assert!(h.rect(Id::of("allow-paste")).is_none(), "nothing to click");
   }
 
-  let note = h.text(Id::of("try-note")).unwrap_or_default();
+  let note = h.text(Id::of("shortcut-note")).unwrap_or_default();
   assert!(note.starts_with("A single key needs Accessibility"), "{note}");
   h.app_mut().update(&Settings::default(), &Status::default(), 0);
   h.frame();
-  assert!(h.rect(Id::of("try-note")).is_none(), "⌥Space works");
+  assert!(h.rect(Id::of("shortcut-note")).is_none(), "⌥Space works");
 }
 
 /// The pages and their states; with `WAVO_SHOTS` set (`make shots`), written there as
