@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -1938,17 +1938,19 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Когда приложение звонка 20 с не использует микрофон, Wavo нажимает "
-"«Остановить запись», даже если запись вы начали сами.\n"
+"Когда приложение звонка 20 с не использует микрофон и не воспроизводит звук, "
+"Wavo нажимает «Остановить запись», даже если запись вы начали сами.\n"
 "\n"
-"Некоторые приложения отпускают микрофон, пока он у вас выключен в звонке: 20 "
-"с с выключенным микрофоном тоже завершают звонок."
+"Выключенный микрофон не завершает звонок: его приложение по-прежнему "
+"воспроизводит звук. Другой звук этого приложения, например видео в том же "
+"браузере, тоже продлевает звонок."
 
 #: src/window/general.rs
 msgid ""
@@ -2127,11 +2129,6 @@ msgstr "Проверка…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "Обновлений нет"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "О программе {name}"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2901,3 +2898,7 @@ msgstr "Диктуйте сюда"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Заработает после загрузки модели"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "О программе {name}"

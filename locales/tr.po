@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -1922,17 +1922,20 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Aramanın uygulaması mikrofonu 20 sn kullanmadığında Wavo, kaydı kendiniz "
-"başlatmış olsanız bile “Kaydı durdur”a basar.\n"
+"Aramanın uygulaması 20 sn boyunca mikrofonu kullanmadığında ve ses "
+"çalmadığında Wavo, kaydı kendiniz başlatmış olsanız bile “Kaydı durdur”a "
+"basar.\n"
 "\n"
-"Bazı uygulamalar sesiniz kapalıyken mikrofonu bırakır: 20 sn sessize alınmak "
-"da aramayı bitirir."
+"Sessize almak aramayı bitirmez, çünkü uygulaması ses çalmaya devam eder. "
+"Aynı tarayıcıdaki bir video gibi uygulamanın başka sesleri de aramayı "
+"sürdürür."
 
 #: src/window/general.rs
 msgid ""
@@ -2111,11 +2114,6 @@ msgstr "Denetleniyor…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "Güncel"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "{name} Hakkında"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2866,3 +2864,7 @@ msgstr "Buraya dikte edin"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Model indirilince hazır"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "{name} Hakkında"

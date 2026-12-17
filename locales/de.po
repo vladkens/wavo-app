@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: German\n"
@@ -1937,17 +1937,20 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Hat die App des Anrufs das Mikrofon 20 s lang nicht genutzt, drückt Wavo "
-"„Aufnahme beenden“, auch wenn du die Aufnahme selbst gestartet hast.\n"
+"Hat die App des Anrufs 20 s lang weder das Mikrofon genutzt noch Ton "
+"abgespielt, drückt Wavo „Aufnahme beenden“, auch wenn du die Aufnahme selbst "
+"gestartet hast.\n"
 "\n"
-"Manche Apps geben das Mikrofon frei, solange du stummgeschaltet bist: 20 s "
-"stumm beenden den Anruf ebenfalls."
+"Stummschalten beendet den Anruf nicht, denn seine App spielt weiter Ton ab. "
+"Anderer Ton von ihr, etwa ein Video im selben Browser, hält den Anruf "
+"ebenfalls am Laufen."
 
 #: src/window/general.rs
 msgid ""
@@ -2126,11 +2129,6 @@ msgstr "Wird geprüft…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "Aktuell"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "Über {name}"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2889,3 +2887,7 @@ msgstr "Hier diktieren"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Bereit, sobald das Modell geladen ist"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "Über {name}"

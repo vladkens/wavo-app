@@ -2,9 +2,10 @@
 
 //! Calls, for the Meetings tab's Record calls automatically and Stop recording when the call ends:
 //! they press the menu's Record Meeting and Stop Recording. A call is an app other than Wavo that
-//! records the microphone and plays sound for [START], unbroken; it ends once no app in it has
-//! recorded for [END]. Dictation and voice notes only record, so they are no call, nor is a camera
-//! alone. macOS reads Core Audio's processes ([macos]); Windows and Linux have no calls yet.
+//! records the microphone and plays sound for [START], unbroken; it goes on while an app in it
+//! records or plays, as some let the microphone go while muted, and ends once none has done either
+//! for [END]. Dictation and voice notes only record, so they are no call, nor is a camera alone.
+//! macOS reads Core Audio's processes ([macos]); Windows and Linux have no calls yet.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ pub struct Calls {
   /// The apps that record or are in the call.
   apps: BTreeMap<String, Seen>,
   /// A call was on at the last step.
-  on: bool,
+  pub on: bool,
   /// The meeting recording now saw a call.
   saw_call: bool,
 }
@@ -44,8 +45,8 @@ pub struct Calls {
 struct Seen {
   /// Recording and playing since, unbroken.
   both: Option<Instant>,
-  /// Last seen recording.
-  input: Instant,
+  /// Last seen recording or playing.
+  sound: Instant,
   call: bool,
 }
 
@@ -62,20 +63,20 @@ impl Calls {
     (record, stop): (bool, bool),
   ) -> Option<Action> {
     for s in samples.iter().filter(|s| s.input) {
-      self.apps.entry(s.app.clone()).or_insert(Seen { both: None, input: now, call: false });
+      self.apps.entry(s.app.clone()).or_insert(Seen { both: None, sound: now, call: false });
     }
 
     for (app, seen) in &mut self.apps {
       let s = samples.iter().find(|s| s.app == *app);
       let (input, output) = s.map_or((false, false), |s| (s.input, s.output));
-      if input {
-        seen.input = now;
+      if input || output {
+        seen.sound = now;
       }
 
       seen.both = if input && output { seen.both.or(Some(now)) } else { None };
       let call = match seen.call {
         false => seen.both.is_some_and(|t| now.duration_since(t) >= START),
-        true => now.duration_since(seen.input) < END,
+        true => now.duration_since(seen.sound) < END,
       };
       if call != seen.call {
         info!("calls: {app} {}", if call { "is in a call" } else { "left the call" });
@@ -83,7 +84,7 @@ impl Calls {
       }
     }
 
-    self.apps.retain(|_, seen| seen.call || seen.input == now);
+    self.apps.retain(|app, seen| seen.call || samples.iter().any(|s| s.input && s.app == *app));
     let on = self.apps.values().any(|s| s.call);
     let (started, ended) = (on && !self.on, !on && self.on);
     self.on = on;
@@ -146,7 +147,7 @@ mod tests {
   }
 
   /// An app that records and plays 5 s is a call: Record Meeting; it ends 20 s after the app last
-  /// recorded, the microphone alone kept: Stop Recording, then nothing more.
+  /// recorded or played, the microphone alone kept: Stop Recording, then nothing more.
   #[test]
   fn a_call_records_and_stops() {
     let call = [sample("Helium", true, true)];
@@ -223,6 +224,48 @@ mod tests {
     s.extend(steps(2, &call, true));
     s.extend(steps(12, &[], true));
     assert_eq!(run(&mut Calls::default(), &s, (true, false)), [(6, Action::RecordMeeting)]);
+  }
+
+  /// Muted, the call's app lets the microphone go and plays the others: the call goes on through a
+  /// minute of it and ends 20 s after the app does neither.
+  #[test]
+  fn a_mute_keeps_the_call() {
+    let call = [sample("Zoom", true, true)];
+    let mut s = steps(4, &call, false);
+    s.extend(steps(2, &call, true));
+    s.extend(steps(30, &[sample("Zoom", false, true)], true));
+    s.extend(steps(5, &call, true));
+    s.extend(steps(12, &[], true));
+    let pressed = run(&mut Calls::default(), &s, ON);
+    // Muted 12–70 s, last played at 80 s: 20 s after at 100 s.
+    assert_eq!(pressed, [(6, Action::RecordMeeting), (100, Action::StopMeeting)]);
+  }
+
+  /// The call ends 20 s after its app neither records nor plays; 18 s of neither don't end it, nor
+  /// does another app's sound keep it.
+  #[test]
+  fn a_call_ends_20_s_after_neither() {
+    let music = || sample("Music", false, true);
+    let mut s = steps(5, &[sample("Zoom", true, true), music()], true);
+    s.extend(steps(9, &[music()], true));
+    s.extend(steps(1, &[sample("Zoom", false, true), music()], true));
+    s.extend(steps(12, &[music()], true));
+    let mut calls = Calls::default();
+    // Neither 10–26 s, played at 28 s, neither again: 20 s after at 48 s.
+    assert_eq!(run(&mut calls, &s, ON), [(48, Action::StopMeeting)]);
+    assert!(calls.apps.is_empty());
+  }
+
+  /// A recording stopped by hand during a call stays stopped through a mute: unmuted, it's the same
+  /// call, not the next one.
+  #[test]
+  fn a_mute_doesnt_restart_a_stopped_recording() {
+    let call = [sample("Zoom", true, true)];
+    let mut s = steps(4, &call, false);
+    s.extend(steps(2, &call, true));
+    s.extend(steps(15, &[sample("Zoom", false, true)], false));
+    s.extend(steps(10, &call, false));
+    assert_eq!(run(&mut Calls::default(), &s, ON), [(6, Action::RecordMeeting)]);
   }
 
   /// Two apps in calls: the call goes on while either is in one.

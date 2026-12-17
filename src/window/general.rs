@@ -97,9 +97,10 @@ const RECORD_CALLS_HELP: Localized = t!(
   a call starts again only with the next call."
 );
 const STOP_WITH_CALL_HELP: Localized = t!(
-  "Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop Recording, also when \
-  you started the recording yourself.\n\nSome apps let the microphone go while you’re muted: a \
-  mute of 20 s ends the call too."
+  "Once the call’s app has neither used the microphone nor played sound for 20 s, Wavo presses \
+  Stop Recording, also when you started the recording yourself.\n\nA mute doesn’t end the call, as \
+  its app still plays sound. Other sound from it, like a video in the same browser, keeps the call \
+  going too."
 );
 // Under the call rule where calls aren't told ([Wavo::calls]): Windows, Linux.
 const NOT_HERE: Localized =

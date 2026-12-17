@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Spanish\n"
@@ -1935,17 +1935,20 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Cuando la app de la llamada lleva 20 s sin usar el micrófono, Wavo pulsa "
-"“Detener grabación”, también si iniciaste tú la grabación.\n"
+"Cuando la app de la llamada lleva 20 s sin usar el micrófono ni reproducir "
+"sonido, Wavo pulsa “Detener grabación”, también si iniciaste tú la "
+"grabación.\n"
 "\n"
-"Algunas apps sueltan el micrófono mientras lo tienes silenciado: 20 s en "
-"silencio también terminan la llamada."
+"Silenciar el micrófono no termina la llamada, porque su app sigue "
+"reproduciendo sonido. Otro sonido de la app, como un vídeo en el mismo "
+"navegador, también la mantiene."
 
 #: src/window/general.rs
 msgid ""
@@ -2126,11 +2129,6 @@ msgstr "Buscando…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "Actualizado"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "Acerca de {name}"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2883,3 +2881,7 @@ msgstr "Dicta aquí"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Listo cuando se descargue el modelo"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "Acerca de {name}"
