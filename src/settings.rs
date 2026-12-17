@@ -1,9 +1,10 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! `settings.json` in the data home: a missing file or field is the default; a file that does not
-//! parse is copied to `settings.json.bad` and the defaults are used. Each one the person sees and
-//! changes in the window (General's seven, the rest under Advanced), and the code follows it as
-//! stored; only the defaults differ by mode ([Settings::without_paste]).
+//! parse is copied to `settings.json.bad` and the defaults are used. The window shows General's
+//! seven and Advanced's eight, the code following each as stored, and only the defaults differ by
+//! mode ([Settings::without_paste]); the rest are fixed (`#[serde(skip)]`): one behaviour for
+//! everyone, whatever an older file says, and not written back.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -45,13 +46,16 @@ pub struct Settings {
   pub keyboard_models: BTreeMap<String, Option<String>>,
   pub auto_paste: bool,
   /// Leave the text on the clipboard instead of restoring it after the paste.
+  #[serde(skip)]
   pub keep_in_clipboard: bool,
   /// The text comes without hesitation sounds, and its paste ends with a space and goes on a
   /// sentence the paste before it left open.
+  #[serde(skip)]
   pub clean_text: bool,
   /// Free the idle model after this many minutes: 0 right after each dictation, `None` never.
   pub unload_after_minutes: Option<u32>,
   /// Parakeet and GigaAM run on the Neural Engine once prepared for it, else on the GPU.
+  #[serde(skip)]
   pub neural_engine: bool,
   pub history_retention: Retention,
   /// Launch at login.
@@ -59,13 +63,16 @@ pub struct Settings {
   pub hud_position: HudPosition,
   pub hud_style: HudStyle,
   /// The HUD shows the text while the person speaks ([crate::live]).
+  #[serde(skip)]
   pub live_preview: bool,
   /// After each dictation the HUD says how long the text took: a debugging aid.
+  #[serde(skip)]
   pub show_transcription_time: bool,
   /// Wayland's GlobalShortcuts portal took the hotkey once: later launches bind it without a click
   /// (the desktop remembers the person's answer).
   pub hotkey_portal: bool,
   /// Check for a new version at launch and once a day, and offer it in the menu (a release only).
+  #[serde(skip)]
   pub auto_update: bool,
   /// The version Skip This Version passed over: automatic checks don't offer it.
   pub skipped_update: Option<String>,
@@ -77,14 +84,18 @@ pub struct Settings {
   /// The language of meetings: a code, or `auto` for the model to detect it.
   pub meetings_language: String,
   /// A dictation during a meeting is in its transcript, as pasted; else its words are left out.
+  #[serde(skip)]
   pub meetings_dictations: bool,
   /// Words of "Them" that come back through the microphone are dropped from "Me".
+  #[serde(skip)]
   pub meetings_echo: bool,
   /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
+  #[serde(skip)]
   pub meetings_speakers: bool,
   /// A call's start records a meeting (`call_detect`, macOS).
   pub meetings_record_calls: bool,
   /// A call's end stops the recording that saw it (`call_detect`, macOS).
+  #[serde(skip)]
   pub meetings_stop_with_call: bool,
 }
 
@@ -167,7 +178,7 @@ impl Default for Settings {
 impl Settings {
   /// The defaults where pasting can't work (a Mac account that isn't an administrator).
   pub fn without_paste() -> Self {
-    Self { auto_paste: false, keep_in_clipboard: true, ..Self::default() }
+    Self { auto_paste: false, ..Self::default() }
   }
 
   /// The settings at `path`, and a warning when they could not be used.
@@ -456,10 +467,11 @@ mod tests {
     let older = Settings { hotkey: "fn".into(), ..Settings::default() };
     assert_eq!(Settings::load(&path), (older, None));
 
-    // One from before the redesign keeps every value it has.
+    // One from before the redesign keeps the values of settings; a fixed one's is dropped, and
+    // not written back.
     let before = r#"{"activation": "push_to_talk", "auto_paste": false, "hud_style": "plain",
       "unload_after_minutes": null, "app_language": "ru", "meetings_language": "de",
-      "meetings_echo": false, "auto_update": false}"#;
+      "meetings_echo": false, "auto_update": false, "keep_in_clipboard": true}"#;
     fs::write(&path, before).unwrap();
     let kept = Settings {
       activation: Activation::PushToTalk,
@@ -468,11 +480,12 @@ mod tests {
       unload_after_minutes: None,
       app_language: Some("ru".into()),
       meetings_language: "de".into(),
-      meetings_echo: false,
-      auto_update: false,
       ..Settings::default()
     };
     assert_eq!(Settings::load(&path), (kept, None));
+    Settings::load(&path).0.save(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("meetings_echo") && !text.contains("keep_in_clipboard"), "{text}");
 
     // The microphone as stored: `null` is the system default, as before Automatic.
     for (stored, mic) in [("null", Microphone::System), (r#""automatic""#, Microphone::Automatic)] {

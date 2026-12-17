@@ -300,7 +300,7 @@ pub trait TextOutput: Send + 'static {
   /// The app of `target`, by the name the person reads; `None` when unknown.
   fn app(target: &Self::Target) -> Option<String>;
 
-  /// `target` is one of this app's own windows (Setup's field to try the key in, a search): a
+  /// `target` is one of this app's own windows (Permissions' field to try the key in, a search): a
   /// dictation there is pasted, but kept in no history and counted nowhere.
   fn own(&self, target: &Self::Target) -> bool;
 
@@ -1646,8 +1646,8 @@ impl<O: TextOutput> Controller<O> {
   }
 
   /// As the switches say: pasted where it can be, and on the clipboard when kept, pasted or not;
-  /// with auto-paste on, a text that could not be pasted goes on the clipboard all the same, kept
-  /// or not, so a long dictation into no window is a paste away.
+  /// a text not pasted, auto-paste off or the paste refused, goes on the clipboard all the same, so
+  /// a long dictation into no window is a paste away.
   /// With `clean_text` the text ends with a space, and goes on the sentence a paste into the same
   /// target left open less than [GOING_ON] before the recording started; the clipboard gets it so,
   /// pasted or not, the last dictation and the history get neither.
@@ -1672,12 +1672,9 @@ impl<O: TextOutput> Controller<O> {
       (None, true) => Some("the app in focus when the dictation started is unknown".into()),
       (_, false) => Some("auto-paste is off".into()),
     };
-    let refused = refused.map(|why| match keep || auto_paste {
-      true => match self.output.copy(&text) {
-        Ok(()) => format!("{why}; the text is on the clipboard"),
-        Err(e) => format!("{why}, and copying failed: {e:#}"),
-      },
-      false => why,
+    let refused = refused.map(|why| match self.output.copy(&text) {
+      Ok(()) => format!("{why}; the text is on the clipboard"),
+      Err(e) => format!("{why}, and copying failed: {e:#}"),
     });
 
     if let Some(why) = &refused {
@@ -2718,8 +2715,17 @@ mod tests {
       let (tx, updates) = unbounded();
       let observer = Box::new(move |update| _ = tx.send(update));
       let session = Session::start(config, output.clone(), observer).unwrap();
-      let first = updates.recv_timeout(Duration::from_secs(10)).expect("the first update");
+      let mut first = updates.recv_timeout(Duration::from_secs(10)).expect("the first update");
       let handle = session.handle();
+      // The fixed settings aren't in the file: the session takes them as the test has them.
+      if first.settings != *settings {
+        let wanted = settings.clone();
+        handle.edit_settings(move |s| *s = wanted);
+        while first.settings != *settings {
+          first = updates.recv_timeout(Duration::from_secs(10)).expect("the test's settings");
+        }
+      }
+
       Self { home, hub, models, output, ahead, handle, first, updates, _session: session }
     }
 
@@ -2821,8 +2827,7 @@ mod tests {
   }
 
   /// Taken for speech by the VAD; dictations of it are transcribed, kept and delivered where they
-  /// started, as the switches say: pasted when on and possible, else copied when kept or when the
-  /// paste was refused, else only in the history.
+  /// started, as the switches say: pasted when on and possible, and copied when kept or not pasted.
   #[test]
   fn dictations_are_transcribed_kept_and_delivered() {
     let s = hello("session-done");
@@ -2830,12 +2835,12 @@ mod tests {
     let cases = [
       (true, true, true, PastedAndKept),
       (false, true, true, Clipboard),
-      (false, false, true, HistoryOnly),
+      (false, false, true, Clipboard),
       (true, false, true, Pasted),
       (true, true, false, Clipboard),
       (true, false, false, Clipboard),
       (false, true, false, Clipboard),
-      (false, false, false, HistoryOnly),
+      (false, false, false, Clipboard),
     ];
     for (i, (paste, keep, can_paste, went)) in cases.into_iter().enumerate() {
       let take = i as Take + 1;
@@ -2855,8 +2860,8 @@ mod tests {
     }
   }
 
-  /// A dictation into the app's own window (Setup's field, a search) is pasted there as any, and
-  /// kept nowhere: no entry, no recording, in the history saved or in memory; the next one
+  /// A dictation into the app's own window (Permissions' field, a search) is pasted there as any,
+  /// and kept nowhere: no entry, no recording, in the history saved or in memory; the next one
   /// elsewhere is kept again.
   #[test]
   fn a_dictation_into_the_apps_own_window_is_not_kept() {
@@ -3534,8 +3539,10 @@ mod tests {
     let settings = Settings { neural_engine: false, ..Settings::default() };
     let s =
       InProcess::start("session-heal-off", &settings, Some(&loud(10.0)), "hi", &["parakeet-v3"]);
+    // A fixed setting: the session started with it on, then took the test's.
+    let before = s.models.prepares();
     s.dictate(1);
-    assert_eq!(s.models.prepares(), 0, "the Neural Engine is off");
+    assert_eq!(s.models.prepares(), before, "the Neural Engine is off");
   }
 
   /// A job that ends on an engine replaced meanwhile asks for no prepare: the one that transcribes
