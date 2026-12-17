@@ -1,56 +1,86 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! Settings › Models, as macOS's Spoken Content voices: the models on this computer, then the ones
-//! to download for the language, each row ending in ✓ (in use), a cloud (download) or a ring with
-//! a stop square while it downloads. A click uses a model, a right-click deletes it. Also the
-//! downloads themselves, and which model transcribes ([Pick]).
+//! Settings › Models: every model wavo has in one list, searched and filtered by language,
+//! ranked for that language as wavo measured them, the ones not measured, those with too many
+//! errors and those without punctuation folded under rows of their own. A row ends in what it
+//! offers (Download, Use, the download's ring) and its ⋯ menu, which a right-click opens too; a
+//! click only selects, several with ⌘ or ⇧, to delete together. Also the downloads themselves,
+//! and which model transcribes ([Pick]).
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use nimbo::a11y::Role;
 use nimbo::{
-  Color, ControlSize, FormRow, FormStyle, Frame, Icon, Id, Item, Localized, Menu, Point, Rect,
-  Style, TextStyle, Tone, Ui, grow, px, t,
+  Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, InsetGroupedListStyle, Item,
+  LinePattern, List, Localized, Menu, Picker, Point, Rect, Selection, Style, TextStyle, Tone, Ui,
+  grow, open, paths, px, t, tn,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
 use super::{Ask, Delete, PAGE_X, Tab, Wavo};
 use crate::engine;
+use crate::history::fold;
 use crate::session::label;
-use crate::settings::language_name;
+use crate::settings::{english_name, language_name};
 use crate::transfer::Imported;
 
 /// The model recommended with all languages.
 pub(super) const RECOMMENDED: &str = "parakeet-ultra";
-/// A cloud with an arrow down, as SF Symbols' icloud.and.arrow.down.
-const CLOUD: Icon = Icon::new(concat!(
-  "M8.4 15H6.6a4.2 4.2 0 0 1 0-8.4h.84a5.4 5.4 0 0 1 10.44 1.08 3.6 3.6 0 0 1 .12 7.32H15.6",
-  "M12 9.6v10.2M9.12 16.92 12 19.8l2.88-2.88"
-))
-.symbol("icloud.and.arrow.down");
+/// The model wavo measures speeds against.
+const BASELINE: &str = "whisper-turbo";
+pub(super) const LIST: &str = "models";
+const SEARCH: &str = "model-search";
+const LANG: &str = "model-lang";
+/// A fold's key in the list, past every model's ([model_key]).
+const FOLD: u64 = 1 << 32;
+/// A row's sides inside its piece of the plate, and the ⋯ column's width.
+const ROW_X: f32 = 10.0;
+const MORE_W: f32 = 24.0;
+/// Three dots in a circle, as SF Symbols' ellipsis.circle: a row's menu.
+const MORE: Icon =
+  Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
+    .symbol("ellipsis.circle");
+/// A bolt, as SF Symbols' bolt.fill, after a speed.
+const BOLT: Icon = Icon::filled("M14.24 1.78 6.68 13.26H12.14L10.46 22.22 18.02 10.74H12.56Z");
+const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.down");
 
 /// A downloaded model: wavo's, and its file.
 pub type Found = (&'static ModelInfo, PathBuf);
 
-/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`: a model's name to read.
+/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`: a model's name to read,
+/// its family's first unless the name starts with another.
 pub fn pretty(m: &ModelInfo) -> String {
-  let rest = m.name.split('-').skip(1).map(|w| match w {
+  let mut words = m.name.split('-');
+  let first = words.next().unwrap_or_default();
+  let first = match first.eq_ignore_ascii_case(m.family) {
+    true => m.family.to_owned(),
+    false => capital(first),
+  };
+  let rest = words.map(|w| match w {
     "ctc" | "rnnt" | "e2e" | "he" | "uk" | "en" | "asr" => w.to_uppercase(),
-    w if w.chars().all(char::is_alphabetic) => {
-      let mut c = w.chars();
-      c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-    }
+    w if w.starts_with(|c: char| c.is_alphabetic()) && !w.starts_with('v') => capital(w),
     w => w.to_owned(),
   });
-  let words: Vec<String> = std::iter::once(m.family.to_owned()).chain(rest).collect();
+  let words: Vec<String> = std::iter::once(first).chain(rest).collect();
   words.join(" ")
+}
+
+/// `word` with its first letter in capitals: `Tiny.en`.
+fn capital(word: &str) -> String {
+  let mut c = word.chars();
+  c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
+/// A chosen model's name to read: [pretty] where wavo knows it, else as it is (a file).
+pub(super) fn shown(name: &str) -> String {
+  hub::lookup(name).map_or_else(|_| name.to_owned(), pretty)
 }
 
 /// `740 MB`, `16.0 GB`; `48 KB` under a megabyte (an empty history's archive).
@@ -63,9 +93,15 @@ pub fn size_text(bytes: u64) -> String {
   }
 }
 
-/// `311 MB / 740 MB`.
-fn done_text(done: u64, total: u64) -> String {
-  format!("{} / {}", size_text(done), size_text(total))
+/// `42% · 311 MB / 740 MB · 4.0 MB/s`, the speed once it is known.
+fn progress_text(done: u64, total: u64, rate: Option<f64>) -> String {
+  let k = done as f64 / total.max(1) as f64;
+  let mut s = format!("{:.0}% · {} / {}", k * 100.0, size_text(done), size_text(total));
+  if let Some(rate) = rate {
+    s += &t!(" · {rate} MB/s", rate = format!("{:.1}", rate / 1e6));
+  }
+
+  s
 }
 
 /// The models `found` on disk that are ready: not those still downloading or being prepared for
@@ -108,6 +144,41 @@ impl Pick {
 
 // MARK: Ranks
 
+/// The codes of every language of wavo's models.
+fn codes() -> &'static [&'static str] {
+  static CODES: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    let mut codes: Vec<&str> = engine::models().flat_map(|m| m.langs.iter().copied()).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    codes
+  });
+  &CODES
+}
+
+/// Every language of wavo's models by its name in the app's language, after "All languages":
+/// `(label, code)`.
+fn languages() -> Vec<(String, &'static str)> {
+  let mut all: Vec<(String, &str)> = codes().iter().map(|&c| (language_name(c), c)).collect();
+  all.sort();
+  all.insert(0, (t!("All languages").to_string(), ""));
+  all
+}
+
+/// Every word of `search` is in the model's names, maker or languages, in any case.
+fn finds(search: &str, m: &ModelInfo) -> bool {
+  let search = fold(search);
+  if search.trim().is_empty() {
+    return true;
+  }
+
+  // In the app's language and in English, as the models' own descriptions are.
+  let names = |c: &&str| [language_name(c), english_name(c)];
+  let langs: Vec<String> = m.langs.iter().flat_map(names).collect();
+  let text = [&pretty(m), m.full_name, m.name, m.family, m.maker, m.languages].join(" ");
+  let text = fold(&(text + " " + &langs.join(" ")));
+  search.split_whitespace().all(|w| text.contains(w))
+}
+
 /// Where a model goes in a list, the least first: `best`, then the measured ones by [measure],
 /// then the rest, with a language chosen those made for it alone first.
 pub(super) fn rank(lang: &str, best: Option<&str>, m: &ModelInfo) -> (bool, bool, i32, bool) {
@@ -125,8 +196,9 @@ fn measure(lang: &str, m: &ModelInfo) -> Option<f32> {
 /// A model at least this many times faster than whisper-turbo is fast.
 const FAST: f32 = 3.0;
 
-/// The most errors in 100 words a model may make in a language and still be usable in it: with
-/// more, a person fixes about every fourth word and would rather type.
+/// The most errors in 100 words (characters where wavo counts those) a model may make in a
+/// language and still be usable in it: with more, a person fixes about every fourth word and
+/// would rather type. Never recommended above it, and folded away.
 const USABLE: f32 = 25.0;
 
 /// Whether `m` was measured in `lang` and makes too many errors there to be usable ([USABLE]).
@@ -140,6 +212,20 @@ fn plain_fits(lang: &str, m: &ModelInfo) -> bool {
   let Some(wer) = m.wer(lang).filter(|&x| x <= USABLE) else { return false };
   let punctuated = hub::MODELS.iter().filter(|m| m.punctuated).filter_map(|m| m.wer(lang));
   punctuated.min_by(f32::total_cmp).is_none_or(|best| best > USABLE || best >= wer * 2.0)
+}
+
+/// [plain_fits] in `lang`, in any of its languages with all of them (`""`).
+fn plain_fits_in(lang: &str, m: &ModelInfo) -> bool {
+  match lang {
+    "" => m.langs.iter().any(|l| plain_fits(l, m)),
+    l => plain_fits(l, m),
+  }
+}
+
+/// Whether models were measured in `lang` but none of them is usable there ([USABLE]).
+fn none_usable(lang: &str) -> bool {
+  let measured = hub::MODELS.iter().any(|m| m.wer(lang).is_some());
+  measured && recommended(lang).is_none()
 }
 
 /// The model to recommend for `lang` by wavo's measures: the fast one with the fewest errors, or
@@ -170,12 +256,64 @@ pub(super) fn recommended(lang: &str) -> Option<&'static ModelInfo> {
   Some(fastest(1.2, pick.2 * 1.5).unwrap_or(pick).0)
 }
 
-/// The model recommended for `lang`, [RECOMMENDED] with all languages.
-fn best_for(lang: &str) -> Option<&'static str> {
-  match lang {
-    "" => Some(RECOMMENDED),
-    _ => recommended(lang).map(|m| m.name),
+/// The model recommended for `lang` and why: [recommended], else whisper-turbo where it takes the
+/// language and wasn't measured on it, the best general model; [RECOMMENDED] for all languages.
+fn best_for(lang: &str) -> Option<(&'static str, String)> {
+  let name = language_name(lang);
+  match (lang, recommended(lang)) {
+    ("", _) => Some((RECOMMENDED, t!("The default model").to_string())),
+    (_, Some(m)) if !m.punctuated => {
+      let why = t!("The fewest errors in {lang}, but lowercase without punctuation", lang = name);
+      Some((m.name, why))
+    }
+    (_, Some(m)) => Some((m.name, t!("Best balance of accuracy and speed in {lang}", lang = name))),
+    _ => {
+      (hub::lookup(BASELINE).ok()).filter(|m| m.langs.contains(&lang) && m.wer(lang).is_none()).map(
+        |m| (m.name, t!("No accuracy data for {lang} yet: the best general model", lang = name)),
+      )
+    }
   }
+}
+
+/// `WER 4.5%` of `m` in `lang`, a decimal under 10 (`WER 32%`); `None` when not measured.
+fn wer_text(lang: &str, m: &ModelInfo) -> Option<String> {
+  Some(t!("WER {wer}%", wer = figure(m.wer(lang)?)))
+}
+
+/// Languages written without spaces, whose WER wavo counts in characters: `BY_CHARACTER` in
+/// wavo's `scripts/wer.py`, which makes `src/hub/scores.rs` (the crate doesn't say it).
+const BY_CHARACTER: [&str; 7] = ["zh", "yue", "ja", "th", "lo", "my", "km"];
+
+/// What a WER in `lang` counts, on its hover.
+fn errors_per(lang: &str) -> Localized {
+  match BY_CHARACTER.contains(&lang) {
+    true => t!("Errors per 100 characters"),
+    false => t!("Errors per 100 words"),
+  }
+}
+
+/// A WER or a speed as shown: a decimal under 10 (`4.5`), whole from it (`32`; 9.96 is `10`).
+fn figure(x: f32) -> String {
+  let tenths = (x * 10.0).round() / 10.0;
+  if tenths < 10.0 { format!("{tenths:.1}") } else { format!("{:.0}", x.round()) }
+}
+
+/// A speed as times whisper-turbo's: `22×`, a decimal under 10 (`8.5×`, `0.9×`).
+fn times(x: f32) -> String {
+  format!("{}×", figure(x))
+}
+
+/// What [times] says on hover: `22× faster than Whisper Turbo`, `As fast as Whisper Turbo` when
+/// it shows `1.0×`; `None` when not measured.
+fn speed_text(m: &ModelInfo) -> Option<String> {
+  let x = m.speed()?;
+  let (times, model) = (times(x), hub::lookup(BASELINE).map(pretty).unwrap_or_default());
+  Some(match m.name {
+    BASELINE => t!("The speed baseline ({times})", times),
+    _ if times == "1.0×" => t!("As fast as {model}", model),
+    _ if x < 1.0 => t!("{times} the speed of {model}", times, model),
+    _ => t!("{times} faster than {model}", times, model),
+  })
 }
 
 /// What wavo says of the languages of its models, to translate: [model_languages].
@@ -200,223 +338,694 @@ pub(super) fn model_languages(m: &ModelInfo) -> &'static str {
   known.map_or(m.languages, |l| l.as_str())
 }
 
-/// `25 languages · 740 MB · 94.5% accurate · slower`: what the model knows, its size, its
-/// accuracy in `lang`, and how slow it is when it is.
-fn caption(lang: &str, m: &ModelInfo) -> String {
-  let mut parts = vec![model_languages(m).to_owned(), size_text(m.size)];
-  if let Some(wer) = m.wer(lang) {
-    let accurate = format!("{:.1}", (100.0 - wer).max(0.0));
-    parts.push(t!("{accurate}% accurate", accurate));
-  }
-
-  if !m.punctuated {
-    parts.push(t!("no punctuation").to_string());
-  }
-
-  match m.speed() {
-    Some(x) if x < 1.0 => parts.push(t!("slow").to_string()),
-    Some(x) if x < FAST => parts.push(t!("slower").to_string()),
-    _ => {}
-  }
-
-  parts.join(" · ")
+/// A model's key in the list: its place in wavo's.
+pub(super) fn model_key(m: &ModelInfo) -> u64 {
+  hub::MODELS.iter().position(|x| x.name == m.name).unwrap_or_default() as u64
 }
 
 // MARK: Page
 
-/// What a model's row ends in.
-enum End {
-  None,
-  InUse,
-  Download,
-  /// Downloading, the share done.
-  Ring(Option<f32>),
+/// Settings › Models' search, language and selection, kept while the window lives.
+#[derive(Default)]
+pub(super) struct Models {
+  pub(super) search: String,
+  /// The language picked, `""` for all; `None` follows the dictation language.
+  pub(super) lang: Option<&'static str>,
+  pub(super) sel: Selection,
+  /// Whether a language's fold shows its models: the person's click, else at first whether it
+  /// holds one on disk, downloading or chosen.
+  open: HashMap<(Fold, &'static str), bool>,
+}
+
+impl Models {
+  /// The models of `lang` (General's Download More… of a keyboard language), not searched.
+  pub(super) fn show(&mut self, lang: &str) {
+    self.lang = Some(codes().iter().find(|&&c| c == lang).copied().unwrap_or(""));
+    self.search.clear();
+  }
+
+  /// The selection's gone: its models were deleted.
+  pub(super) fn deselect(&mut self) {
+    self.sel.clear();
+  }
+}
+
+/// What a fold holds, while the person doesn't search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Fold {
+  /// Not measured in the language while others are.
+  Other,
+  /// Too many errors in it ([USABLE]).
+  Poor,
+  /// Lowercase without punctuation where a model with it does as well ([plain_fits]).
+  Plain,
+}
+
+/// A row of the list.
+enum Line {
+  Model(&'static ModelInfo),
+  /// A fold, its models, and whether they show under it.
+  Fold(Fold, Vec<&'static ModelInfo>, bool),
+}
+
+impl Line {
+  fn key(&self) -> u64 {
+    match self {
+      Line::Model(m) => model_key(m),
+      Line::Fold(f, ..) => FOLD + *f as u64,
+    }
+  }
+
+  fn model(&self) -> Option<&'static ModelInfo> {
+    match self {
+      Line::Model(m) => Some(m),
+      Line::Fold(..) => None,
+    }
+  }
+}
+
+/// What the person did on the page.
+#[derive(Clone)]
+enum Act {
+  Use(&'static ModelInfo),
+  Download(Vec<&'static ModelInfo>),
+  Stop(Vec<&'static ModelInfo>),
+  Reveal(&'static ModelInfo),
+  Card(&'static ModelInfo),
+  Delete(Vec<&'static ModelInfo>),
+  Fold(Fold),
+}
+
+/// The widths of a row's end in this theme's fonts: the speed's, and the column of what it
+/// offers, as wide as the widest of Download, Retry, Use and In Use.
+#[derive(Clone, Copy)]
+struct Cols {
+  speed: f32,
+  end: f32,
+}
+
+impl Cols {
+  fn new(ui: &mut Ui) -> Self {
+    let t = ui.theme();
+    let small = TextStyle::new(t.small(), t.secondary()).nowrap();
+    let speed = ["8.8×", "88×"].map(|x| ui.measure(x, small)).into_iter().fold(0.0, f32::max);
+    let (h, pad) = (t.sizes().control_h(), 2.0 * t.button_padding(ControlSize::Regular));
+    let text = TextStyle::new(t.font(), t.text()).nowrap();
+    let labels = [t!("Download"), t!("Retry"), t!("Use")];
+    let button = labels.map(|l| (ui.measure(l.as_str(), text) + pad).max(h));
+    let in_use = ui.measure(t!("In Use").as_str(), text) + 16.0;
+    let end = button.into_iter().fold(in_use, f32::max);
+    Self { speed: (speed + 11.0).ceil(), end: end.ceil() }
+  }
+}
+
+/// A row: the padding, a name and a caption, and nimbo's 2 points between.
+fn row_h(ui: &mut Ui, fs: &FormStyle) -> f32 {
+  2.0 * fs.pad_y() + ui.line_height(fs.label()) + 2.0 + ui.line_height(fs.caption())
 }
 
 impl Wavo {
-  /// The language the models are measured in: the one set, else English.
-  fn measured_in(&self) -> String {
-    let lang = self.settings.engine_language().filter(|_| !self.settings.follows_keyboard());
-    lang.unwrap_or_else(|| "en".to_owned())
+  /// The language listed: the one picked, else the dictation language when a model knows it,
+  /// else all.
+  fn model_lang(&self) -> &'static str {
+    if let Some(lang) = self.models.lang {
+      return lang;
+    }
+
+    let set = self.settings.engine_language().filter(|_| !self.settings.follows_keyboard());
+    let known = set.and_then(|l| codes().iter().find(|c| c.eq_ignore_ascii_case(&l)).copied());
+    known.unwrap_or("")
   }
 
+  fn on_disk(&self, m: &ModelInfo) -> bool {
+    self.found.iter().any(|f| f.0.name == m.name)
+  }
+
+  /// The search and the language, the notes, the list and the models on disk under it.
   pub(super) fn models(&mut self, ui: &mut Ui) {
-    let fs = FormStyle::plates(&ui.theme());
-    let fs = fs.with_row(fs.row().hit()).with_caption(fs.caption().line_limit(1));
-    // A section's title as the mockup's: small, semibold, grey.
     let t = ui.theme();
-    let head = TextStyle::new(t.small().weight(nimbo::Weight::Semibold), t.secondary());
-    let fs = fs.with_head(head.line_limit(1)).with_head_pad([14.0, 12.0, 6.0, 12.0]);
-    let lang = self.measured_in();
-    let fit = match self.settings.engine_language() {
-      Some(l) if !self.settings.follows_keyboard() => l,
-      _ => String::new(),
-    };
-    let best = best_for(&fit);
-    let on_disk = |m: &ModelInfo| self.found.iter().any(|f| f.0.name == m.name);
-    let mut here: Vec<&'static ModelInfo> = self.found.iter().map(|f| f.0).collect();
-    here.sort_by_key(|m| (!self.dictates(m), rank(&lang, best, m)));
-    let chosen = self.chosen();
-    let busy = |m: &ModelInfo| self.shell.download_state(m.name).is_some();
-    let kept = |m: &ModelInfo| busy(m) || chosen == Some(m.name);
-    let takes = |m: &ModelInfo| fit.is_empty() || m.langs.contains(&fit.as_str());
-    let plain = |m: &ModelInfo| match fit.as_str() {
-      "" => m.langs.iter().any(|l| plain_fits(l, m)),
-      l => plain_fits(l, m),
-    };
-    let offered =
-      |m: &ModelInfo| kept(m) || (takes(m) && (m.punctuated || plain(m)) && !unusable(&fit, m));
-    let mut there: Vec<&'static ModelInfo> =
-      engine::models().filter(|m| !on_disk(m) && offered(m)).collect();
-    there.sort_by_key(|m| rank(&fit, best, m));
-
+    let fs = FormStyle::plates(&t);
+    let lang = self.model_lang();
+    let pick = best_for(lang);
+    let lines = self.lines(lang, pick.as_ref().map(|p| p.0));
     let mut act = None;
-    let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(6.0);
-    ui.id(("page", Tab::Models as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
-      ui.col(page, |ui| {
-        if let Some(note) = self.model_note() {
-          ui.text(note, fs.caption().line_limit(3).color(t.warning()));
+    ui.id(("page", Tab::Models as u8)).col(Style::new().grow(), |ui| {
+      let head = Style::new().w(grow()).pads([6.0, PAGE_X, 10.0, PAGE_X]).gap(8.0);
+      ui.col(head, |ui| {
+        self.models_head(ui, lang);
+        let note = fs.caption().line_limit(3);
+        let side = Style::new().w(grow()).pads([0.0, ROW_X, 0.0, ROW_X]);
+        if let Some(text) = self.model_note() {
+          ui.col(side, |ui| ui.id("model-note").text(text, note.color(t.warning())));
         }
 
-        if !here.is_empty() {
-          ui.form_section(&fs, t!("On this computer"), |ui| {
-            for &m in &here {
-              let end = if self.dictates(m) { End::InUse } else { End::None };
-              let text = caption(&lang, m);
-              if let Some(a) = self.model_line(ui, &fs, m, best == Some(m.name), &text, end) {
-                act = Some(a);
-              }
-            }
-          });
+        if self.found.is_empty() && self.pick.other.is_none() {
+          let text = t!("No model yet. Download the recommended one to start dictating.");
+          ui.col(side, |ui| ui.id("no-model").text(text, note));
         }
 
-        if !there.is_empty() {
-          ui.form_section(&fs, t!("Available"), |ui| {
-            for &m in &there {
-              let (end, text) = self.remote(&lang, m);
-              if let Some(a) = self.model_line(ui, &fs, m, best == Some(m.name), &text, end) {
-                act = Some(a);
-              }
-            }
-          });
+        if none_usable(lang) {
+          let text = t!("No model recognizes {lang} well yet.", lang = language_name(lang));
+          ui.col(side, |ui| ui.id("no-usable-model").text(text, note));
         }
-
-        let foot = TextStyle::new(t.font().size(11.5), t.secondary());
-        let note = t!(
-          "Click a model to use it; right-click to delete. Accuracy is for {lang}.",
-          lang = language_name(&lang)
-        );
-        ui.col(Style::new().w(grow()).pads([6.0, 14.0, 0.0, 14.0]), |ui| ui.text(note, foot));
       });
+
+      match lines.is_empty() {
+        true => {
+          let s = Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]).center();
+          let text = t.label().color(t.secondary());
+          ui.col(s, |ui| ui.id("no-model-matches").text(t!("No model matches"), text));
+        }
+        false => act = self.model_list(ui, &fs, lang, pick.as_ref(), &lines),
+      }
+
+      self.models_foot(ui);
     });
+    self.model_act(act, lang);
+  }
 
-    match act {
-      Some(Act::Use(m)) if on_disk(m) => self.use_model(m.name),
-      Some(Act::Use(m)) => {
-        info!("settings: download and use {}", m.name);
-        self.shell.download(m);
-        self.use_model(m.name);
+  /// The search, and the language picker: All languages, then every one.
+  fn models_head(&mut self, ui: &mut Ui, lang: &'static str) {
+    let langs = languages();
+    let mut cur = lang;
+    let row = Style::new().w(grow()).gap(12.0).align(Align::Start, Align::Center);
+    let mut picked = false;
+    ui.row(row, |ui| {
+      ui.col(Style::new().w(grow()), |ui| {
+        let prompt = t!("Search models");
+        ui.id(SEARCH).search_field(&mut self.models.search, prompt.as_str());
+      });
+      let mut p = Picker::new(&mut cur);
+      for (i, (label, code)) in langs.iter().enumerate() {
+        p = p.option(*code, label);
+        if i == 0 {
+          p = p.divider();
+        }
       }
-      Some(Act::Cancel(m)) => self.shell.cancel_download(m.name),
-      Some(Act::Delete(m)) => self.ask_delete_model(m),
-      None => {}
+
+      picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
+    });
+    if picked {
+      self.models.lang = Some(cur);
     }
   }
 
-  /// A model not on disk: its download's state and caption.
-  fn remote(&self, lang: &str, m: &ModelInfo) -> (End, String) {
-    let when = |text: String| match self.chosen() == Some(m.name) {
-      true => t!("{text} · in use when done", text),
-      false => text,
+  /// The models of `lang` that the search finds, by [rank] with `best` first; while it finds
+  /// all, the ones of a [Fold] under its row. Where a model goes doesn't hang on whether it is on
+  /// disk, downloading or used: the list never moves under the person.
+  fn lines(&mut self, lang: &'static str, best: Option<&str>) -> Vec<Line> {
+    let search = self.models.search.trim().to_owned();
+    let mut shown: Vec<&'static ModelInfo> = engine::models()
+      .filter(|m| lang.is_empty() || m.langs.contains(&lang))
+      .filter(|m| finds(&search, m))
+      .collect();
+    shown.sort_by_key(|m| rank(lang, best, m));
+    if !search.is_empty() {
+      return shown.into_iter().map(Line::Model).collect();
+    }
+
+    let measured = shown.iter().any(|m| measure(lang, m).is_some());
+    let fold = |m: &ModelInfo| match () {
+      _ if !m.punctuated && !plain_fits_in(lang, m) => Some(Fold::Plain),
+      _ if unusable(lang, m) => Some(Fold::Poor),
+      _ if measured && measure(lang, m).is_none() => Some(Fold::Other),
+      _ => None,
     };
-    match self.shell.download_state(m.name) {
-      Some(Download::Running { done, total, .. }) => {
-        let k = done as f32 / total.max(1) as f32;
-        (End::Ring(Some(k)), when(done_text(done, total)))
+    let mut lines: Vec<Line> =
+      shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)).collect();
+    for f in [Fold::Other, Fold::Poor, Fold::Plain] {
+      let them: Vec<&'static ModelInfo> =
+        shown.iter().copied().filter(|m| fold(m) == Some(f)).collect();
+      if them.is_empty() {
+        continue;
       }
-      Some(Download::Preparing) => {
-        (End::Ring(None), when(t!("Preparing for the Neural Engine…").to_string()))
+
+      let held = |m: &&ModelInfo| {
+        self.on_disk(m)
+          || self.chosen() == Some(m.name)
+          || self.shell.download_state(m.name).is_some()
+      };
+      let held = them.iter().any(held);
+      let open = *self.models.open.entry((f, lang)).or_insert(held);
+      lines.push(Line::Fold(f, them.clone(), open));
+      if open {
+        lines.extend(them.into_iter().map(Line::Model));
       }
-      Some(Download::Failed(e)) => (End::Download, t!("Could not download: {e}", e)),
-      None => (End::Download, caption(lang, m)),
     }
+
+    lines
   }
 
-  /// A model's row: its name, Recommended, the caption, and its end; what the person did.
-  fn model_line(
-    &self,
+  /// The list, selecting several; a right-click on the selection opens its menu, Delete asks to
+  /// delete its models on disk.
+  fn model_list(
+    &mut self,
     ui: &mut Ui,
     fs: &FormStyle,
-    m: &'static ModelInfo,
-    best: bool,
-    text: &str,
-    end: End,
+    lang: &'static str,
+    pick: Option<&(&'static str, String)>,
+    lines: &[Line],
   ) -> Option<Act> {
-    let t = ui.theme();
-    let id = Id::of(("model", m.name));
-    let name = pretty(m);
-    let label = |ui: &mut Ui, s: TextStyle| {
-      ui.text(&name, s.line_limit(1));
-      if best {
-        ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
-      }
-    };
+    let keys: Vec<u64> = lines.iter().map(Line::key).collect();
+    let key = |i: usize| keys[i];
+    let (h, cols) = (row_h(ui, fs), Cols::new(ui));
+    let mut sel = std::mem::take(&mut self.models.sel);
     let mut act = None;
-    let row = FormRow::new(label).caption(text);
-    let r = ui.with_id(id).form_row(fs, row, |ui| {
-      let slot = Style::new().w(px(24.0)).h(px(24.0)).center();
-      match end {
-        End::None => _ = ui.el(slot),
-        End::InUse => {
-          ui.a11y_label(&t!("In use"))
-            .col(slot, |ui| ui.icon(Icon::CHECK.stroke(2.2), 17.0, t.accent()));
+    let this = &*self;
+    let list = List::new(lines.len(), h).key(&key).multi().selection(&mut sel);
+    let list = list.style(Style::new().grow().pads([0.0, PAGE_X, 6.0, PAGE_X]));
+    let ui_list = ui.list_style(&InsetGroupedListStyle).a11y_label(&t!("Models")).id(LIST);
+    let r = list.row_style(Style::new().w(grow())).show(ui_list, |ui, row| {
+      let did = match &lines[row.index] {
+        Line::Model(m) => {
+          let why = pick.filter(|p| p.0 == m.name).map(|p| p.1.as_str());
+          this.model_line(ui, fs, m, lang, why, cols)
         }
-        End::Download => {
-          ui.col(slot, |ui| ui.icon(CLOUD.stroke(1.6), 22.0, t.accent()));
-        }
-        End::Ring(k) => {
-          let stop = id.key("stop");
-          let ui2 = ui.with_id(stop).help(t!("Stop the download").as_str());
-          ui2.col(slot.hit(), |ui| {
-            ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| {
-              ring(f, r, k, (t.accent(), t.line()), true)
-            });
-          });
-          ui.a11y_label(&t!("Stop the download")).a11y(stop, Role::Button);
-          if ui.clicked(stop) {
-            act = Some(Act::Cancel(m));
-          }
-        }
-      }
+        Line::Fold(f, them, open) => this.fold_line(ui, fs, *f, them, *open, lang),
+      };
+      act = did.or(act.take());
     });
-    if r.clicked && act.is_none() {
-      act = Some(Act::Use(m));
-    }
 
-    let here = self.found.iter().any(|f| f.0.name == m.name);
-    let delete = t!("Delete…");
-    let menu =
-      || Menu::new(vec![Item::button((), delete.as_str()).enabled(here && !self.in_use(m))]);
-    if here && ui.context_menu(id, menu).is_some() {
-      act = Some(Act::Delete(m));
+    let chosen: Vec<&'static ModelInfo> =
+      lines.iter().filter(|l| sel.contains(l.key())).filter_map(Line::model).collect();
+    self.models.sel = sel;
+    let here: Vec<&'static ModelInfo> =
+      chosen.iter().copied().filter(|m| self.on_disk(m)).collect();
+    if r.delete && !here.is_empty() {
+      act = Some(Act::Delete(here));
+    } else if !chosen.is_empty() {
+      let menu = || match &chosen[..] {
+        [m] => self.model_menu(m),
+        them => self.models_menu(them),
+      };
+      act = ui.context_menu(r.id, menu).or(act);
     }
 
     act
   }
 
-  fn ask_delete_model(&mut self, m: &'static ModelInfo) {
-    let size = size_text(m.size);
-    let title = t!("Delete {model}?", model = pretty(m));
-    let message = t!("It frees {size} on this computer. You can download it again.", size);
-    self.ask = Some(Ask { title, message, delete: Delete::Model(m) });
+  /// A model's row: its name with Recommended (`why` on its hover), the caption or the download's
+  /// progress, its speed, what it offers and ⋯.
+  fn model_line(
+    &self,
+    ui: &mut Ui,
+    fs: &FormStyle,
+    m: &'static ModelInfo,
+    lang: &str,
+    why: Option<&str>,
+    cols: Cols,
+  ) -> Option<Act> {
+    let id = Id::of(("model", m.name));
+    let state = if self.on_disk(m) { None } else { self.shell.download_state(m.name) };
+    let mut act = None;
+    let line = Style::new().w(grow()).h(grow()).pads([0.0, ROW_X, 0.0, ROW_X]).gap(8.0);
+    ui.with_id(id).row(line.align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0).clip(), |ui| {
+        ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
+          ui.text(pretty(m), fs.label().line_limit(1));
+          if let Some(why) = why {
+            ui.help(why).with_id(id.key("best")).row(Style::new().hit(), |ui| {
+              ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
+            });
+          }
+        });
+        self.model_caption(ui, fs, id, m, lang, state.as_ref());
+      });
+      speed(ui, m, cols.speed);
+      act = self.model_end(ui, m, state.as_ref(), cols.end);
+      ui.col(Style::new().w(px(MORE_W)).center(), |ui| {
+        let r = ui.help(t!("More").as_str()).id(("more", m.name)).icon_button(MORE);
+        let at = r.clicked.then(|| ui.rect(r.id)).flatten();
+        let at = at.map(|b| Point::new(b.x, b.y + b.h + 4.0));
+        act = ui.context_menu_at(r.id, at, || self.model_menu(m)).or(act.take());
+      });
+    });
+    act
+  }
+
+  /// One line: the model's WER in `lang` (what it counts on hover), else its languages; no
+  /// punctuation; its size; ANE where it runs on the Neural Engine. While it downloads its
+  /// progress, after a failure the error in red, whole on hover.
+  fn model_caption(
+    &self,
+    ui: &mut Ui,
+    fs: &FormStyle,
+    id: Id,
+    m: &ModelInfo,
+    lang: &str,
+    state: Option<&Download>,
+  ) {
+    let t = ui.theme();
+    let s = fs.caption().line_limit(1);
+    let when = |text: String| match self.chosen() == Some(m.name) {
+      true => t!("{text} · in use when done", text),
+      false => text,
+    };
+    let text = match state {
+      Some(Download::Running { done, total, rate }) => when(progress_text(*done, *total, *rate)),
+      Some(Download::Preparing) => when(t!("Preparing for the Neural Engine…").to_string()),
+      Some(Download::Failed(e)) => {
+        let text = t!("Could not download: {e}", e);
+        ui.help(&text).with_id(id.key("error")).text(&text, s.color(t.danger()));
+        return;
+      }
+      None => String::new(),
+    };
+    if !text.is_empty() {
+      ui.text(text, s);
+      return;
+    }
+
+    let ane = self.shell.has_neural_engine() && m.neural_engine();
+    ui.row(Style::new().w(grow()).clip(), |ui| {
+      match wer_text(lang, m) {
+        Some(wer) => {
+          let ui = ui.with_id(id.key("wer")).help(errors_per(lang).as_str());
+          ui.text(wer, s.underline(LinePattern::Dot));
+        }
+        None => ui.text(model_languages(m), s),
+      }
+
+      if !m.punctuated {
+        ui.text(t!(" · no punctuation"), s);
+      }
+
+      ui.text(format!(" · {}{}", size_text(m.size), if ane { " · " } else { "" }), s);
+      if ane {
+        let ui = ui.with_id(id.key("ane")).help(t!("Runs on the Apple Neural Engine").as_str());
+        ui.text("ANE", s.underline(LinePattern::Dot));
+      }
+    });
+  }
+
+  /// What a model's row offers, in a column `w` wide: Download (Retry after a failure), the
+  /// download's ring with its stop, Use, or In Use.
+  fn model_end(
+    &self,
+    ui: &mut Ui,
+    m: &'static ModelInfo,
+    state: Option<&Download>,
+    w: f32,
+  ) -> Option<Act> {
+    let t = ui.theme();
+    let mut act = None;
+    let pad = 2.0 * t.button_padding(ControlSize::Regular);
+    // Every button as wide as the column, its label centred.
+    let button = |ui: &mut Ui, id: (&str, &str), text: &str| {
+      let label = |ui: &mut Ui, s: TextStyle| {
+        ui.row(Style::new().w(px(w - pad)).center(), |ui| ui.text(text, s.nowrap()));
+      };
+      ui.a11y_label(text).id(id).button(label).clicked
+    };
+    ui.row(Style::new().w(px(w)).center(), |ui| match state {
+      Some(Download::Running { done, total, .. }) => {
+        let k = *done as f32 / (*total).max(1) as f32;
+        act = stop_ring(ui, m, Some(k));
+      }
+      Some(Download::Preparing) => act = stop_ring(ui, m, None),
+      Some(Download::Failed(_)) => {
+        if button(ui, ("download", m.name), t!("Retry").as_str()) {
+          act = Some(Act::Download(vec![m]));
+        }
+      }
+      None if !self.on_disk(m) => {
+        if button(ui, ("download", m.name), t!("Download").as_str()) {
+          act = Some(Act::Download(vec![m]));
+        }
+      }
+      None if self.dictates(m) => {
+        let ink = TextStyle::new(t.font(), t.secondary()).nowrap();
+        ui.id(("in-use", m.name)).row(
+          Style::new().gap(4.0).align(Align::Center, Align::Center),
+          |ui| {
+            ui.icon(Icon::CHECK.stroke(2.4), 13.0, t.secondary());
+            ui.text(t!("In Use"), ink);
+          },
+        );
+      }
+      None => {
+        if button(ui, ("use", m.name), t!("Use").as_str()) {
+          act = Some(Act::Use(m));
+        }
+      }
+    });
+    act
+  }
+
+  /// A fold's row: what it holds and how many, a chevron where the rows have ⋯; a click opens or
+  /// closes it, and selects nothing.
+  fn fold_line(
+    &self,
+    ui: &mut Ui,
+    fs: &FormStyle,
+    fold: Fold,
+    them: &[&'static ModelInfo],
+    open: bool,
+    lang: &str,
+  ) -> Option<Act> {
+    let t = ui.theme();
+    let (n, name) = (them.len(), language_name(lang));
+    let (title, mut caption) = match fold {
+      Fold::Other if lang.is_empty() => (
+        t!("Other models").to_string(),
+        tn!("{n} more, not measured yet", "{n} more, not measured yet", n),
+      ),
+      Fold::Other => (
+        t!("Other models").to_string(),
+        tn!("{n} more, not measured in {lang}", "{n} more, not measured in {lang}", n, lang = name),
+      ),
+      Fold::Poor => (t!("Too many errors in {lang}", lang = name), tn!("{n} more", "{n} more", n)),
+      Fold::Plain => (
+        t!("Without punctuation").to_string(),
+        tn!("{n} more, they write lowercase", "{n} more, they write lowercase", n),
+      ),
+    };
+    let here = them.iter().filter(|m| self.on_disk(m)).count();
+    if here > 0 {
+      caption = format!("{caption} · {}", tn!("{n} on disk", "{n} on disk", here));
+    }
+
+    let id = Id::of(("fold", fold as u8));
+    let mut shown = open;
+    let b = ui.disclosure_behavior(id, &mut shown);
+    let line = Style::new().w(grow()).h(grow()).pads([0.0, ROW_X, 0.0, ROW_X]).gap(8.0).hit();
+    ui.control(&b).row(line.align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0).clip(), |ui| {
+        ui.text(&title, fs.label().line_limit(1));
+        ui.text(&caption, fs.caption().line_limit(1));
+      });
+      let icon = if open { CHEVRON_DOWN } else { Icon::CHEVRON_RIGHT };
+      let slot = Style::new().w(px(MORE_W)).center();
+      ui.col(slot, |ui| ui.icon(icon.stroke(2.0), 13.0, t.secondary()));
+    });
+    b.clicked.then_some(Act::Fold(fold))
+  }
+
+  /// `5 models on disk · 4.2 GB`, and the cache's folder in the file manager.
+  fn models_foot(&mut self, ui: &mut Ui) {
+    let t = ui.theme();
+    let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
+    let size: u64 = self.found.iter().map(|f| f.0.size).sum();
+    let line = match self.found.len() {
+      0 => t!("No models on disk").to_string(),
+      n => format!("{} · {}", tn!("{n} model on disk", "{n} models on disk", n), size_text(size)),
+    };
+    let dir = self.hub.root().to_owned();
+    let foot = Style::new().w(grow()).pads([6.0, PAGE_X + 2.0, 22.0, PAGE_X + 2.0]).gap(14.0);
+    ui.row(foot.align(Align::Start, Align::Center), |ui| {
+      ui.row(Style::new().w(grow()), |ui| ui.id("models-on-disk").text(line, small));
+      let show = t!("Show in {app}", app = open::file_manager());
+      let ui = ui.help(&paths::display(&dir)).disabled(!dir.is_dir());
+      if ui.id("models-folder").link(show.as_str()).clicked {
+        self.shell.reveal(&dir);
+      }
+    });
+  }
+
+  /// Why the model on disk can't go: it dictates, or a dictation still runs on it.
+  fn kept(&self, m: &ModelInfo) -> Option<Localized> {
+    match () {
+      _ if self.dictates(m) => Some(t!("In use: choose another model first")),
+      _ if self.busy(m) => Some(t!("In use until the dictation ends")),
+      _ => None,
+    }
+  }
+
+  /// A model's menu, its ⋯'s and its row's: Download (Stop or Retry), or Use, Show in Finder;
+  /// Model Page; Delete…, off with the reason over it while in use.
+  fn model_menu(&self, m: &'static ModelInfo) -> Menu<Act> {
+    let card = Item::button(Act::Card(m), t!("Model Page").as_str());
+    if !self.on_disk(m) {
+      let first = match self.shell.download_state(m.name) {
+        Some(Download::Running { .. } | Download::Preparing) => {
+          Item::button(Act::Stop(vec![m]), t!("Stop Download").as_str())
+        }
+        Some(Download::Failed(_)) => {
+          Item::button(Act::Download(vec![m]), t!("Retry Download").as_str())
+        }
+        None => Item::button(Act::Download(vec![m]), t!("Download").as_str()),
+      };
+      return Menu::new(vec![first, card]);
+    }
+
+    let show = t!("Show in {app}", app = open::file_manager());
+    let default = self.active().is_some_and(|f| f.0.name == m.name);
+    let mut items = vec![
+      Item::button(Act::Use(m), t!("Use").as_str()).enabled(!default),
+      Item::button(Act::Reveal(m), &show),
+      card,
+      Item::Divider,
+    ];
+    let kept = self.kept(m);
+    if let Some(why) = &kept {
+      items.push(Item::section(why.as_str()));
+    }
+
+    let delete = Item::button(Act::Delete(vec![m]), t!("Delete…").as_str());
+    items.push(delete.role(ButtonRole::Destructive).enabled(kept.is_none()));
+    Menu::new(items)
+  }
+
+  /// The menu of several selected: download those not on disk, stop those downloading, delete
+  /// those on disk but the ones in use.
+  fn models_menu(&self, them: &[&'static ModelInfo]) -> Menu<Act> {
+    let state = |m: &ModelInfo| self.shell.download_state(m.name);
+    let (here, away): (Vec<&'static ModelInfo>, Vec<_>) =
+      them.iter().copied().partition(|m| self.on_disk(m));
+    let (get, stop): (Vec<&'static ModelInfo>, Vec<_>) =
+      away.into_iter().partition(|m| matches!(state(m), None | Some(Download::Failed(_))));
+    let mut items = Vec::new();
+    if !get.is_empty() {
+      let label = tn!("Download {n} Model", "Download {n} Models", get.len());
+      items.push(Item::button(Act::Download(get), &label));
+    }
+
+    if !stop.is_empty() {
+      let label = tn!("Stop {n} Download", "Stop {n} Downloads", stop.len());
+      items.push(Item::button(Act::Stop(stop), &label));
+    }
+
+    if here.is_empty() {
+      return Menu::new(items);
+    }
+
+    if !items.is_empty() {
+      items.push(Item::Divider);
+    }
+
+    let gone = here.iter().filter(|m| self.kept(m).is_none()).count();
+    let delete = match gone {
+      0 => {
+        items.push(Item::section(t!("In use: choose another model first").as_str()));
+        Item::button(Act::Delete(here), t!("Delete…").as_str()).enabled(false)
+      }
+      n => Item::button(Act::Delete(here), &tn!("Delete {n} Model…", "Delete {n} Models…", n)),
+    };
+    items.push(delete.role(ButtonRole::Destructive));
+    Menu::new(items)
+  }
+
+  fn model_act(&mut self, act: Option<Act>, lang: &'static str) {
+    match act {
+      Some(Act::Use(m)) => self.use_model(m.name),
+      Some(Act::Download(them)) => {
+        for m in them {
+          info!("settings: download {}", m.name);
+          self.shell.download(m);
+        }
+      }
+      Some(Act::Stop(them)) => {
+        for m in them {
+          self.shell.cancel_download(m.name);
+        }
+      }
+      Some(Act::Reveal(m)) => {
+        if let Some(f) = self.found.iter().find(|f| f.0.name == m.name) {
+          self.shell.reveal(&f.1);
+        }
+      }
+      Some(Act::Card(m)) => self.shell.open_url(m.card),
+      Some(Act::Delete(them)) => self.ask_delete_models(them),
+      Some(Act::Fold(f)) => {
+        let open = self.models.open.entry((f, lang)).or_default();
+        *open = !*open;
+      }
+      None => {}
+    }
+  }
+
+  /// Asks about deleting `models`, but those [in use](Self::in_use), which stay and are named.
+  fn ask_delete_models(&mut self, models: Vec<&'static ModelInfo>) {
+    let (kept, models): (Vec<&ModelInfo>, Vec<_>) =
+      models.into_iter().partition(|m| self.in_use(m));
+    let size = size_text(models.iter().map(|m| m.size).sum());
+    let (title, mut message) = match &models[..] {
+      [] => return,
+      [m] => (
+        t!("Delete {model}?", model = pretty(m)),
+        t!("It frees {size} on this computer. You can download it again.", size),
+      ),
+      _ => (
+        tn!("Delete {n} model?", "Delete {n} models?", models.len()),
+        t!("They free {size} on this computer. You can download them again.", size),
+      ),
+    };
+    let kept = match &kept[..] {
+      [] => None,
+      [m] => Some(t!("{model} is in use and stays.", model = pretty(m))),
+      [rest @ .., last] => {
+        let names: Vec<String> = rest.iter().map(|m| pretty(m)).collect();
+        let (models, last) = (names.join(", "), pretty(last));
+        Some(t!("{models} and {last} are in use and stay.", models, last))
+      }
+    };
+    if let Some(kept) = kept {
+      message = format!("{message} {kept}");
+    }
+
+    self.ask = Some(Ask { title, message, delete: Delete::Models(models) });
   }
 }
 
-/// What the person did to a model's row.
-enum Act {
-  Use(&'static ModelInfo),
-  Cancel(&'static ModelInfo),
-  Delete(&'static ModelInfo),
+/// The model's speed, [times] and a bolt, in the secondary colour at the right of a slot `w`
+/// wide, so the bolts line up from row to row; empty for a model not measured; what it means on
+/// hover and for assistive technology.
+fn speed(ui: &mut Ui, m: &ModelInfo, w: f32) {
+  let t = ui.theme();
+  let s = TextStyle::new(t.small(), t.secondary()).nowrap();
+  let slot = Style::new().w(px(w)).h(px(16.0)).gap(4.0).align(Align::End, Align::Center);
+  let (Some(x), Some(text)) = (m.speed(), speed_text(m)) else {
+    ui.row(slot, |_| {});
+    return;
+  };
+
+  let (id, times) = (Id::of(("speed", m.name)), times(x));
+  ui.help(&text).with_id(id).row(slot.hit(), |ui| {
+    ui.text(&times, s);
+    // Its view box 13 square, the bolt 3.6 in from the left.
+    let draw = move |f: &mut Frame, r: Rect| {
+      BOLT.draw(f, Rect::new(r.x - 3.6, r.y, 13.0, 13.0), t.secondary())
+    };
+    ui.with_id(id.key("bolt")).canvas(Style::new().w(px(7.0)).h(px(13.0)), draw);
+  });
+  ui.a11y_label(&times).a11y(id, Role::StaticText);
+}
+
+/// A download's ring with its stop square, a button: the share done, none while it prepares.
+fn stop_ring(ui: &mut Ui, m: &'static ModelInfo, k: Option<f32>) -> Option<Act> {
+  let t = ui.theme();
+  let stop = Id::of(("stop", m.name));
+  let tip = t!("Stop the Download");
+  ui.help(tip.as_str()).with_id(stop).col(
+    Style::new().w(px(24.0)).h(px(24.0)).center().hit(),
+    |ui| {
+      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| {
+        ring(f, r, k, (t.accent(), t.line()), true)
+      });
+    },
+  );
+  ui.a11y_label(&tip).a11y(stop, Role::Button);
+  ui.clicked(stop).then(|| Act::Stop(vec![m]))
 }
 
 /// A download's ring in `r`: the track, the share `k` done from the top clockwise (a quarter
@@ -589,5 +1198,101 @@ mod tests {
     assert_eq!(name("parakeet-v3"), "Parakeet v3");
     assert_eq!(name("whisper-turbo"), "Whisper Turbo");
     assert_eq!(name("gigaam-v3-ctc"), "GigaAM v3 CTC");
+    assert_eq!(name("breeze-asr-25"), "Breeze ASR 25");
+    assert_eq!(name("whisper-tiny.en"), "Whisper Tiny.en");
+    assert_eq!(name("whisper-large-v3"), "Whisper Large v3");
+  }
+
+  /// The recommended model first, the measured ones by their errors, then the rest, those made
+  /// for the language alone first.
+  #[test]
+  fn a_language_lists_its_pick_then_its_own_models_first() {
+    let order = |lang: &str| {
+      let best = recommended(lang).map(|m| m.name);
+      let mut models: Vec<&ModelInfo> =
+        hub::MODELS.iter().filter(|m| m.langs.contains(&lang)).collect();
+      models.sort_by_key(|m| rank(lang, best, m));
+      models.into_iter().map(|m| m.name).collect::<Vec<_>>()
+    };
+    assert_eq!(order("he")[..3], ["parakeet-he", "whisper-turbo-he", "whisper-turbo"]);
+    let en = ["parakeet-v2", RECOMMENDED, "whisper-large-v3", "breeze-asr-25", "parakeet-uk"];
+    assert_eq!(order("en")[..6], [&en[..], &["whisper-turbo"]].concat());
+    let ru =
+      ["gigaam-v4", "gigaam-multilingual-v2", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
+    assert_eq!(order("ru")[..5], ru);
+
+    // On a tie, the one made for the language alone first, wherever it is in wavo's table.
+    let all = *hub::lookup("whisper-turbo").unwrap();
+    let mut he = all;
+    he.langs = &["he"];
+    let mut tie = [&all, &he];
+    tie.sort_by_key(|m| rank("he", None, m));
+    assert_eq!(tie.map(|m| m.langs.len() == 1), [true, false]);
+  }
+
+  /// The fast model with the fewest errors, the fastest of those near it, or a far faster one a
+  /// little further; a slow one only when far better; never one with too many errors.
+  #[test]
+  fn the_recommended_model_is_fast_and_accurate() {
+    let cases = [
+      ("ru", "gigaam-v4"),
+      ("en", "parakeet-v2"),
+      ("sv", "parakeet-ultra"),
+      ("el", "whisper-turbo"),
+      ("he", "parakeet-he"),
+    ];
+    for (lang, name) in cases {
+      assert_eq!(recommended(lang).map(|m| m.name), Some(name), "{lang}");
+    }
+
+    assert_eq!(recommended(""), None);
+
+    // With none measured, whisper-turbo where it takes the language.
+    let pick = |lang: &str| best_for(lang).map(|p| p.0);
+    assert_eq!(
+      (pick(""), pick("ru"), pick("sq"), pick("xx")),
+      (Some(RECOMMENDED), Some("gigaam-v4"), Some("whisper-turbo"), None)
+    );
+    let sq = best_for("sq").unwrap().1;
+    assert_eq!(sq, "No accuracy data for Albanian yet: the best general model");
+    assert_eq!(recommended("sq"), None, "none measured");
+    for lang in ["bn", "ta"] {
+      assert_eq!(pick(lang), None, "{lang}: none usable");
+      assert!(none_usable(lang), "{lang}");
+      assert!(hub::lookup("whisper-turbo").unwrap().wer(lang).is_some_and(|x| x > USABLE));
+    }
+
+    assert!(!none_usable("sq") && !none_usable("ru") && !none_usable(""));
+    for (_, lang) in &languages() {
+      assert!(recommended(lang).is_none_or(|m| m.wer(lang).unwrap() <= USABLE), "{lang}");
+    }
+  }
+
+  /// WER to a decimal under 10 (rounded first), in words or characters; the speed's words, the
+  /// baseline by its name; an unpunctuated model recommended nowhere.
+  #[test]
+  fn models_say_their_errors_and_speed() {
+    let m = |name: &str| hub::lookup(name).unwrap();
+    assert_eq!(wer_text("ru", m("gigaam-v3")).as_deref(), Some("WER 4.5%"));
+    assert_eq!(wer_text("el", m("parakeet-ultra")).as_deref(), Some("WER 32%"));
+    assert_eq!(wer_text("", m("parakeet-ultra")), None, "all languages");
+    assert_eq!([9.94, 9.96, 31.6].map(figure), ["9.9", "10", "32"]);
+    let per = |lang: &str| errors_per(lang).as_str().trim_start_matches("Errors per 100 ");
+    assert_eq!(["zh", "yue", "ja", "th"].map(per), ["characters"; 4]);
+    assert_eq!(["en", "ru", "ko", ""].map(per), ["words"; 4]);
+    for (_, lang) in &languages() {
+      let plain = recommended(lang).filter(|m| !m.punctuated).map(|m| m.name);
+      assert_eq!(plain, None, "{lang}");
+    }
+
+    assert_eq!([22.1, 9.96, 8.5, 0.9].map(times), ["22×", "10×", "8.5×", "0.9×"]);
+    let speed = |name| speed_text(m(name)).unwrap();
+    assert_eq!(speed("gigaam-v3"), "13× faster than Whisper Turbo");
+    assert_eq!(speed("whisper-turbo"), "The speed baseline (1.0×)");
+    assert_eq!(speed("whisper-turbo-he"), "As fast as Whisper Turbo");
+    assert_eq!(speed("whisper-medium"), "0.9× the speed of Whisper Turbo");
+    let mut unmeasured = *m("whisper-tiny");
+    unmeasured.name = "unmeasured";
+    assert_eq!(speed_text(&unmeasured), None);
   }
 }

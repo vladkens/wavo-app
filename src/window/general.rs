@@ -11,13 +11,14 @@ use nimbo::{
   t,
 };
 use tracing::info;
-use wavo::hub::ModelInfo;
+use wavo::hub::{self, ModelInfo};
 
-use super::models::{pretty, rank, recommended};
+use super::models::{pretty, rank, recommended, shown};
 use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
 use crate::audio::{self, Auto, Choice, Microphone, Transport};
 use crate::history::Retention;
 use crate::mic_start;
+use crate::session::label;
 use crate::settings::{KEYBOARD, Settings, language_name};
 use crate::updater::{self, State as Update};
 
@@ -92,9 +93,16 @@ const AUTO_HELP: Localized = t!(
 );
 const KEYBOARD_HELP: Localized = t!(
   "Each dictation is in the language of the keyboard layout in use when \
-  it ends, with the best model downloaded for that language. Switch the layout while you speak \
-  and the whole dictation follows it."
+  it ends, with the model chosen for that language below. Switch the layout while you speak and \
+  the whole dictation follows it."
 );
+const MODEL_KEYBOARD_HELP: Localized = t!(
+  "With Keyboard layout, each language under Language goes to \
+  the model chosen there. This one takes a language set to it, one no model knows, and a layout \
+  of any other language."
+);
+/// How far a keyboard language sits in from the Language row's name.
+const KEYBOARD_INDENT: f32 = 16.0;
 const FN_NOTE: Localized = t!(
   "Set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”, or macOS acts on it too."
 );
@@ -131,10 +139,18 @@ fn legacy(r: Retention) -> Option<Tag<'static, Retention>> {
   Some(Tag::new(r, label.as_str()))
 }
 
-/// The languages of keyboard `layouts` ([super::Shell::keyboard_layouts]), each once.
-fn keyboard_languages(layouts: &[(String, String)]) -> Vec<String> {
-  let by: BTreeMap<String, &String> = layouts.iter().map(|(l, _)| (language_name(l), l)).collect();
-  by.into_values().cloned().collect()
+/// The languages of keyboard `layouts` ([super::Shell::keyboard_layouts]), each once by its name,
+/// with the names of its layouts: `(ru, Russian – PC)`.
+fn keyboard_languages(layouts: &[(String, String)]) -> Vec<(String, String)> {
+  let mut by: BTreeMap<String, (String, Vec<&str>)> = BTreeMap::new();
+  for (lang, layout) in layouts {
+    let entry = by.entry(language_name(lang)).or_insert_with(|| (lang.clone(), Vec::new()));
+    if !entry.1.contains(&layout.as_str()) {
+      entry.1.push(layout);
+    }
+  }
+
+  by.into_values().map(|(lang, names)| (lang, names.join(", "))).collect()
 }
 
 impl Wavo {
@@ -227,33 +243,109 @@ impl Wavo {
     (langs, at)
   }
 
+  /// The language; with Keyboard layout, its languages under it, each with its layouts' names
+  /// and its model.
   fn language_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let (langs, at) = self.languages();
     let labels: Vec<String> = langs.iter().map(|l| l.0.clone()).collect();
     let head = langs.iter().position(|l| l.1 == KEYBOARD).unwrap_or(0);
+    let keyboard = self.settings.follows_keyboard();
     let auto = self.auto_help();
     let mark = match () {
-      _ if self.settings.follows_keyboard() => Mark::Info(KEYBOARD_HELP.as_str()),
+      _ if keyboard => Mark::Info(KEYBOARD_HELP.as_str()),
       _ if self.settings.engine_language().is_none() => Mark::Info(&auto),
       _ => Mark::None,
     };
-    let row = FormRow::new(marked(t!("Language"), mark, Some(Id::of("lang-row").key("info"))));
-    let mut picked = None;
-    ui.form_row(fs, row, |ui| picked = pick(ui, "lang", &labels, at, &[head]));
-    let Some(i) = picked else { return };
-
-    let code = langs[i].1.clone();
-    // Keyboard layout starts each language not seen before on its best model downloaded.
-    let mut rows = self.settings.keyboard_models.clone();
-    if code == KEYBOARD {
-      for lang in keyboard_languages(&self.layouts) {
-        if let Some(m) = self.models_for(&lang).first().filter(|_| !rows.contains_key(&lang)) {
-          rows.insert(lang, Some(m.name.to_owned()));
-        }
-      }
+    let label = marked(t!("Language"), mark, Some(Id::of("lang-row").key("info")));
+    let rows = if keyboard { keyboard_languages(&self.layouts) } else { Vec::new() };
+    let choices: Vec<_> = rows.iter().map(|(lang, _)| self.keyboard_choices(lang)).collect();
+    let mut row = FormRow::new(label);
+    let mut chosen = None;
+    if !rows.is_empty() {
+      let (label_style, chosen, rows, choices) = (fs.label(), &mut chosen, &rows, &choices);
+      row = row.footer(move |ui: &mut Ui, s: TextStyle| {
+        let list = Style::new().w(grow()).gap(4.0).pads([2.0, 0.0, 0.0, KEYBOARD_INDENT]);
+        ui.col(list, |ui| {
+          for (i, ((lang, layouts), (labels, _, at))) in rows.iter().zip(choices).enumerate() {
+            let line = Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center);
+            ui.row(line, |ui| {
+              ui.text(language_name(lang), label_style.line_limit(1));
+              // The label's size, dimmed: one baseline with the name.
+              ui.text(layouts.as_str(), label_style.color(s.get_color()).line_limit(1));
+              ui.el(Style::new().w(grow()));
+              let id = format!("keyboard-{lang}");
+              if let Some(p) = pick(ui, &id, labels, *at, &[0, labels.len() - 2]) {
+                *chosen = Some((i, p));
+              }
+            });
+          }
+        });
+      });
     }
 
-    self.edit(move |s| (s.language, s.keyboard_models) = (code.clone(), rows.clone()));
+    let mut picked = None;
+    ui.form_row(fs, row, |ui| picked = pick(ui, "lang", &labels, at, &[head]));
+    if let Some(i) = picked {
+      let code = langs[i].1.clone();
+      // Keyboard layout starts a language not seen before on its best model downloaded; one the
+      // person set, the default too, keeps it.
+      let mut rows = self.settings.keyboard_models.clone();
+      if code == KEYBOARD {
+        for (lang, _) in keyboard_languages(&self.layouts) {
+          if let Some(m) = self.models_for(&lang).first().filter(|_| !rows.contains_key(&lang)) {
+            rows.insert(lang, Some(m.name.to_owned()));
+          }
+        }
+      }
+
+      self.edit(move |s| (s.language, s.keyboard_models) = (code.clone(), rows.clone()));
+    }
+
+    let Some((i, p)) = chosen else { return };
+    let ((lang, _), (labels, models, _)) = (&rows[i], &choices[i]);
+    let lang = lang.clone();
+    if p == 0 {
+      info!("settings: {lang} goes to the default model");
+      self.edit(move |s| _ = s.keyboard_models.insert(lang.clone(), None));
+    } else if p + 1 == labels.len() {
+      self.models.show(&lang);
+      self.tab = Some(Tab::Models);
+    } else if let Some(&model) = models.get(p - 1) {
+      info!("settings: {lang} goes to {model}");
+      self.edit(move |s| _ = s.keyboard_models.insert(lang.clone(), Some(model.to_owned())));
+    }
+  }
+
+  /// A keyboard language's choices: the default model (none of the language's own), the
+  /// downloaded models that know `lang`, best first, the one chosen when it is not on disk, and
+  /// Download More…; the models' names, and the choice in use.
+  pub(super) fn keyboard_choices(&self, lang: &str) -> (Vec<String>, Vec<&'static str>, usize) {
+    let models = self.models_for(lang);
+    let default = match (self.active(), &self.pick.other) {
+      (_, Some((name, _))) => shown(name),
+      (Some(f), None) => pretty(f.0),
+      // Translators: no model, as the default model of a keyboard language.
+      (None, None) => t!("none").to_string(),
+    };
+    // Translators: a model in a list of models.
+    let mut labels = vec![t!("{default} (default)", default)];
+    labels.extend(models.iter().map(|m| pretty(m)));
+    let at = match self.settings.keyboard_models.get(lang).and_then(Option::as_ref) {
+      None => 0,
+      Some(c) => {
+        let name = hub::lookup(c).ok().map(|m| m.name);
+        match models.iter().position(|m| name == Some(m.name)) {
+          Some(i) => i + 1,
+          None => {
+            labels.push(t!("{name} (not on disk)", name = shown(&label(c))));
+            labels.len() - 1
+          }
+        }
+      }
+    };
+
+    labels.push(t!("Download More…").to_string());
+    (labels, models.iter().map(|m| m.name).collect(), at)
   }
 
   /// What Auto-detect does with the model in use: one of one language always takes its own.
@@ -282,9 +374,9 @@ impl Wavo {
     let mut labels: Vec<String> = self.found.iter().map(|f| pretty(f.0)).collect();
     let mut at = self.pick.active.unwrap_or_default();
     let other = match &self.pick.other {
-      Some((name, true)) => Some(name.clone()),
+      Some((name, true)) => Some(shown(name)),
       // Translators: a model in a list of models.
-      Some((name, false)) => Some(t!("{name} (not on disk)", name)),
+      Some((name, false)) => Some(t!("{name} (not on disk)", name = shown(name))),
       None => None,
     };
     if let Some(other) = other {
@@ -294,8 +386,14 @@ impl Wavo {
 
     labels.push(t!("Download More…").to_string());
     let note = self.model_note();
-    let mark = note.as_deref().map_or(Mark::None, Mark::Warning);
-    let row = FormRow::new(marked(t!("Model"), mark, Some(Id::of("model-row").key("info"))));
+    let keyboard = self.settings.follows_keyboard();
+    let mark = match note.as_deref() {
+      Some(note) => Mark::Warning(note),
+      None if keyboard => Mark::Info(MODEL_KEYBOARD_HELP.as_str()),
+      None => Mark::None,
+    };
+    let name = if keyboard { t!("Default model") } else { t!("Model") };
+    let row = FormRow::new(marked(name, mark, Some(Id::of("model-row").key("info"))));
     let none = self.found.is_empty() && self.pick.other.is_none();
     let mut picked = None;
     ui.form_row(fs, row, |ui| {

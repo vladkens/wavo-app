@@ -1425,6 +1425,10 @@ impl window::Shell for AppShell {
     audio::Playback::start(file, || with_window(Wavo::played))
   }
 
+  fn has_neural_engine(&self) -> bool {
+    engine::has_neural_engine()
+  }
+
   /// Into the archive the save panel picked.
   fn export(&self, file: PathBuf) {
     if !begin(&self.export) {
