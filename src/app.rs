@@ -1399,7 +1399,8 @@ impl App {
     });
   }
 
-  /// The menu's items, and the update's window if it shows.
+  /// The menu's items, the update's window if it shows, and the settings window's plate and
+  /// gear.
   fn update_changed(&mut self) {
     self.refresh();
     proxy().post(|_| {
@@ -1407,6 +1408,7 @@ impl App {
         w.redraw();
       }
     });
+    redraw();
   }
 
   /// As the session last told them, else as saved (before its first update).
