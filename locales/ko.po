@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -589,7 +589,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} 연결 안 됨"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/advanced.rs src/window/general.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name} (디스크에 없음)"
@@ -1396,10 +1396,6 @@ msgstr "표시기"
 msgid "Model"
 msgstr "모델"
 
-#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "회의"
-
 #: src/window/advanced.rs
 msgid "App"
 msgstr "앱"
@@ -1429,23 +1425,6 @@ msgstr "모델 해제"
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "언어"
-
-#: src/window/advanced.rs
-msgid "Same as Dictation"
-msgstr "받아쓰기와 동일"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Download More…"
-msgstr "더 다운로드…"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Auto-detect"
-msgstr "자동 감지"
-
-#: src/window/advanced.rs src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang}(이 모델의 대상 언어 아님)"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1589,7 +1568,7 @@ msgstr "텍스트 복사"
 msgid "Copy Recording Path"
 msgstr "녹음 경로 복사"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/meetings.rs
 msgid "Transcribe Again"
 msgstr "다시 인식"
 
@@ -1947,8 +1926,17 @@ msgid "Microphone"
 msgstr "마이크"
 
 #: src/window/general.rs
+msgid "Auto-detect"
+msgstr "자동 감지"
+
+#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "입력 소스"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang}(이 모델의 대상 언어 아님)"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1960,6 +1948,10 @@ msgstr "없음"
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default} (기본값)"
+
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "더 다운로드…"
 
 #: src/window/general.rs
 #, rust-format
@@ -2088,6 +2080,10 @@ msgstr "녹취록 열기"
 msgid "Search meetings"
 msgstr "회의 검색"
 
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "회의"
+
 #: src/window/meetings.rs
 msgid "Recording"
 msgstr "녹음 중"
@@ -2201,6 +2197,13 @@ msgstr "녹음 중에 Wavo가 종료되었습니다. ‘완료’는 녹음된 �
 #, rust-format
 msgid "{app} · {length}"
 msgstr "{app} · {length}"
+
+#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+#. Parakeet v3".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{text} · {model}"
+msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format

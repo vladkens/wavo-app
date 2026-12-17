@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -590,7 +590,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} не подключён"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/advanced.rs src/window/general.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name} (нет на диске)"
@@ -1405,10 +1405,6 @@ msgstr "Индикатор"
 msgid "Model"
 msgstr "Модель"
 
-#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "Встречи"
-
 #: src/window/advanced.rs
 msgid "App"
 msgstr "Приложение"
@@ -1438,23 +1434,6 @@ msgstr "Выгружать модель"
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "Язык"
-
-#: src/window/advanced.rs
-msgid "Same as Dictation"
-msgstr "Как для диктовки"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Download More…"
-msgstr "Загрузить ещё…"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Auto-detect"
-msgstr "Автоопределение"
-
-#: src/window/advanced.rs src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (модель не рассчитана на этот язык)"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1602,7 +1581,7 @@ msgstr "Скопировать текст"
 msgid "Copy Recording Path"
 msgstr "Скопировать путь к записи"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/meetings.rs
 msgid "Transcribe Again"
 msgstr "Распознать заново"
 
@@ -1982,8 +1961,17 @@ msgid "Microphone"
 msgstr "Микрофон"
 
 #: src/window/general.rs
+msgid "Auto-detect"
+msgstr "Автоопределение"
+
+#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "Раскладка клавиатуры"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (модель не рассчитана на этот язык)"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1995,6 +1983,10 @@ msgstr "нет"
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default} (по умолчанию)"
+
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "Загрузить ещё…"
 
 #: src/window/general.rs
 #, rust-format
@@ -2124,6 +2116,10 @@ msgstr "Открыть расшифровку"
 msgid "Search meetings"
 msgstr "Поиск встреч"
 
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "Встречи"
+
 #: src/window/meetings.rs
 msgid "Recording"
 msgstr "Запись"
@@ -2240,6 +2236,13 @@ msgstr ""
 #, rust-format
 msgid "{app} · {length}"
 msgstr "{app} · {length}"
+
+#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+#. Parakeet v3".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{text} · {model}"
+msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format
