@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -137,6 +137,44 @@ msgstr "{device}から音声が届きません：マイクを確認してくだ�
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "録音を保存できませんでした：{e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "{app}で通話中"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "会議として録音しますか？"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "通話が終了しました"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "{n}秒後に録音を停止します。"
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "このアプリは録音しない"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "今はしない"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "録音"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "録音を続ける"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "今すぐ停止"
 
 #: src/engine.rs
 #, rust-format
@@ -1386,7 +1424,7 @@ msgid "Plain"
 msgstr "単色"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "しない"
 
@@ -1908,29 +1946,33 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "通話とは、Wavo以外のアプリがマイクを使いながら5秒間音を再生している状態で"
 "す。\n"
 "\n"
-"このときWavoは「会議を録音」を押します。すでに会議を録音中の場合は押しませ"
-"ん。\n"
+"このときWavoは録音するかどうかを確認し、「常に」の場合はすぐに録音します。す"
+"でに会議を録音中の場合は何もしません。確認で「…は録音しない」を選ぶと、そのア"
+"プリの通話には今後反応しません。\n"
 "\n"
 "通話中に止めた録音は、次の通話まで再開しません。"
 
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"通話のアプリが20秒間マイクを使わず音も再生しなければ、Wavoは「録音を停止」を"
-"押します。自分で始めた録音も同じです。\n"
+"通話のアプリが20秒間マイクを使わず音も再生しなければ、その15秒後に録音が停止"
+"します。自分で始めた録音も同じです。「録音を続ける」を押すと録音が続きま"
+"す。\n"
 "\n"
 "ミュートしても通話は終わりません。アプリが音を再生し続けるためです。同じブラ"
 "ウザの動画など、そのアプリの別の音でも通話は続きます。"
@@ -1941,6 +1983,15 @@ msgid ""
 msgstr ""
 "このシステムでは、Wavoはまだ通話を検出できません。プルリクエストを歓迎しま"
 "す。"
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "毎回確認"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "常に"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2053,21 +2104,33 @@ msgid "Open at login"
 msgstr "ログイン時に開く"
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "どのアプリでも通話が始まると録音を開始し、通話が終わると停止します。"
-
-#: src/window/general.rs
 msgid "Only on macOS for now."
 msgstr "現在はmacOSのみです。"
 
 #: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "通話を自動で録音"
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr "どのアプリでも通話が始まると確認し、通話が終わると録音を停止します。"
+
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "どのアプリでも通話が始まると録音を開始し、通話が終わると停止します。"
+
+#: src/window/general.rs
+msgid "Record calls"
+msgstr "通話を録音"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "ベータ"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "確認しないアプリ"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "確認を再開"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2223,10 +2286,10 @@ msgstr "システムトレイのWavoアイコン"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
 "自分のマイクと通話相手の音声を、話者ごとに書き起こします。ここか{place}から開"
-"始するか、「通話を自動で録音」をオンにしてください。"
+"始してください。"
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
@@ -2444,7 +2507,9 @@ msgstr ""
 #: src/window/mod.rs
 #, rust-format
 msgid "{chosen} is not on disk: download a model in Models."
-msgstr "{chosen}がディスクにありません。「モデル」でモデルをダウンロードしてください。"
+msgstr ""
+"{chosen}がディスクにありません。「モデル」でモデルをダウンロードしてくださ"
+"い。"
 
 #: src/window/mod.rs
 msgid "Could not delete the dictations"

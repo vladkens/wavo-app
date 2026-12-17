@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -138,6 +138,44 @@ msgstr "{device} aygıtından ses gelmiyor: mikrofonu kontrol edin"
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "kayıt kaydedilemedi: {e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "{app} araması"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "Toplantı olarak kaydedilsin mi?"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "Arama bitti"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "Kayıt {n} sn sonra duracak."
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "Bu uygulama için asla"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "Şimdi değil"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "Kaydet"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "Kayda devam et"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "Şimdi durdur"
 
 #: src/engine.rs
 #, rust-format
@@ -1382,7 +1420,7 @@ msgid "Plain"
 msgstr "Düz"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "Asla"
 
@@ -1912,15 +1950,19 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "Arama, Wavo dışında bir uygulamanın 5 sn boyunca mikrofonu kullanıp ses "
 "çalmasıdır.\n"
 "\n"
-"Wavo o zaman, zaten bir toplantı kaydedilmiyorsa, “Toplantıyı kaydet”e "
-"basar.\n"
+"Wavo o zaman, zaten bir toplantı kaydedilmiyorsa, aramanın kaydedilip "
+"kaydedilmeyeceğini sorar ya da “Her zaman” seçiliyse hemen kaydeder. "
+"Sorudaki “… için asla” seçeneğiyle Wavo o uygulamanın aramalarını yok "
+"sayar.\n"
 "\n"
 "Arama sırasında durdurduğunuz kayıt yalnızca bir sonraki aramayla yeniden "
 "başlar."
@@ -1928,15 +1970,15 @@ msgstr ""
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
 "Aramanın uygulaması 20 sn boyunca mikrofonu kullanmadığında ve ses "
-"çalmadığında Wavo, kaydı kendiniz başlatmış olsanız bile “Kaydı durdur”a "
-"basar.\n"
+"çalmadığında, kaydı kendiniz başlatmış olsanız bile kayıt 15 sn sonra durur; "
+"“Kayda devam et” ile kayıt devam eder.\n"
 "\n"
 "Sessize almak aramayı bitirmez, çünkü uygulaması ses çalmaya devam eder. "
 "Aynı tarayıcıdaki bir video gibi uygulamanın başka sesleri de aramayı "
@@ -1947,6 +1989,15 @@ msgid ""
 "Wavo doesn’t detect calls on this system yet. Pull requests are welcome."
 msgstr ""
 "Wavo bu sistemde aramaları henüz algılamıyor. Pull request’lere açığız."
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "Her seferinde sor"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "Her zaman"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2062,21 +2113,34 @@ msgid "Open at login"
 msgstr "Girişte aç"
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "Herhangi bir uygulamada aramayla başlar, arama bitince durur."
-
-#: src/window/general.rs
 msgid "Only on macOS for now."
 msgstr "Şimdilik yalnızca macOS’te."
 
 #: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "Aramaları otomatik kaydet"
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr ""
+"Herhangi bir uygulamada arama başlayınca sorar, arama bitince kaydı durdurur."
+
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "Herhangi bir uygulamada aramayla başlar, arama bitince durur."
+
+#: src/window/general.rs
+msgid "Record calls"
+msgstr "Aramaları kaydet"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "Beta"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "Sorulmayan uygulamalar"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "Yeniden sor"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2232,10 +2296,10 @@ msgstr "sistem tepsisindeki Wavo simgesi"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
 "Mikrofonunuz ve karşı taraf, konuşmacılara göre yazıya dökülür. Burada ya da "
-"{place} üzerinden başlatın veya “Aramaları otomatik kaydet” ayarını açın."
+"{place} üzerinden başlatın."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
