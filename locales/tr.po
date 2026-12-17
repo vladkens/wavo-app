@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:03+0200\n"
+"POT-Creation-Date: 2026-12-17 05:52+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -350,6 +350,35 @@ msgstr "motor zaman aşımına uğradı"
 msgid "no sound from {device}"
 msgstr "ses yok: {device}"
 
+#: src/main.rs
+msgid "Speech recognition on this machine"
+msgstr "Bu bilgisayarda konuşma tanıma"
+
+#: src/main.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Wavo’nun çizildiği arayüz kitaplığı"
+
+#: src/main.rs
+msgid "The app that inspired Wavo"
+msgstr "Wavo’ya ilham veren uygulama"
+
+#: src/main.rs
+msgid "The models’ GGUF conversions"
+msgstr "Modellerin GGUF dönüşümleri"
+
+#: src/main.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "Georgi Gerganov ve diğerlerinin tensör kitaplığı ve model biçimi"
+
+#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
+#: src/main.rs
+msgid "The models"
+msgstr "Modeller"
+
+#: src/main.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
 msgstr "mikrofon yok: “Ben” sessizlik kaydediyor"
@@ -527,11 +556,6 @@ msgstr "Son dikteyi kopyala"
 #, rust-format
 msgid "Quit {name}"
 msgstr "{name}’dan çık"
-
-#: src/menu.rs
-#, rust-format
-msgid "Open {name}"
-msgstr "{name} penceresini aç"
 
 #: src/menu.rs
 #, rust-format
@@ -1247,7 +1271,7 @@ msgstr "Güncellemeyi yükle"
 msgid "Close"
 msgstr "Kapat"
 
-#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/updater.rs src/window/general.rs src/window/meetings.rs
 #: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "Yeniden dene"
@@ -1259,105 +1283,6 @@ msgstr "Tamam"
 #: src/updater.rs
 msgid "Hide"
 msgstr "Gizle"
-
-#: src/window/about.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "Wavo’nun bu kopyası kendini güncellemez."
-
-#: src/window/about.rs
-msgid "The models"
-msgstr "Modeller"
-
-#: src/window/about.rs
-msgid "Speech recognition on this machine"
-msgstr "Bu bilgisayarda konuşma tanıma"
-
-#: src/window/about.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Wavo’nun çizildiği arayüz kitaplığı"
-
-#: src/window/about.rs
-msgid "The app that inspired Wavo"
-msgstr "Wavo’ya ilham veren uygulama"
-
-#: src/window/about.rs
-msgid "The models’ GGUF conversions"
-msgstr "Modellerin GGUF dönüşümleri"
-
-#: src/window/about.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Georgi Gerganov ve diğerlerinin tensör kitaplığı ve model biçimi"
-
-#: src/window/about.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/about.rs
-msgid "Folders"
-msgstr "Klasörler"
-
-#: src/window/about.rs
-msgid "Acknowledgements"
-msgstr "Teşekkürler"
-
-#: src/window/about.rs
-msgid "Check for Updates"
-msgstr "Güncelleme ara"
-
-#: src/window/about.rs
-msgid "Checking…"
-msgstr "Denetleniyor…"
-
-#: src/window/about.rs
-msgid "Up to date"
-msgstr "Güncel"
-
-#: src/window/about.rs
-msgid "Update…"
-msgstr "Güncelle…"
-
-#: src/window/about.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version} çıktı"
-
-#: src/window/about.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "{version} indiriliyor… %{percent}"
-
-#: src/window/about.rs
-msgid "Restarts to update"
-msgstr "Yeniden başlatılacak"
-
-#: src/window/about.rs
-msgid "Update failed"
-msgstr "Güncelleme başarısız"
-
-#: src/window/about.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/about.rs src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "{app}’da göster"
-
-#: src/window/about.rs
-msgid "Data"
-msgstr "Veriler"
-
-#: src/window/about.rs
-msgid "Recordings, meetings and settings"
-msgstr "Kayıtlar, toplantılar ve ayarlar"
-
-#: src/window/about.rs src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "Modeller"
-
-#: src/window/about.rs
-msgid "The models downloaded"
-msgstr "İndirilen modeller"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1654,6 +1579,11 @@ msgstr "Durdur"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "Kaydı oynat"
+
+#: src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}’da göster"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1962,6 +1892,10 @@ msgstr ""
 "başlatmış olsanız bile “Kaydı durdur”a basar. Bazı uygulamalar sesiniz "
 "kapalıyken mikrofonu bırakır: 20 sn sessize alınmak da aramayı bitirir."
 
+#: src/window/general.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "Wavo’nun bu kopyası kendini güncellemez."
+
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2077,6 +2011,44 @@ msgstr "Toplantılar siz silene kadar kalır."
 #: src/window/general.rs
 msgid "Keep dictations"
 msgstr "Dikteleri sakla"
+
+#: src/window/general.rs
+msgid "Check for Updates"
+msgstr "Güncelleme ara"
+
+#: src/window/general.rs
+msgid "Checking…"
+msgstr "Denetleniyor…"
+
+#: src/window/general.rs
+msgid "Up to date"
+msgstr "Güncel"
+
+#: src/window/general.rs
+msgid "Update…"
+msgstr "Güncelle…"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version} çıktı"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "{version} indiriliyor… %{percent}"
+
+#: src/window/general.rs
+msgid "Restarts to update"
+msgstr "Yeniden başlatılacak"
+
+#: src/window/general.rs
+msgid "Update failed"
+msgstr "Güncelleme başarısız"
+
+#: src/window/general.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
 
 #: src/window/general.rs
 #, rust-format
@@ -2349,6 +2321,10 @@ msgstr "Bilgisayar uykudaydı"
 msgid "General"
 msgstr "Genel"
 
+#: src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "Modeller"
+
 #: src/window/mod.rs
 msgid "Permissions"
 msgstr "İzinler"
@@ -2356,11 +2332,6 @@ msgstr "İzinler"
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "Gelişmiş"
-
-#. Translators: the settings' tab with the version, the links and the folders.
-#: src/window/mod.rs
-msgid "About"
-msgstr "Hakkında"
 
 #: src/window/mod.rs
 #, rust-format

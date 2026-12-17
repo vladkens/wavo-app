@@ -6,7 +6,6 @@
 //! ([Wavo::update]), and reaches the app only through [Shell]: tests run it in nimbo's harness with
 //! a fake one.
 
-mod about;
 mod advanced;
 mod dictations;
 mod general;
@@ -71,14 +70,13 @@ pub enum Topic {
   Meetings,
 }
 
-/// The settings' tabs: General, Models, Permissions, Advanced, About.
+/// The settings' tabs: General, Models, Permissions, Advanced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
   General,
   Models,
   Permissions,
   Advanced,
-  About,
 }
 
 /// What the window opens on: a list, or a settings tab.
@@ -96,16 +94,14 @@ fn topics() -> [Tag<'static, Topic>; 2] {
 }
 
 /// The settings' tabs by their names.
-const TAB_NAMES: [(Tab, nimbo::Localized); 5] = [
+const TAB_NAMES: [(Tab, nimbo::Localized); 4] = [
   (Tab::General, t!("General")),
   (Tab::Models, t!("Models")),
   (Tab::Permissions, t!("Permissions")),
   (Tab::Advanced, t!("Advanced")),
-  // Translators: the settings' tab with the version, the links and the folders.
-  (Tab::About, t!("About")),
 ];
 
-fn tabs() -> [Tag<'static, Tab>; 5] {
+fn tabs() -> [Tag<'static, Tab>; 4] {
   TAB_NAMES.map(|(tab, name)| Tag::new(tab, name.as_str()))
 }
 
@@ -734,7 +730,6 @@ impl Wavo {
       Tab::Models => self.models(ui),
       Tab::Permissions => self.permissions(ui),
       Tab::Advanced => self.advanced(ui),
-      Tab::About => self.about(ui),
     }
   }
 }

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:03+0200\n"
+"POT-Creation-Date: 2026-12-17 05:52+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -351,6 +351,35 @@ msgstr "движок не ответил"
 msgid "no sound from {device}"
 msgstr "нет звука: {device}"
 
+#: src/main.rs
+msgid "Speech recognition on this machine"
+msgstr "Распознавание речи на этом компьютере"
+
+#: src/main.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Библиотека интерфейса, которой нарисован Wavo"
+
+#: src/main.rs
+msgid "The app that inspired Wavo"
+msgstr "Приложение, вдохновившее Wavo"
+
+#: src/main.rs
+msgid "The models’ GGUF conversions"
+msgstr "Модели, конвертированные в GGUF"
+
+#: src/main.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "Тензорная библиотека и формат моделей от Georgi Gerganov и других"
+
+#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
+#: src/main.rs
+msgid "The models"
+msgstr "Модели"
+
+#: src/main.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Сбер GigaAM, Useful Sensors Moonshine"
+
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
 msgstr "нет микрофона: «Я» записывает тишину"
@@ -528,11 +557,6 @@ msgstr "Скопировать последнюю диктовку"
 #, rust-format
 msgid "Quit {name}"
 msgstr "Завершить {name}"
-
-#: src/menu.rs
-#, rust-format
-msgid "Open {name}"
-msgstr "Открыть {name}"
 
 #: src/menu.rs
 #, rust-format
@@ -1251,7 +1275,7 @@ msgstr "Установить"
 msgid "Close"
 msgstr "Закрыть"
 
-#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/updater.rs src/window/general.rs src/window/meetings.rs
 #: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "Повторить"
@@ -1263,105 +1287,6 @@ msgstr "ОК"
 #: src/updater.rs
 msgid "Hide"
 msgstr "Скрыть"
-
-#: src/window/about.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "Эта копия Wavo не обновляется сама."
-
-#: src/window/about.rs
-msgid "The models"
-msgstr "Модели"
-
-#: src/window/about.rs
-msgid "Speech recognition on this machine"
-msgstr "Распознавание речи на этом компьютере"
-
-#: src/window/about.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Библиотека интерфейса, которой нарисован Wavo"
-
-#: src/window/about.rs
-msgid "The app that inspired Wavo"
-msgstr "Приложение, вдохновившее Wavo"
-
-#: src/window/about.rs
-msgid "The models’ GGUF conversions"
-msgstr "Модели, конвертированные в GGUF"
-
-#: src/window/about.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Тензорная библиотека и формат моделей от Georgi Gerganov и других"
-
-#: src/window/about.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Сбер GigaAM, Useful Sensors Moonshine"
-
-#: src/window/about.rs
-msgid "Folders"
-msgstr "Папки"
-
-#: src/window/about.rs
-msgid "Acknowledgements"
-msgstr "Благодарности"
-
-#: src/window/about.rs
-msgid "Check for Updates"
-msgstr "Проверить"
-
-#: src/window/about.rs
-msgid "Checking…"
-msgstr "Проверка…"
-
-#: src/window/about.rs
-msgid "Up to date"
-msgstr "Обновлений нет"
-
-#: src/window/about.rs
-msgid "Update…"
-msgstr "Обновить…"
-
-#: src/window/about.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "Доступна версия {version}"
-
-#: src/window/about.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "Загрузка {version}… {percent} %"
-
-#: src/window/about.rs
-msgid "Restarts to update"
-msgstr "Ждёт перезапуска"
-
-#: src/window/about.rs
-msgid "Update failed"
-msgstr "Не удалось обновить"
-
-#: src/window/about.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/about.rs src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "Показать в {app}"
-
-#: src/window/about.rs
-msgid "Data"
-msgstr "Данные"
-
-#: src/window/about.rs
-msgid "Recordings, meetings and settings"
-msgstr "Записи, встречи и настройки"
-
-#: src/window/about.rs src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "Модели"
-
-#: src/window/about.rs
-msgid "The models downloaded"
-msgstr "Загруженные модели"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1383,7 +1308,7 @@ msgstr ""
 "в буфер обмена возвращается то, что в нём было. Если за это время фокус "
 "сменился, текст только копируется. Выключено: текст только копируется, "
 "вставляйте его сочетанием ⌘V. Для вставки нужно разрешение «Универсальный "
-"доступ», на вкладке «Доступ»."
+"доступ», на вкладке «Разрешения»."
 
 #: src/window/advanced.rs
 msgid ""
@@ -1663,6 +1588,11 @@ msgstr "Остановить"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "Воспроизвести запись"
+
+#: src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "Показать в {app}"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1982,6 +1912,10 @@ msgstr ""
 "отпускают микрофон, пока он у вас выключен в звонке: 20 с с выключенным "
 "микрофоном тоже завершают звонок."
 
+#: src/window/general.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "Эта копия Wavo не обновляется сама."
+
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2096,6 +2030,44 @@ msgstr "Встречи хранятся, пока вы их не удалите.
 #: src/window/general.rs
 msgid "Keep dictations"
 msgstr "Хранить диктовки"
+
+#: src/window/general.rs
+msgid "Check for Updates"
+msgstr "Проверить"
+
+#: src/window/general.rs
+msgid "Checking…"
+msgstr "Проверка…"
+
+#: src/window/general.rs
+msgid "Up to date"
+msgstr "Обновлений нет"
+
+#: src/window/general.rs
+msgid "Update…"
+msgstr "Обновить…"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "Доступна версия {version}"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "Загрузка {version}… {percent} %"
+
+#: src/window/general.rs
+msgid "Restarts to update"
+msgstr "Ждёт перезапуска"
+
+#: src/window/general.rs
+msgid "Update failed"
+msgstr "Не удалось обновить"
+
+#: src/window/general.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
 
 #: src/window/general.rs
 #, rust-format
@@ -2374,18 +2346,17 @@ msgstr "Компьютер спал"
 msgid "General"
 msgstr "Основные"
 
+#: src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "Модели"
+
 #: src/window/mod.rs
 msgid "Permissions"
-msgstr "Доступ"
+msgstr "Разрешения"
 
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "Дополнительно"
-
-#. Translators: the settings' tab with the version, the links and the folders.
-#: src/window/mod.rs
-msgid "About"
-msgstr "О Wavo"
 
 #: src/window/mod.rs
 #, rust-format

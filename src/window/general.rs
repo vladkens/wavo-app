@@ -1,7 +1,8 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Settings › General: the seven settings, by what they are for (what records and in which
-//! language, the key, calls, the system); the rest are under Advanced, the version under About.
+//! language, the key, calls, the system), and the version and the links under them; the rest are
+//! under Advanced.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +21,10 @@ use crate::history::Retention;
 use crate::mic_start;
 use crate::session::label;
 use crate::settings::{Activation, KEYBOARD, Settings, language_name};
+use crate::updater::{self, State as Update};
+
+const SOURCE: &str = "https://github.com/vladkens/wavo-app";
+const COFFEE: &str = "https://buymeacoffee.com/vladkens";
 
 // What Automatic does here ([audio::automatic]): macOS tells the built-in microphone from a
 // headset on its jack, and the lid; Windows tells USB and Bluetooth, and counts its board's sound
@@ -94,6 +99,7 @@ const STOP_WITH_CALL_HELP: Localized = t!(
   you started the recording yourself. Some apps let the microphone go while you’re muted: a mute \
   of 20 s ends the call too."
 );
+const NO_UPDATES: Localized = t!("This copy of Wavo doesn’t update itself.");
 
 fn retentions() -> [Tag<'static, Retention>; 4] {
   [
@@ -149,10 +155,10 @@ fn keyboard_languages(layouts: &[(String, String)]) -> Vec<(String, String)> {
 }
 
 impl Wavo {
-  /// The seven settings in four plates, and nothing under them.
+  /// The seven settings in four plates, the version and the links at the page's foot.
   pub(super) fn general(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
-    let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
+    let page = Style::new().grow().pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
     ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
       ui.col(page, |ui| {
         ui.form_section(&fs, "", |ui| {
@@ -188,6 +194,8 @@ impl Wavo {
           self.login(ui, &fs);
           self.keep_row(ui, &fs);
         });
+        ui.spacer();
+        self.foot(ui);
       });
     });
   }
@@ -503,6 +511,57 @@ impl Wavo {
       if ui.id("retention").picker(&mut cur, &items).changed {
         info!("settings: keep dictations {cur:?}");
         self.edit(move |s| s.history_retention = cur);
+      }
+    });
+  }
+
+  /// `Wavo 0.5.0`, under it what the updater does, and the links.
+  fn foot(&mut self, ui: &mut Ui) {
+    let t = ui.theme();
+    let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
+    let line = format!("{} {}", crate::INFO.name(), crate::VERSION);
+    let update = self.shell.update_state();
+    // Check for Updates opens the update's window, as the menu's item did: in every state but
+    // a check running, where the state has no step of its own.
+    let check = Some(t!("Check for Updates"));
+    let (said, act) = match &update {
+      None => (Some(NO_UPDATES.to_string()), None),
+      Some(Update::Idle | Update::Relaunched(_)) => (None, check),
+      Some(Update::Checking) => (Some(t!("Checking…").to_string()), None),
+      Some(Update::UpToDate) => (Some(t!("Up to date").to_string()), check),
+      Some(Update::Available(r)) => {
+        let version = updater::shown(&r.version);
+        (Some(t!("{version} is available", version)), Some(t!("Update…")))
+      }
+      Some(Update::Downloading(r, p)) => {
+        let version = updater::shown(&r.version);
+        (Some(t!("Downloading {version}… {percent}%", version, percent = p)), check)
+      }
+      Some(Update::Restarting(_)) => (Some(t!("Restarts to update").to_string()), check),
+      Some(Update::Failed(..)) => (Some(t!("Update failed").to_string()), Some(t!("Retry"))),
+    };
+    let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
+    ui.row(foot.align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0), |ui| {
+        ui.text(line, small);
+        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+          if let Some(said) = said {
+            ui.id("update-state").text(said, small);
+          }
+
+          if let Some(act) = act
+            && ui.id("updates").link(act.as_str()).clicked
+          {
+            self.shell.check_updates();
+          }
+        });
+      });
+      if ui.id(("link", "source")).link("GitHub").clicked {
+        self.shell.open_url(SOURCE);
+      }
+
+      if ui.id(("link", "coffee")).link(t!("Buy Me a Coffee").as_str()).clicked {
+        self.shell.open_url(COFFEE);
       }
     });
   }

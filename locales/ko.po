@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:03+0200\n"
+"POT-Creation-Date: 2026-12-17 05:52+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -350,6 +350,35 @@ msgstr "엔진 시간 초과"
 msgid "no sound from {device}"
 msgstr "{device}에서 소리 없음"
 
+#: src/main.rs
+msgid "Speech recognition on this machine"
+msgstr "이 컴퓨터에서 하는 음성 인식"
+
+#: src/main.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Wavo를 그리는 UI 툴킷"
+
+#: src/main.rs
+msgid "The app that inspired Wavo"
+msgstr "Wavo에 영감을 준 앱"
+
+#: src/main.rs
+msgid "The models’ GGUF conversions"
+msgstr "모델의 GGUF 변환"
+
+#: src/main.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "Georgi Gerganov 외 개발자의 텐서 라이브러리 및 모델 형식"
+
+#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
+#: src/main.rs
+msgid "The models"
+msgstr "모델"
+
+#: src/main.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
 msgstr "마이크 없음: ‘나’는 무음으로 녹음됨"
@@ -527,11 +556,6 @@ msgstr "마지막 받아쓰기 복사"
 #, rust-format
 msgid "Quit {name}"
 msgstr "{name} 종료"
-
-#: src/menu.rs
-#, rust-format
-msgid "Open {name}"
-msgstr "{name} 열기"
 
 #: src/menu.rs
 #, rust-format
@@ -1245,7 +1269,7 @@ msgstr "업데이트 설치"
 msgid "Close"
 msgstr "닫기"
 
-#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/updater.rs src/window/general.rs src/window/meetings.rs
 #: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "재시도"
@@ -1257,105 +1281,6 @@ msgstr "확인"
 #: src/updater.rs
 msgid "Hide"
 msgstr "가리기"
-
-#: src/window/about.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "이 Wavo는 자동으로 업데이트되지 않습니다."
-
-#: src/window/about.rs
-msgid "The models"
-msgstr "모델"
-
-#: src/window/about.rs
-msgid "Speech recognition on this machine"
-msgstr "이 컴퓨터에서 하는 음성 인식"
-
-#: src/window/about.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Wavo를 그리는 UI 툴킷"
-
-#: src/window/about.rs
-msgid "The app that inspired Wavo"
-msgstr "Wavo에 영감을 준 앱"
-
-#: src/window/about.rs
-msgid "The models’ GGUF conversions"
-msgstr "모델의 GGUF 변환"
-
-#: src/window/about.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Georgi Gerganov 외 개발자의 텐서 라이브러리 및 모델 형식"
-
-#: src/window/about.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/about.rs
-msgid "Folders"
-msgstr "폴더"
-
-#: src/window/about.rs
-msgid "Acknowledgements"
-msgstr "감사의 말"
-
-#: src/window/about.rs
-msgid "Check for Updates"
-msgstr "업데이트 확인"
-
-#: src/window/about.rs
-msgid "Checking…"
-msgstr "확인 중…"
-
-#: src/window/about.rs
-msgid "Up to date"
-msgstr "최신 상태"
-
-#: src/window/about.rs
-msgid "Update…"
-msgstr "업데이트…"
-
-#: src/window/about.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version} 사용 가능"
-
-#: src/window/about.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "{version} 다운로드 중… {percent}%"
-
-#: src/window/about.rs
-msgid "Restarts to update"
-msgstr "재시작하면 업데이트됨"
-
-#: src/window/about.rs
-msgid "Update failed"
-msgstr "업데이트 실패"
-
-#: src/window/about.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/about.rs src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "{app}에서 보기"
-
-#: src/window/about.rs
-msgid "Data"
-msgstr "데이터"
-
-#: src/window/about.rs
-msgid "Recordings, meetings and settings"
-msgstr "녹음, 회의 및 설정"
-
-#: src/window/about.rs src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "모델"
-
-#: src/window/about.rs
-msgid "The models downloaded"
-msgstr "다운로드한 모델"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1650,6 +1575,11 @@ msgstr "중지"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "녹음 재생"
+
+#: src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}에서 보기"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1947,6 +1877,10 @@ msgstr ""
 "직접 시작한 녹음도 마찬가지입니다. 음소거 중에 마이크를 놓는 앱도 있어서, 20"
 "초 동안 음소거해도 통화가 끝납니다."
 
+#: src/window/general.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "이 Wavo는 자동으로 업데이트되지 않습니다."
+
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2060,6 +1994,44 @@ msgstr "회의는 삭제할 때까지 남습니다."
 #: src/window/general.rs
 msgid "Keep dictations"
 msgstr "받아쓰기 보관"
+
+#: src/window/general.rs
+msgid "Check for Updates"
+msgstr "업데이트 확인"
+
+#: src/window/general.rs
+msgid "Checking…"
+msgstr "확인 중…"
+
+#: src/window/general.rs
+msgid "Up to date"
+msgstr "최신 상태"
+
+#: src/window/general.rs
+msgid "Update…"
+msgstr "업데이트…"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version} 사용 가능"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "{version} 다운로드 중… {percent}%"
+
+#: src/window/general.rs
+msgid "Restarts to update"
+msgstr "재시작하면 업데이트됨"
+
+#: src/window/general.rs
+msgid "Update failed"
+msgstr "업데이트 실패"
+
+#: src/window/general.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
 
 #: src/window/general.rs
 #, rust-format
@@ -2329,6 +2301,10 @@ msgstr "컴퓨터 잠자기"
 msgid "General"
 msgstr "일반"
 
+#: src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "모델"
+
 #: src/window/mod.rs
 msgid "Permissions"
 msgstr "권한"
@@ -2336,11 +2312,6 @@ msgstr "권한"
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "고급"
-
-#. Translators: the settings' tab with the version, the links and the folders.
-#: src/window/mod.rs
-msgid "About"
-msgstr "정보"
 
 #: src/window/mod.rs
 #, rust-format

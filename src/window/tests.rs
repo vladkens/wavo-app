@@ -360,10 +360,10 @@ fn model_row(name: &str) -> Id {
   Id::of(("model", m.name))
 }
 
-/// The five tabs fit the settings pane of the narrowest window in every language, each segment at
+/// The four tabs fit the settings pane of the narrowest window in every language, each segment at
 /// least its name's width (the bar's share of it).
 #[test]
-fn five_tabs_fit_the_narrowest_window() {
+fn four_tabs_fit_the_narrowest_window() {
   let home = Home::new("window-tabs", &["parakeet-v3"]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
@@ -380,7 +380,7 @@ fn five_tabs_fit_the_narrowest_window() {
 
     let bar = h.rect(Id::of(TABS)).unwrap();
     assert!(bar.x >= side + 8.0 && bar.x + bar.w <= w - 8.0, "{tag}: {bar:?}");
-    for i in 0..5 {
+    for i in 0..4 {
       let r = h.rect(segment(TABS, i)).unwrap();
       assert!(r.w > 40.0 && r.x >= bar.x && r.x + r.w <= bar.x + bar.w, "{tag} {i}: {r:?}");
     }
@@ -395,7 +395,7 @@ fn the_gear_puts_the_settings_in_place_of_the_item() {
   assert_eq!((h.app().topic, h.app().tab), (Topic::Dictations, None));
   click(&mut h, Id::of(GEAR));
   assert_eq!(h.app().tab, Some(Tab::General));
-  let tabs = [(1, Tab::Models), (2, Tab::Permissions), (3, Tab::Advanced), (4, Tab::About)];
+  let tabs = [(1, Tab::Models), (2, Tab::Permissions), (3, Tab::Advanced)];
   for (i, tab) in tabs.into_iter().chain([(0, Tab::General)]) {
     click(&mut h, segment(TABS, i));
     assert_eq!(h.app().tab, Some(tab));
@@ -632,14 +632,14 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
   h.frame();
 }
 
-/// About says when this copy doesn't update itself and offers the check in every other state but
-/// a check running; its folders show the data home and the models' cache.
+/// The footer says when this copy doesn't update itself and offers the check in every other state
+/// but a check running; GitHub opens the source.
 #[test]
-fn about_says_what_the_updater_does() {
-  let home = Home::new("window-about", &["parakeet-v3"]);
+fn the_footer_says_what_the_updater_does() {
+  let home = Home::new("window-footer", &["parakeet-v3"]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
-  h.app_mut().show(Page::Settings(Tab::About));
+  h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
   let said = h.text(Id::of("update-state"));
   assert_eq!(said, Some("This copy of Wavo doesn’t update itself."));
@@ -659,14 +659,8 @@ fn about_says_what_the_updater_does() {
 
   click(&mut h, Id::of("updates"));
   assert_eq!(fake.log().checks, 1);
-  click(&mut h, Id::of("data-folder"));
-  click(&mut h, Id::of("models-folder"));
-  assert_eq!(fake.log().revealed, [home.dir.path(), home.hub.root()]);
-  // Tall enough for the acknowledgements at the page's end.
-  h.resize(nimbo::Size::new(WIDTH, 1400.0), 2.0);
-  h.frame();
-  click(&mut h, Id::of(("link", "ggml")));
-  assert_eq!(fake.log().urls, ["https://github.com/ggml-org/ggml"]);
+  click(&mut h, Id::of(("link", "source")));
+  assert_eq!(fake.log().urls, ["https://github.com/vladkens/wavo-app"]);
 }
 
 /// A click on a row selects it and uses nothing; Use uses the model, and nothing moves.
@@ -1329,7 +1323,7 @@ fn every_page_renders() {
     shot(&mut h, &format!("voice-{look}"));
     h.key(NamedKey::Escape, Modifiers::empty());
     h.frame();
-    for tab in [Tab::General, Tab::Models, Tab::Permissions, Tab::Advanced, Tab::About] {
+    for tab in [Tab::General, Tab::Models, Tab::Permissions, Tab::Advanced] {
       h.app_mut().show(Page::Settings(tab));
       h.frame();
       shot(&mut h, &format!("{}-{look}", format!("{tab:?}").to_lowercase()));
@@ -1373,9 +1367,9 @@ fn every_page_renders() {
     h.app_mut().show(Page::Settings(Tab::Permissions));
     h.frame();
     shot(&mut h, &format!("permissions-blocked-{look}"));
-    h.app_mut().show(Page::Settings(Tab::About));
+    h.app_mut().show(Page::Settings(Tab::General));
     h.frame();
-    shot(&mut h, &format!("about-no-updates-{look}"));
+    shot(&mut h, &format!("general-no-updates-{look}"));
   }
 }
 
@@ -1536,8 +1530,6 @@ fn not_translated(dictations: &[(&str, i64)]) -> Vec<String> {
   names.extend(crate::LANGUAGES.map(|l| l.1.to_owned()));
   names.push(crate::VERSION.to_owned());
   names.extend(["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Option", "ANE"].map(Into::into));
-  // What Wavo is made with, under About.
-  names.extend(["wavo", "nimbo", "Handy", "transcribe.cpp", "ggml"].map(Into::into));
   names
 }
 
@@ -1552,8 +1544,6 @@ fn every_text_on_every_page_is_marked() {
   let fake = Fake::default();
   let mut allowed = not_translated(&dictations);
   allowed.push(nimbo::paths::display(home.hub.root()));
-  // The data folder About's Show in Finder shows, as its help.
-  allowed.push(nimbo::paths::display(home.dir.path()));
   let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
   let mut found = Vec::new();
   let mut h = home.harness(&fake, Settings::default());
@@ -1565,7 +1555,6 @@ fn every_text_on_every_page_is_marked() {
     Page::Settings(Tab::Models),
     Page::Settings(Tab::Permissions),
     Page::Settings(Tab::Advanced),
-    Page::Settings(Tab::About),
   ];
   for text in crate::testing::unmarked(&h.a11y(), &allowed) {
     found.push(format!("dictations: {text:?}"));
