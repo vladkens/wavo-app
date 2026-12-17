@@ -187,6 +187,8 @@ pub trait Shell {
   fn check_updates(&self) {}
   /// What the person chose on General's update plate, as in the update's window.
   fn update(&self, _act: updater::Act) {}
+  /// The About window, as the app menu's About Wavo opens it.
+  fn about(&self) {}
   /// Why the desktop shows no tray icon (Linux without a StatusNotifierItem host); `None` where it
   /// shows one.
   fn no_tray(&self) -> Option<String> {

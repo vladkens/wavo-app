@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nimbo::harness::mac_titlebar;
-use nimbo::{Appearance, CMD, Event, Harness, Locale, Menu, Modifiers, NamedKey, Rect};
+use nimbo::{Appearance, CMD, Cursor, Event, Harness, Locale, Menu, Modifiers, NamedKey, Rect};
 use shipo::Release;
 
 use super::*;
@@ -33,6 +33,7 @@ struct Log {
   update: Option<updater::State>,
   checks: usize,
   acts: Vec<updater::Act>,
+  abouts: usize,
   export: Option<Export>,
   import: Option<Import>,
   exported: Vec<PathBuf>,
@@ -152,6 +153,10 @@ impl Shell for Fake {
 
   fn update(&self, act: updater::Act) {
     self.log().acts.push(act);
+  }
+
+  fn about(&self) {
+    self.log().abouts += 1;
   }
 
   fn has_neural_engine(&self) -> bool {
@@ -841,6 +846,27 @@ fn the_footer_fits_the_narrowest_window() {
       assert!(pair[0].x + pair[0].w <= pair[1].x, "{tag}: {rects:?}");
     }
   }
+}
+
+/// A click on the version line asks for the About window, as the app menu's About Wavo; it reads
+/// as the text it was, with the pointing hand over it.
+#[test]
+fn the_version_opens_about() {
+  let home = Home::new("window-about", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let line = format!("Wavo {}", crate::VERSION);
+  let button = h.find(Role::Button, &line).expect("the version, a button");
+  assert_eq!(Some(button.rect), h.rect(Id::of("version")));
+  let r = button.rect;
+  h.move_to(r.x + r.w / 2.0, r.y + r.h / 2.0);
+  h.frame();
+  assert_eq!(h.cursor(), Cursor::Pointer);
+  assert_eq!(fake.log().abouts, 0);
+  click(&mut h, Id::of("version"));
+  assert_eq!(fake.log().abouts, 1);
 }
 
 /// An update to act on is a plate over General's settings: the app's icon, what goes on, the

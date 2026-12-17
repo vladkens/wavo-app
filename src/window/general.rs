@@ -9,8 +9,9 @@ use std::collections::BTreeMap;
 
 use nimbo::autostart::State as Autostart;
 use nimbo::{
-  Align, BorderedProminentButtonStyle, ControlSize, Dim, FormRow, FormStyle, Hotkey, Icon, Id,
-  Localized, Png, Section, Style, Tag, TextStyle, Tone, Ui, grow, px, t,
+  Align, BorderedProminentButtonStyle, ButtonConfiguration, ButtonStyle, ControlSize, Dim, FormRow,
+  FormStyle, Hotkey, Icon, Id, LinePattern, Localized, Png, Section, Style, Tag, TextStyle, Tone,
+  Ui, grow, px, t,
 };
 use tracing::info;
 use wavo::hub::{self, ModelInfo};
@@ -617,7 +618,7 @@ impl Wavo {
     }
   }
 
-  /// One line under the settings: `Wavo 0.5.0`, beside it the
+  /// One line under the settings: `Wavo 0.5.0`, which opens the About window, beside it the
   /// updater's calm states (Check for Updates, Checking…, Up to date: an update to act on is the
   /// plate's), and the links; a copy that doesn't update itself shows the version alone.
   fn foot(&mut self, ui: &mut Ui) {
@@ -638,7 +639,10 @@ impl Wavo {
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
     let ui = ui.control_size(ControlSize::Small);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.id("version").text(line, small);
+      let about = t!("About {name}", name);
+      if ui.button_style(&QuietLink).help(&about).id("version").button(line.as_str()).clicked {
+        self.shell.about();
+      }
 
       if let Some(said) = said {
         ui.row(whole, |ui| ui.id("update-state").text(said, small));
@@ -668,6 +672,22 @@ impl Wavo {
 
 /// The app's icon on the update plate: 80 px, 40 points at 2x.
 const ICON: Png = Png::new(crate::ICON).side(80);
+
+/// The version line's look: the foot's small secondary text, underlined under the pointer; a link
+/// all the same, the pointing hand over it.
+struct QuietLink;
+
+impl ButtonStyle for QuietLink {
+  fn make_body(&self, ui: &mut Ui<'_>, mut c: ButtonConfiguration<'_>) {
+    let t = ui.theme();
+    let mut s = TextStyle::new(t.small(), t.secondary()).line_limit(1);
+    if c.is_hovered() {
+      s = s.underline(LinePattern::Solid);
+    }
+
+    ui.row(Style::new().align(Align::Start, Align::Center), |ui| c.label(ui, s));
+  }
+}
 
 // MARK: Microphones
 
