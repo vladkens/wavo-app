@@ -1759,6 +1759,10 @@ impl TextOutput for GuiOutput {
       _ => KEYED.load(Ordering::Acquire),
     }
   }
+
+  fn can_paste(&self) -> bool {
+    permissions::accessibility() || !needs_admin()
+  }
 }
 
 /// nimbo's reason as the session keeps it: the moved focus and a password field have their own.
