@@ -1636,6 +1636,120 @@ fn a_turn_names_its_voice_and_a_line_copies() {
   assert!(h.rect(meetings::part_id(key, 3).key("popover")).is_some(), "naming from the line");
 }
 
+/// A long call where a third voice speaks twice deep in it, a fourth once: its folder and the
+/// third's lines.
+fn deep_voices(home: &Home) -> (PathBuf, [usize; 2]) {
+  let mut lines = long_call(600, 2);
+  let (first, second) = (400, 520);
+  lines[first] = (Some(2), lines[first].1, "The first thing the third voice says".into());
+  lines[second] = (Some(2), lines[second].1, "The last thing the third voice says".into());
+  lines[460].0 = Some(3);
+  (home.meeting(30, &borrowed(&lines)), [first, second])
+}
+
+/// Line `part`'s middle is in the middle of the window: scrolled to it, centred.
+fn centred(h: &Harness<Wavo>, key: u64, part: usize) -> bool {
+  let r = h.rect(meetings::part_id(key, part)).expect("the line laid out");
+  let mid = r.y + r.h / 2.0;
+  mid > h.size().h * 0.3 && mid < h.size().h * 0.8
+}
+
+/// Whether the button named `name` is disabled.
+fn disabled(h: &Harness<Wavo>, name: &str) -> bool {
+  let tree = h.a11y();
+  let line = tree.lines().find(|l| l.trim().starts_with(&format!("button \"{name}\"")));
+  line.unwrap_or_else(|| panic!("no {name}: {tree}")).trim().ends_with("disabled")
+}
+
+/// A voice's chip opens its popover at its first line, scrolled to the middle, "1 of 2"; › goes
+/// to the next, scrolled to too, the popover staying at the chip, disabled at the last. One who
+/// says a single line has neither.
+#[test]
+fn a_voice_steps_through_its_lines_from_the_strip() {
+  let home = Home::new("window-voice-lines", &["parakeet-v3"]);
+  let (dir, [first, second]) = deep_voices(&home);
+  let key = meetings::key(&dir);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let chip = Id::of(("voice", 2u32));
+  click(&mut h, chip);
+  for _ in 0..6 {
+    h.frame();
+  }
+
+  assert!(h.rect(chip.key("popover")).is_some(), "the popover");
+  assert!(centred(&h, key, first), "the first line in the middle");
+  let tree = h.a11y();
+  assert!(tree.contains("“The first thing the third voice says”"), "{tree}");
+  assert!(tree.contains("\"1 of 2\""), "{tree}");
+  assert!(disabled(&h, "Previous Line") && !disabled(&h, "Next Line"));
+
+  click(&mut h, Id::of(meetings::NEXT_LINE));
+  for _ in 0..6 {
+    h.frame();
+  }
+
+  assert!(h.rect(chip.key("popover")).is_some(), "still at the chip");
+  assert!(centred(&h, key, second), "the next line in the middle");
+  let tree = h.a11y();
+  assert!(tree.contains("“The last thing the third voice says”"), "{tree}");
+  assert!(tree.contains("\"2 of 2\""), "{tree}");
+  assert!(!disabled(&h, "Previous Line") && disabled(&h, "Next Line"));
+  click(&mut h, Id::of(meetings::NEXT_LINE));
+  assert!(h.a11y().contains("\"2 of 2\""), "no wrapping");
+
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  let once = Id::of(("voice", 3u32));
+  click(&mut h, once);
+  h.frame();
+  assert!(h.rect(once.key("popover")).is_some(), "the popover");
+  let none = [meetings::PREVIOUS_LINE, meetings::NEXT_LINE].map(Id::of);
+  assert!(none.iter().all(|&id| h.rect(id).is_none()), "no arrows for one line");
+  assert!(!h.a11y().contains("1 of 1"), "{}", h.a11y());
+}
+
+/// From a turn's name the popover is at that turn's first line; ‹ scrolls to the one before, far
+/// up, and the popover goes along to the name over its turn.
+#[test]
+fn a_turns_popover_follows_its_lines() {
+  let home = Home::new("window-voice-follow", &["parakeet-v3"]);
+  let (dir, [first, second]) = deep_voices(&home);
+  let key = meetings::key(&dir);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  // Scrolled to the second line from the strip, there the name over it.
+  click(&mut h, Id::of(("voice", 2u32)));
+  click(&mut h, Id::of(meetings::NEXT_LINE));
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  let (from, to) = (meetings::who_id(key, second), meetings::who_id(key, first));
+  let scrolled = h.scroll(Id::of(("transcript", key))).unwrap().offset.y;
+  click(&mut h, from);
+  h.frame();
+  assert!(h.rect(from.key("popover")).is_some(), "at the turn");
+  assert!(h.a11y().contains("\"2 of 2\""), "at its line: {}", h.a11y());
+  assert_eq!(h.scroll(Id::of(("transcript", key))).unwrap().offset.y, scrolled, "not scrolled");
+
+  click(&mut h, Id::of(meetings::PREVIOUS_LINE));
+  for _ in 0..8 {
+    h.frame();
+  }
+
+  assert!(centred(&h, key, first), "the line before in the middle");
+  assert!(h.rect(from.key("popover")).is_none(), "gone from the turn scrolled away");
+  let (name, card) = (h.rect(to).expect("its name"), h.rect(to.key("popover")).expect("moved"));
+  assert!(card.y > name.y + name.h || card.y + card.h < name.y, "at it: {name:?} {card:?}");
+  assert!((card.x..card.x + card.w).contains(&(name.x + name.w / 2.0)), "{name:?} {card:?}");
+  assert!(h.a11y().contains("\"1 of 2\""), "{}", h.a11y());
+}
+
 /// A meeting waiting for a download shows its progress, or why it failed and Retry, which
 /// downloads it again; the tray's item opens that meeting.
 #[test]
@@ -1982,6 +2096,15 @@ fn every_page_renders_meetings() {
     h.right_click(r.x + 40.0, r.y + r.h / 2.0);
     h.frame();
     shot(&mut h, &format!("line-menu-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+
+    // A voice's popover from the strip at its last line, the line marked, › disabled.
+    click(&mut h, Id::of(("voice", 0u32)));
+    click(&mut h, Id::of(meetings::NEXT_LINE));
+    click(&mut h, Id::of(meetings::NEXT_LINE));
+    h.leave();
+    shot(&mut h, &format!("named-voice-{look}"));
     h.key(NamedKey::Escape, Modifiers::empty());
     h.frame();
 
