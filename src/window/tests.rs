@@ -1478,6 +1478,7 @@ fn stop_recording_is_in_the_window() {
     system: "Zoom".into(),
     mic_paused: false,
     warnings: Vec::new(),
+    live: None,
   };
   let status = Status { meeting: Some(meeting), ..Status::default() };
   h.app_mut().update(&Settings::default(), &status, 0);
@@ -2848,6 +2849,7 @@ fn recording(dir: &Path, mic_paused: bool) -> Status {
     system: "Zoom".into(),
     mic_paused,
     warnings: Vec::new(),
+    live: None,
   };
   Status { meeting: Some(meeting), ..Status::default() }
 }
@@ -3042,6 +3044,7 @@ fn every_state_renders_in_the_lists() {
     system: "Zoom".into(),
     mic_paused: false,
     warnings: Vec::new(),
+    live: None,
   };
   let recording = Status { meeting: Some(meeting), ..Status::default() };
   let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);

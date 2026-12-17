@@ -819,6 +819,7 @@ mod tests {
       system: String::new(),
       mic_paused: false,
       warnings: vec![quiet.into()],
+      live: None,
     });
     let list = warnings(&fine, "f5", &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
@@ -973,6 +974,7 @@ mod tests {
         system: String::new(),
         mic_paused: true,
         warnings: Vec::new(),
+        live: None,
       });
       let mics = (&devices[..], &usb, false);
       let meeting = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
