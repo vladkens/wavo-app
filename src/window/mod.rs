@@ -606,13 +606,19 @@ impl App for Wavo {
 
 // MARK: Sidebar
 
-/// The app's icon in the sidebar's bar: its tile, 20 points.
-const LOGO: Png = Png::new(crate::ICON).tile().side(40);
+/// The app's icon in the sidebar's bar: its tile, [LOGO_SIDE] points.
+const LOGO: Png = Png::new(crate::ICON).tile().side(68);
+const LOGO_SIDE: f32 = 34.0;
 const LOGO_ID: &str = "logo";
+const LOGO_BAR: &str = "logo-bar";
+
+/// The app's name beside its icon: bold, 21 where there is room, smaller in a narrow sidebar.
+const NAME_SIZES: [f32; 4] = [21.0, 19.0, 17.0, 15.0];
 
 /// The app's icon and name in the sidebar's bar, `bar` high: centred between the window's
-/// buttons and the gear, at its start where there are none (off macOS, in full screen); cut
-/// short in a narrow sidebar, never under them.
+/// buttons and the gear, at its start where there are none (off macOS, in full screen). Short of
+/// room, the name gets smaller, then goes; the icon stays, never under them. Wavo, as released:
+/// Wavo Dev's icon tells it apart.
 fn logo(ui: &mut Ui, bar: f32) {
   let t = ui.theme();
   // The gear: its tile, 8 from the divider as a sidebar's toolbar puts it, and a gap.
@@ -622,13 +628,22 @@ fn logo(ui: &mut Ui, bar: f32) {
     Some(b) => (b.x + b.w + 12.0, Align::Center),
     None => (INSET, Align::Start),
   };
+
+  // The room between them as this frame lays the bar out.
+  let (id, gap, name) = (Id::of(LOGO_BAR), 8.0, crate::RELEASE.name());
+  ui.settle(id);
+  let room = ui.rect(id).map_or(f32::INFINITY, |r| r.w - left - right);
+  let fits = |ui: &mut Ui, s: &TextStyle| LOGO_SIDE + gap + ui.measure(name, *s) <= room;
+  let styles = NAME_SIZES.map(|z| TextStyle::new(t.font().size(z).weight(Weight::Bold), t.text()));
+  let style = styles.into_iter().find(|s| fits(ui, s));
   let row = Style::new().w(grow()).h(px(bar)).pads([0.0, right, 0.0, left]).clip();
-  let name = TextStyle::new(t.font().size(15.0).weight(Weight::Semibold), t.text()).line_limit(1);
-  ui.row(row.align(align, Align::Center), |ui| {
-    let s = Style::new().gap(6.0).min_w(0.0).align(Align::Start, Align::Center);
+  ui.with_id(id).row(row.align(align, Align::Center), |ui| {
+    let s = Style::new().gap(gap).align(Align::Start, Align::Center);
     ui.id(LOGO_ID).row(s, |ui| {
-      ui.image(LOGO, Style::new().w(px(20.0)).h(px(20.0)));
-      ui.col(Style::new().min_w(0.0), |ui| ui.text(crate::INFO.name(), name));
+      ui.image(LOGO, Style::new().w(px(LOGO_SIDE)).h(px(LOGO_SIDE)));
+      if let Some(style) = style {
+        ui.text(name, style.line_limit(1));
+      }
     });
   });
 }

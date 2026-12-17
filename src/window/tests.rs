@@ -413,9 +413,9 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
-/// The app's icon and name in the sidebar's bar: between the window's buttons and the gear,
-/// clear of both in the narrowest sidebar; at the bar's start without the buttons (off macOS).
-/// With `WAVO_SHOTS` set, written there as `window-logo-*.png`.
+/// The app's icon and name in the sidebar's bar, big: between the window's buttons and the gear,
+/// clear of both in the narrowest sidebar and narrower; at the bar's start without the buttons
+/// (off macOS). With `WAVO_SHOTS` set, written there as `window-logo-*.png`.
 #[test]
 fn the_logo_sits_between_the_buttons_and_the_gear() {
   let home = Home::new("window-logo", &["parakeet-v3"]);
@@ -431,7 +431,8 @@ fn the_logo_sits_between_the_buttons_and_the_gear() {
   assert!(logo.x >= start + 8.0 && logo.x + logo.w <= end - 8.0, "{logo:?} {lights:?} {gear:?}");
   let mid = logo.x + logo.w / 2.0;
   assert!((mid - (start + end) / 2.0).abs() < 8.0, "centred: {logo:?} {lights:?} {gear:?}");
-  assert!(h.a11y().contains(&format!("\"{}\"", crate::INFO.name())), "{}", h.a11y());
+  assert!(logo.h >= 32.0, "big: {logo:?}");
+  assert!(h.a11y().contains("\"Wavo\""), "Wavo, not Wavo Dev: {}", h.a11y());
   let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     if let Some(dir) = &dir {
@@ -441,6 +442,24 @@ fn the_logo_sits_between_the_buttons_and_the_gear() {
   };
   shot(&mut h, "narrow");
 
+  // Narrower still (the panes share what there is): the name smaller, then gone; the icon stays,
+  // clear of both.
+  let mut widths = Vec::new();
+  for w in [660.0, 640.0, 600.0, 520.0] {
+    h.resize(nimbo::Size::new(w, size.h), 2.0);
+    h.frame();
+    let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
+    assert!(logo.x >= start + 8.0 && logo.x + logo.w <= gear.x - 8.0, "{w}: {logo:?} {gear:?}");
+    assert_eq!(logo.h, LOGO_SIDE, "{w}: the icon");
+    widths.push(logo.w);
+  }
+
+  let [smaller, smallest, .., gone] = widths[..] else { unreachable!() };
+  assert!(LOGO_SIDE < smallest && smallest < smaller && smaller < logo.w, "{widths:?} {logo:?}");
+  assert_eq!(gone, LOGO_SIDE, "no name");
+  shot(&mut h, "icon");
+
+  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
   h.set_titlebar(None);
   h.frame();
   h.frame();
