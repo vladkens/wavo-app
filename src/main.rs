@@ -39,7 +39,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use nimbo::desktop::Launcher;
-use nimbo::{AppInfo, Config, Localizations, Png, Presence};
+use nimbo::{AppInfo, Config, Credit, Localizations, Localized, Png, Presence, t};
 use tracing::warn;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt;
@@ -52,11 +52,53 @@ const VERSION: &str = concat!("v", env!("WAVO_VERSION"));
 const INFO: AppInfo = if cfg!(wavo_dev) { DEV } else { RELEASE };
 
 /// Wavo, as released and installed: its id is in every install (data, permissions, login item).
-const RELEASE: AppInfo = AppInfo::new("me.vladkens.wavo", "Wavo").presence(Presence::Accessory);
+const RELEASE: AppInfo = AppInfo::new("me.vladkens.wavo", "Wavo")
+  .version(env!("CARGO_PKG_VERSION"))
+  .credits(&CREDITS)
+  .presence(Presence::Accessory);
 
 /// Wavo Dev, `make run`'s: an app of its own beside the installed Wavo, with its own data,
 /// permissions, login item and instance, all by its id. It never updates itself.
-const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev").presence(Presence::Accessory);
+const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev")
+  .version(env!("CARGO_PKG_VERSION"))
+  .credits(&CREDITS)
+  .presence(Presence::Accessory);
+
+/// What Wavo is made with, in the About window (the app menu's About Wavo); the models' is the
+/// one name translated.
+const CREDITS: [Credit; 6] = [
+  Credit::new(
+    Localized::new("wavo"),
+    t!("Speech recognition on this machine"),
+    "https://github.com/vladkens/wavo",
+  ),
+  Credit::new(
+    Localized::new("nimbo"),
+    t!("The UI toolkit Wavo is drawn with"),
+    "https://github.com/vladkens/nimbo",
+  ),
+  Credit::new(
+    Localized::new("Handy"),
+    t!("The app that inspired Wavo"),
+    "https://github.com/cjpais/Handy",
+  ),
+  Credit::new(
+    Localized::new("transcribe.cpp"),
+    t!("The models’ GGUF conversions"),
+    "https://github.com/handy-computer/transcribe.cpp",
+  ),
+  Credit::new(
+    Localized::new("ggml"),
+    t!("The tensor library and model format, by Georgi Gerganov and others"),
+    "https://github.com/ggml-org/ggml",
+  ),
+  Credit::new(
+    // Translators: in the About window's credits, the speech models Wavo runs, over who made them.
+    t!("The models"),
+    t!("OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"),
+    "https://huggingface.co/handy-computer",
+  ),
+];
 
 /// The app's icon, decoded by nimbo when first shown; Wavo Dev's is orange, as its bundle's
 /// (build.rs, scripts/dev-icon.py).
