@@ -42,7 +42,7 @@ use crate::session::{self, Handle, Input, NotPasted, Phase, Request, Session, Te
 use crate::settings::{self, HudPosition, Settings};
 use crate::updater::{Act, State, UpdateWindow, Updater};
 use crate::window::{
-  self, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
+  self, Check, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
 use crate::{INFO, audio, engine, transfer, updater};
 
@@ -555,6 +555,7 @@ fn open_window(main: &mut Main, page: Option<Page>) {
       export: app.export.clone(),
       import: app.import.clone(),
       updater: app.updater.clone(),
+      check: Arc::default(),
     };
     (shell, app.update.clone(), app.hub.clone(), app.home.clone(), app.history.clone())
   }) else {
@@ -1430,6 +1431,8 @@ struct AppShell {
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
   updater: Arc<Mutex<Updater>>,
+  /// Add Model's check of a link: the window's, gone with it.
+  check: Arc<Mutex<Option<Check>>>,
 }
 
 impl window::Shell for AppShell {
@@ -1466,6 +1469,36 @@ impl window::Shell for AppShell {
 
   fn download_state(&self, name: &str) -> Option<Download> {
     self.downloads.get(name)
+  }
+
+  fn downloading(&self) -> Vec<&'static ModelInfo> {
+    self.downloads.models()
+  }
+
+  /// `Hub::inspect` on a thread: the network, a request per file. A newer check's answer
+  /// replaces this one's.
+  fn check(&self, link: String) {
+    *self.check.lock().unwrap() = Some(Check::Running(link.clone()));
+    let (hub, state) = (self.hub.clone(), self.check.clone());
+    spawn("model-check", move || {
+      let found = hub.inspect(&link);
+      match &found {
+        Ok(found) => info!("checked {link}: {} files", found.len()),
+        Err(e) => warn!("check {link}: {e}"),
+      }
+
+      let mut state = state.lock().unwrap();
+      if state.as_ref() == Some(&Check::Running(link.clone())) {
+        *state = Some(Check::of(link, found));
+      }
+
+      drop(state);
+      with_window(|_| ());
+    });
+  }
+
+  fn check_state(&self) -> Option<Check> {
+    self.check.lock().unwrap().clone()
   }
 
   /// `Hub::remove` waits while another process downloads it. A choice of it goes back to the first

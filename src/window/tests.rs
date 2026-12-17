@@ -27,6 +27,12 @@ struct Log {
   allowed: Vec<Pane>,
   states: HashMap<&'static str, Download>,
   downloads: Vec<&'static str>,
+  /// Each model asked for, which the downloads of [Shell::downloading] are while they have a
+  /// state.
+  asked: Vec<&'static ModelInfo>,
+  /// The links Add Model checked, and how the check goes: the test answers it.
+  links: Vec<String>,
+  check: Option<Check>,
   cancelled: Vec<String>,
   deleted: Vec<&'static str>,
   requests: Vec<Request>,
@@ -89,6 +95,7 @@ impl Shell for Fake {
   fn download(&self, m: &'static ModelInfo) {
     let mut log = self.log();
     log.downloads.push(m.name);
+    log.asked.push(m);
     let running = Download::Running { done: m.size * 42 / 100, total: m.size, rate: Some(4e6) };
     log.states.insert(m.name, running);
   }
@@ -101,6 +108,22 @@ impl Shell for Fake {
 
   fn download_state(&self, name: &str) -> Option<Download> {
     self.log().states.get(name).cloned()
+  }
+
+  fn downloading(&self) -> Vec<&'static ModelInfo> {
+    let log = self.log();
+    log.asked.iter().copied().filter(|m| log.states.contains_key(m.name)).collect()
+  }
+
+  /// No network: it runs until the test answers.
+  fn check(&self, link: String) {
+    let mut log = self.log();
+    log.links.push(link.clone());
+    log.check = Some(Check::Running(link));
+  }
+
+  fn check_state(&self) -> Option<Check> {
+    self.log().check.clone()
   }
 
   fn delete_model(&self, m: &'static ModelInfo) {
@@ -878,6 +901,11 @@ fn listed(h: &Harness<Wavo>) -> Vec<&'static str> {
   rows.into_iter().map(|r| r.1).collect()
 }
 
+/// The rows of `a` that `b` lists too, in `a`'s order.
+fn common<'a>(a: &[&'a str], b: &[&str]) -> Vec<&'a str> {
+  a.iter().copied().filter(|n| b.contains(n)).collect()
+}
+
 /// Clicks model `name`'s row by its name, with `mods`.
 fn click_model(h: &mut Harness<Wavo>, name: &str, mods: Modifiers) {
   let r = h.rect(model_row(name)).unwrap_or_else(|| panic!("no row for {name}"));
@@ -1333,9 +1361,11 @@ fn the_row_icons_download_stop_and_use() {
 /// The custom models of the tests: GigaAM-Dev's repository, [crate::testing::tiny_gguf] as its
 /// files.
 const DEV: &str = "alesha-pro/GigaAM-Dev-GGUF";
+const DEV_LINK: &str = "https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF";
 const DEV_FILES: [&str; 2] = ["GigaAM-Dev-10K-Q8_0.gguf", "GigaAM-Dev-Q8_0.gguf"];
 
-/// The custom model `file` of [DEV] as wavo makes it, from a cache of its own, not the window's.
+/// The custom model `file` of [DEV] as Add Model's check finds it: made from a cache of its own,
+/// the Hub's stand-in, not the window's.
 fn dev_model(file: &str) -> &'static ModelInfo {
   let remote = TempDir::new("window-hub-remote");
   let hub = Hub::at(remote.path());
@@ -1343,9 +1373,184 @@ fn dev_model(file: &str) -> &'static ModelInfo {
   hub.lookup(&format!("{DEV}/{file}")).unwrap()
 }
 
+/// Add Model's check of [DEV_LINK]: its two files.
+fn dev_found() -> Check {
+  let file = |f: &str| {
+    let m = dev_model(f);
+    models::Candidate { file: f.into(), size: m.size, model: Ok(m) }
+  };
+  Check::Found(DEV_LINK.into(), DEV_FILES.map(file).to_vec())
+}
+
+/// A file of [DEV_LINK] that is no model Wavo runs, as wavo says why.
+fn aligner() -> models::Candidate {
+  let why = "general.architecture is \"qwen3_forced_aligner\", only gigaam, parakeet, whisper, \
+             moonshine, cohere_v2 and qwen3_asr are supported";
+  let file = "Qwen3-ForcedAligner-0.6B-Q8_0.gguf".to_owned();
+  models::Candidate { file, size: 994_515_296, model: Err(why.into()) }
+}
+
+/// The name of button `id`, as assistive technology reads it.
+fn button(h: &Harness<Wavo>, id: Id) -> Option<String> {
+  h.find_all(Role::Button).into_iter().find(|b| b.id == id).map(|b| b.name)
+}
+
+/// The button of Add Model's file `file`.
+fn found_button(h: &Harness<Wavo>, file: &str) -> Option<String> {
+  button(h, Id::of(("found", file)).key("act"))
+}
+
+/// Settings › Models with Add Model's popover open, the link typed.
+fn add_model(h: &mut Harness<Wavo>, link: &str) {
+  models_tab(h, "");
+  click(h, Id::of(models::ADD));
+  assert!(h.rect(Id::of(models::ADD).key("popover")).is_some(), "the popover");
+  h.type_text(link);
+  h.frame();
+}
+
+/// Add Model checks a link on the shell's thread: Check says "Checking…" and takes no second
+/// click; then each file the link holds with what it is and Download, a file Wavo can't run with
+/// why and no button, or why the link could not be checked; till then, and for another link,
+/// what to paste. The popover keeps its height through it all.
+#[test]
+fn add_model_checks_a_link_and_lists_its_files() {
+  let home = Home::new("window-add-model", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h =
+    home.harness(&fake, Settings { model: Some("parakeet-v3".into()), ..Settings::default() });
+  models_tab(&mut h, "");
+  let (card, tip) = (Id::of(models::ADD).key("popover"), Id::of("add-model-tip"));
+  assert!(h.rect(card).is_none());
+  click(&mut h, Id::of(models::ADD));
+  assert!(h.rect(card).is_some() && h.rect(tip).is_some(), "the popover, what to paste");
+  assert_eq!(h.focus_id(), Some(Id::of(models::LINK)), "the field takes the keys");
+  let high = h.rect(card).unwrap().h;
+  click(&mut h, Id::of(models::CHECK));
+  assert!(fake.log().links.is_empty(), "nothing typed, nothing checked");
+
+  click(&mut h, Id::of(models::LINK));
+  h.type_text(DEV_LINK);
+  h.key(NamedKey::Enter, Modifiers::empty());
+  h.frame();
+  assert_eq!(fake.log().links, [DEV_LINK]);
+  assert_eq!(button(&h, Id::of(models::CHECK)).as_deref(), Some("Checking…"));
+  click(&mut h, Id::of(models::CHECK));
+  assert_eq!(fake.log().links, [DEV_LINK], "one check at a time");
+  assert_eq!(h.rect(card).unwrap().h, high, "checking");
+
+  // Its two files, each with its own button.
+  fake.log().check = Some(dev_found());
+  h.frame();
+  for f in DEV_FILES {
+    let id = Id::of(("found", f));
+    assert_eq!(h.text(id.key("file")), Some(f));
+    let what = h.text(id.key("what")).unwrap_or_default();
+    let does = "lowercase, no punctuation, word times, ANE";
+    let what = what.replace('\u{a0}', " ");
+    assert_eq!(what, format!("Based on GigaAM v3 CTC · Russian · 175 KB · {does}"));
+    assert!(h.rect(id.key("act")).is_some(), "{f}: Download");
+  }
+
+  assert_eq!(
+    DEV_FILES.map(|f| found_button(&h, f)),
+    [Some("Download".into()), Some("Download".into())]
+  );
+  assert_eq!(button(&h, Id::of(models::CHECK)).as_deref(), Some("Check"), "checked");
+  assert_eq!(h.rect(card).unwrap().h, high, "two files");
+
+  // A file Wavo can't run: why, and no button.
+  fake.log().check = Some(Check::Found(DEV_LINK.into(), vec![aligner()]));
+  h.frame();
+  let id = Id::of(("found", aligner().file.as_str()));
+  let what = h.text(id.key("what")).unwrap_or_default();
+  assert!(what.starts_with("Wavo can’t run it: general.architecture is"), "{what}");
+  assert!(h.rect(id.key("act")).is_none());
+  assert_eq!(h.rect(card).unwrap().h, high, "a file it can't run");
+
+  // The link could not be checked.
+  let why = "Could not check the link: alesha-pro/GigaAM-Dev-GGUF: no such model repository";
+  fake.log().check = Some(Check::Failed(DEV_LINK.into(), why.into()));
+  h.frame();
+  assert_eq!(h.text(Id::of("model-check-error")), Some(why));
+  assert_eq!(h.rect(card).unwrap().h, high, "an error");
+
+  // Another link's check: what to paste again.
+  fake.log().check = Some(Check::Failed("hf.co/someone/else".into(), why.into()));
+  h.frame();
+  assert!(h.rect(tip).is_some() && h.rect(Id::of("model-check-error")).is_none());
+
+  // Escape closes it, and only it; the link typed stays for the next time.
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  h.frame();
+  assert!(h.rect(card).is_none());
+  assert_eq!(h.app().tab, Some(Tab::Models));
+  assert_eq!(h.app().models.link, DEV_LINK);
+}
+
+/// What Add Model answers for wavo's: why a file doesn't run without wavo's "invalid model", why
+/// a link doesn't check, and not a link said in the app's words rather than with every model
+/// wavo knows.
+#[test]
+fn add_model_says_wavos_answers_in_its_words() {
+  let llama = wavo::Error::Model("general.architecture is \"llama\"".into());
+  assert_eq!(models::why(llama), "general.architecture is \"llama\"");
+  let link = || DEV_LINK.to_owned();
+  let gated = wavo::Error::Hub("someone/private: no such model repository".into());
+  let why = "Could not check the link: someone/private: no such model repository";
+  assert_eq!(Check::of(link(), Err(gated)), Check::Failed(link(), why.into()));
+  let unknown = wavo::Error::UnknownModel { name: "not a link".into(), suggestion: None };
+  let Check::Failed(_, why) = Check::of("not a link".into(), Err(unknown)) else { panic!() };
+  assert!(why.starts_with("This is not a link to Hugging Face"), "{why}");
+}
+
+/// Download in Add Model downloads the file as a model of Wavo's downloads, using nothing: the
+/// model is listed first, its download's ring and progress there, and its button says Stop,
+/// which stops it; the row stays, and after a failure the button says Retry and why.
+#[test]
+fn add_model_downloads_a_file_as_wavos_downloads() {
+  let home = Home::new("window-add-download", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h =
+    home.harness(&fake, Settings { model: Some("parakeet-v3".into()), ..Settings::default() });
+  add_model(&mut h, DEV_LINK);
+  h.key(NamedKey::Enter, Modifiers::empty());
+  fake.log().check = Some(dev_found());
+  h.frame();
+  let order = listed(&h);
+  let m = dev_model(DEV_FILES[1]);
+  let found = Id::of(("found", DEV_FILES[1]));
+  click(&mut h, found.key("act"));
+  assert_eq!(fake.log().downloads, [m.name]);
+  assert_eq!(fake.log().settings.model.as_deref(), Some("parakeet-v3"), "a download uses nothing");
+  h.frame();
+  let now = listed(&h);
+  assert_eq!(now[0], m.name, "the custom model first, in view");
+  assert_eq!(common(&now, &order), common(&order, &now), "nothing else moved");
+  let progress = "42% · 74 KB / 175 KB · 4.0 MB/s";
+  assert_eq!(h.text(found.key("what")), Some(progress));
+  assert_eq!(found_button(&h, DEV_FILES[1]).as_deref(), Some("Stop"));
+  assert!(h.rect(Id::of(("stop", m.name))).is_some(), "the list's ring");
+  assert!(h.a11y().contains(progress));
+
+  click(&mut h, found.key("act"));
+  assert_eq!(fake.log().cancelled, [m.name]);
+  h.frame();
+  assert_eq!(listed(&h)[0], m.name, "listed still");
+  assert!(h.rect(Id::of(("download", m.name))).is_some(), "the list's cloud");
+
+  fake.log().states.insert(m.name, Download::Failed("connection reset".into()));
+  h.frame();
+  assert_eq!(h.text(found.key("what")), Some("Could not download: connection reset"));
+  click(&mut h, found.key("act"));
+  assert_eq!(fake.log().downloads, [m.name, m.name], "Retry");
+}
+
 /// A custom model on disk is listed first under every language it knows, marked Custom with its
 /// repository on hover, said as based on wavo's model; Use uses it by its custom name, as
-/// General's Model does; its menu shows it on Hugging Face and deletes it once it's not in use.
+/// General's Model does; its menu shows it on Hugging Face and deletes it once it's not in use;
+/// Add Model offers Use for it, In Use once used.
 #[test]
 fn a_custom_model_is_listed_used_and_deleted() {
   let home = Home::new("window-custom", &["gigaam-v3", "parakeet-v3"]);
@@ -1386,6 +1591,17 @@ fn a_custom_model_is_listed_used_and_deleted() {
   let items = labels(&menu);
   assert_eq!(items[1], ("Show on Hugging Face".to_owned(), true));
   assert_eq!(items.last().unwrap(), &("Delete…".to_owned(), false), "in use");
+  h.frame();
+
+  // Add Model knows it's on disk and used.
+  add_model(&mut h, DEV_LINK);
+  h.key(NamedKey::Enter, Modifiers::empty());
+  fake.log().check = Some(dev_found());
+  h.frame();
+  let buttons = DEV_FILES.map(|f| found_button(&h, f));
+  assert_eq!(buttons, [Some("Download".into()), Some("In Use".into())], "{}", h.a11y());
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
   h.frame();
 
   models_tab(&mut h, "ru");
@@ -3630,6 +3846,36 @@ fn models_every_state_renders() {
     h.app_mut().models.search = "nothing like it".into();
     h.frame();
     shot(&mut h, &format!("no-match-{look}"));
+
+    // Add Model: what to paste, the check, the files found, one downloading, a file Wavo can't
+    // run, a link that doesn't check; then in the narrowest window.
+    let fake = Fake::default();
+    let mut h = open(&three, &fake, settings.clone());
+    click(&mut h, Id::of(models::ADD));
+    shot(&mut h, &format!("add-{look}"));
+    h.type_text(DEV_LINK);
+    h.key(NamedKey::Enter, Modifiers::empty());
+    shot(&mut h, &format!("add-checking-{look}"));
+    let Check::Found(link, mut files) = dev_found() else { unreachable!() };
+    files.iter_mut().for_each(|c| c.size = 255_076_352);
+    fake.log().check = Some(Check::Found(link.clone(), files));
+    shot(&mut h, &format!("add-found-{look}"));
+    click(&mut h, Id::of(("found", DEV_FILES[1])).key("act"));
+    let got = Download::Running { done: 98_000_000, total: 255_076_352, rate: Some(6.1e6) };
+    fake.log().states.insert(dev_model(DEV_FILES[1]).name, got);
+    shot(&mut h, &format!("add-downloading-{look}"));
+    fake.log().check = Some(Check::Found(link.clone(), vec![aligner()]));
+    shot(&mut h, &format!("add-unsupported-{look}"));
+    let private = "someone/private-model: no such model repository, or a private or gated one: \
+                   set HF_TOKEN to a token of an account with access (the Hub: Invalid username \
+                   or password.)";
+    let why = format!("Could not check the link: {private}");
+    fake.log().check = Some(Check::Failed(link, why));
+    shot(&mut h, &format!("add-error-{look}"));
+    let size = h.size();
+    h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+    h.frame();
+    shot(&mut h, &format!("add-narrow-{look}"));
 
     // A custom model in use, first in the list, its menu open.
     let custom = Home::new("window-models-custom", &["parakeet-v3", "gigaam-v3"]);

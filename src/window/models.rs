@@ -40,6 +40,13 @@ const BASELINE: &str = "whisper-turbo";
 pub(super) const LIST: &str = "models";
 pub(super) const SEARCH: &str = "model-search";
 const LANG: &str = "model-lang";
+/// Add Model's link in the foot, its popover's anchor; the popover's field and Check.
+pub(super) const ADD: &str = "add-model";
+pub(super) const LINK: &str = "model-link";
+pub(super) const CHECK: &str = "model-check";
+/// Add Model's width, and its room under the field: two files of three lines, more scroll.
+const ADD_W: f32 = 380.0;
+const FOUND_H: f32 = 136.0;
 /// A fold's key in the list, past every model's ([model_key]).
 const FOLD: u64 = 1 << 32;
 /// The plate's room around its rows, where a selected row's corners round as the sidebar's; a
@@ -409,6 +416,14 @@ pub(super) struct Models {
   /// Whether a language's fold shows its models: the person's click, else at first whether it
   /// holds one on disk, downloading or chosen.
   open: HashMap<(Fold, &'static str), bool>,
+  /// Add Model's popover shows.
+  pub(super) adding: bool,
+  /// The link typed in it.
+  pub(super) link: String,
+  /// The custom models downloaded from it: listed while the window lives, also once stopped.
+  added: Vec<&'static ModelInfo>,
+  /// The row to scroll into view in the next frame: a custom model just added, at the top.
+  reveal: Option<&'static str>,
 }
 
 impl Models {
@@ -460,6 +475,8 @@ impl Line {
 #[derive(Clone)]
 enum Act {
   Use(&'static ModelInfo),
+  /// Add Model's Check of the link typed.
+  Check,
   Download(Vec<&'static ModelInfo>),
   Stop(Vec<&'static ModelInfo>),
   Reveal(&'static ModelInfo),
@@ -510,9 +527,17 @@ impl Wavo {
     self.found.iter().any(|f| f.0.name == m.name)
   }
 
-  /// The custom models on disk, by name.
+  /// The custom models: on disk, downloading, or downloaded from Add Model while the window
+  /// lives; each once, by name.
   pub(super) fn customs(&self) -> Vec<&'static ModelInfo> {
-    self.found.iter().map(|f| f.0).filter(|m| m.custom()).collect()
+    let here = self.found.iter().map(|f| f.0);
+    let mut all: Vec<&'static ModelInfo> = (here.chain(self.shell.downloading()))
+      .chain(self.models.added.iter().copied())
+      .filter(|m| m.custom())
+      .collect();
+    all.sort_by_key(|m| m.name);
+    all.dedup_by_key(|m| m.name);
+    all
   }
 
   /// The search and the language, the notes, the list and the models on disk under it.
@@ -554,7 +579,8 @@ impl Wavo {
         false => act = self.model_list(ui, &fs, lang, pick.as_ref(), &lines),
       }
 
-      self.models_foot(ui);
+      let added = self.models_foot(ui);
+      act = act.take().or(added);
     });
     self.model_act(act, lang);
   }
@@ -656,6 +682,11 @@ impl Wavo {
     let used = self.active().map(|f| f.0.name);
     let at = lines.iter().position(|l| l.model().is_some_and(|m| Some(m.name) == used));
     if let Some(i) = at.filter(|_| ui.scroll(Id::of(LIST)).is_none()) {
+      ui.reveal_row(Id::of(LIST), i, None);
+    }
+
+    let added = self.models.reveal.take();
+    if let Some(i) = lines.iter().position(|l| l.model().is_some_and(|m| Some(m.name) == added)) {
       ui.reveal_row(Id::of(LIST), i, None);
     }
 
@@ -910,8 +941,9 @@ impl Wavo {
     b.clicked.then_some(Act::Fold(fold))
   }
 
-  /// `5 models on disk · 4.2 GB`, and the cache's folder in the file manager.
-  fn models_foot(&mut self, ui: &mut Ui) {
+  /// `5 models on disk · 4.2 GB`, Add Model…, and the cache's folder in the file manager; Add
+  /// Model's popover over its link.
+  fn models_foot(&mut self, ui: &mut Ui) -> Option<Act> {
     let t = ui.theme();
     let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
     let size: u64 = self.found.iter().map(|f| f.0.size).sum();
@@ -922,13 +954,191 @@ impl Wavo {
     let dir = self.hub.root().to_owned();
     let foot = Style::new().w(grow()).pads([6.0, PAGE_X + 2.0, 22.0, PAGE_X + 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.row(Style::new().w(grow()), |ui| ui.id("models-on-disk").text(line, small));
+      // Cut short in a narrow window: whole on hover.
+      let count = Style::new().w(grow()).min_w(0.0);
+      ui.row(count, |ui| ui.help(&line).id("models-on-disk").text(&line, small));
+      if ui.id(ADD).link(t!("Add Model…").as_str()).clicked {
+        self.models.adding = !self.models.adding;
+      }
+
       let show = t!("Show in {app}", app = open::file_manager());
       let ui = ui.help(&paths::display(&dir)).disabled(!dir.is_dir());
       if ui.id("models-folder").link(show.as_str()).clicked {
         self.shell.reveal(&dir);
       }
     });
+    self.add_model(ui)
+  }
+
+  /// Add Model's popover over its link: a field for a Hugging Face link and Check, which says
+  /// "Checking…" while wavo reads the link; under them, in a room of its own height, what to
+  /// paste until the link typed is checked, then each file it holds, or why it could not be
+  /// checked.
+  fn add_model(&mut self, ui: &mut Ui) -> Option<Act> {
+    let t = ui.theme();
+    let typed = self.models.link.trim().to_owned();
+    // The check of the link typed: one of another link isn't its.
+    let check = self.shell.check_state().filter(|c| c.link() == typed);
+    let checking = matches!(check, Some(Check::Running(_)));
+    let (mut open, mut cancelled, mut act) = (self.models.adding, false, None);
+    let mut field = std::mem::take(&mut self.models.link);
+    let this = &*self;
+    ui.popover(Id::of(ADD), &mut open, |ui| {
+      ui.col(Style::new().w(px(ADD_W)).gap(10.0), |ui| {
+        ui.text(t!("Add a Model from Hugging Face"), TextStyle::new(t.bold(), t.text()));
+        let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center);
+        ui.row(row, |ui| {
+          let mut submitted = false;
+          ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
+            let r = ui.autofocus().id(LINK).text_field(&mut field, "huggingface.co/owner/repo");
+            (submitted, cancelled) = (r.submitted, r.cancelled);
+          });
+          // As wide as its longest label: the field stays as it is while it checks.
+          let labels = [t!("Check"), t!("Checking…")];
+          let font = TextStyle::new(t.font(), t.text());
+          let w = labels.iter().map(|l| ui.measure(l.as_str(), font)).fold(0.0, f32::max);
+          let slot = Style::new().w(px((w + 2.0 * t.button_padding(ControlSize::Regular)).ceil()));
+          let off = checking || field.trim().is_empty();
+          ui.row(slot.align(Align::End, Align::Center), |ui| {
+            let label = labels[usize::from(checking)].as_str();
+            let clicked = ui.disabled(off).id(CHECK).button(label).clicked;
+            if (clicked || submitted) && !off {
+              act = Some(Act::Check);
+            }
+          });
+        });
+        let room = Style::new().w(grow()).h(px(FOUND_H));
+        ui.id("found-files").scroll_area(room, |ui| {
+          ui.col(Style::new().w(grow()).gap(10.0), |ui| {
+            act = this.found_files(ui, check.as_ref()).or(act.take());
+          });
+        });
+      });
+    });
+    self.models.link = field;
+    // Escape in the field: the popover leaves it to the field.
+    self.models.adding = open && !cancelled;
+    act
+  }
+
+  /// Add Model's room under the field: what to paste until the link typed is checked; then each
+  /// file the link holds, or why it could not be checked.
+  fn found_files(&self, ui: &mut Ui, check: Option<&Check>) -> Option<Act> {
+    let t = ui.theme();
+    let note = TextStyle::new(t.font().size(12.0), t.secondary());
+    match check {
+      Some(Check::Found(_, files)) => {
+        // The buttons' slot as wide as its longest label: the text beside it never moves.
+        let labels = [t!("Download"), t!("Stop"), t!("Retry"), t!("Use"), t!("In Use")];
+        let font = TextStyle::new(t.small(), t.text());
+        let w = labels.iter().map(|l| ui.measure(l.as_str(), font)).fold(0.0, f32::max);
+        let slot = (w + 2.0 * t.button_padding(ControlSize::Small)).ceil();
+        let mut act = None;
+        for c in files {
+          act = self.found_file(ui, c, slot).or(act);
+        }
+
+        act
+      }
+      Some(Check::Failed(_, why)) => {
+        let s = note.color(t.danger()).line_limit(5);
+        ui.help(why).id("model-check-error").text(why, s);
+        None
+      }
+      _ => {
+        let tip = t!(
+          "Paste a link to a model on Hugging Face, or to one of its files: a fine-tune of a model \
+           Wavo runs, for one."
+        );
+        ui.id("add-model-tip").text(tip, note);
+        ui.text(
+          t!("Wavo reads each file’s header first, and downloads only the one you pick."),
+          note,
+        );
+        None
+      }
+    }
+  }
+
+  /// A file Add Model found: its name; what it is and its size, or why Wavo can't run it, or how
+  /// its download goes; and its button in a slot `slot` wide: Download, Stop while it downloads,
+  /// Retry after a failure, Use once on disk, In Use.
+  fn found_file(&self, ui: &mut Ui, c: &Candidate, slot: f32) -> Option<Act> {
+    let t = ui.theme();
+    let id = Id::of(("found", c.file.as_str()));
+    let model = c.model.as_ref().ok().copied();
+    let state = model.filter(|m| !self.on_disk(m)).and_then(|m| self.shell.download_state(m.name));
+    let (what, red) = match (&c.model, &state) {
+      (Err(e), _) => (t!("Wavo can’t run it: {e}", e), false),
+      (Ok(_), Some(Download::Running { done, total, rate })) => {
+        (progress_text(*done, *total, *rate), false)
+      }
+      (Ok(_), Some(Download::Preparing)) => {
+        (t!("Preparing for the Neural Engine…").to_string(), false)
+      }
+      (Ok(_), Some(Download::Failed(e))) => (t!("Could not download: {e}", e), true),
+      (Ok(m), None) => (self.found_what(m, c.size), false),
+    };
+    let small = TextStyle::new(t.font().size(12.0), if red { t.danger() } else { t.secondary() });
+    let mut act = None;
+    let row = Style::new().w(grow()).gap(10.0).align(Align::Start, Align::Center);
+    ui.with_id(id).row(row, |ui| {
+      ui.col(Style::new().w(grow()).min_w(0.0).gap(2.0), |ui| {
+        ui.with_id(id.key("file")).text(&c.file, TextStyle::new(t.font(), t.text()).line_limit(1));
+        ui.help(&what).with_id(id.key("what")).text(&what, small.line_limit(3));
+      });
+      let Some(m) = model else { return };
+      let (label, does) = match &state {
+        _ if self.dictates(m) => (t!("In Use"), None),
+        _ if self.on_disk(m) => (t!("Use"), Some(Act::Use(m))),
+        Some(Download::Running { .. } | Download::Preparing) => {
+          (t!("Stop"), Some(Act::Stop(vec![m])))
+        }
+        Some(Download::Failed(_)) => (t!("Retry"), Some(Act::Download(vec![m]))),
+        None => (t!("Download"), Some(Act::Download(vec![m]))),
+      };
+      let s = Style::new().w(px(slot)).align(Align::End, Align::Center);
+      ui.row(s, |ui| {
+        let ui = ui.control_size(ControlSize::Small).disabled(does.is_none());
+        if ui.with_id(id.key("act")).button(label.as_str()).clicked {
+          act = does;
+        }
+      });
+    });
+    act
+  }
+
+  /// What a model Add Model found is, and its `size`: the model of Wavo's it is based on (a
+  /// custom one's), its languages, and what it does beyond text: `Based on GigaAM v4 · Russian
+  /// and English · 255 MB · word times, hotwords, ANE`.
+  fn found_what(&self, m: &ModelInfo, size: u64) -> String {
+    let kind = if m.custom() { custom_kind(m) } else { pretty(m) };
+    let mut does = Vec::new();
+    if !m.punctuated {
+      does.push(t!("lowercase, no punctuation").to_string());
+    }
+
+    if m.word_times() {
+      // Translators: what a speech model does beyond text: a time for each word.
+      does.push(t!("word times").to_string());
+    }
+
+    if m.hotwords() {
+      // Translators: what a speech model does beyond text: words it is told to listen for.
+      does.push(t!("hotwords").to_string());
+    }
+
+    if self.shell.has_neural_engine() && m.neural_engine() {
+      does.push("ANE".into());
+    }
+
+    let mut parts = vec![kind, model_languages(m), size_text(size)];
+    if !does.is_empty() {
+      parts.push(does.join(", "));
+    }
+
+    // A wrapped line ends with the dot rather than starting with it.
+    parts.join("\u{a0}· ")
   }
 
   /// Why the model on disk can't go: it dictates, or a dictation still runs on it.
@@ -1004,10 +1214,19 @@ impl Wavo {
   fn model_act(&mut self, act: Option<Act>, lang: &'static str) {
     match act {
       Some(Act::Use(m)) => self.use_model(m.name),
+      Some(Act::Check) => {
+        let link = self.models.link.trim().to_owned();
+        info!("settings: check {link}");
+        self.shell.check(link);
+      }
       Some(Act::Download(them)) => {
         for m in them {
           info!("settings: download {}", m.name);
           self.shell.download(m);
+          if m.custom() && !self.models.added.iter().any(|x| x.name == m.name) {
+            self.models.added.push(m);
+            self.models.reveal = Some(m.name);
+          }
         }
       }
       Some(Act::Stop(them)) => {
@@ -1184,18 +1403,24 @@ pub enum Download {
 }
 
 struct Job {
+  model: &'static ModelInfo,
   state: Download,
   cancel: Arc<AtomicBool>,
 }
 
-/// The app's downloads by model name, each on a thread of its own through [Hub::pull], which
-/// resumes a broken download; they outlive the window.
+/// The app's downloads by model name, each on a thread of its own through [Hub::pull_model],
+/// which resumes a broken download; they outlive the window.
 #[derive(Clone, Default)]
 pub struct Downloads(Arc<Mutex<HashMap<&'static str, Job>>>);
 
 impl Downloads {
   pub fn get(&self, name: &str) -> Option<Download> {
     self.0.lock().unwrap().get(name).map(|j| j.state.clone())
+  }
+
+  /// The models downloading, or whose download failed.
+  pub fn models(&self) -> Vec<&'static ModelInfo> {
+    self.0.lock().unwrap().values().map(|j| j.model).collect()
   }
 
   /// The download whose cancel is `cancel` goes on as `state` (`None` ends it), unless a cancel
@@ -1231,7 +1456,7 @@ impl Downloads {
       }
 
       let state = Download::Running { done: 0, total: model.size, rate: None };
-      jobs.insert(model.name, Job { state, cancel: cancel.clone() });
+      jobs.insert(model.name, Job { model, state, cancel: cancel.clone() });
     }
 
     let downloads = self.clone();
@@ -1262,7 +1487,8 @@ impl Downloads {
         }
       };
 
-      match hub.pull(model.name, progress) {
+      // The model as it is, a custom one at the commit Add Model checked.
+      match hub.pull_model(model, progress) {
         Ok(path) => {
           info!("model {} downloaded: {}", model.name, path.display());
           downloads.set(model.name, &cancel, None);
@@ -1277,6 +1503,71 @@ impl Downloads {
       changed(true);
     };
     std::thread::Builder::new().name("download".into()).spawn(work).expect("spawn a download");
+  }
+}
+
+// MARK: Add Model
+
+/// A file of a link Add Model checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+  /// Its path in the repository: `GigaAM-Dev-Q8_0.gguf`.
+  pub file: String,
+  pub size: u64,
+  /// The model wavo makes of it, or why wavo doesn't run it.
+  pub model: Result<&'static ModelInfo, String>,
+}
+
+/// How Add Model's check of a link goes, by the link checked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Check {
+  Running(String),
+  /// The link's GGUF files.
+  Found(String, Vec<Candidate>),
+  /// Why the link could not be checked, to show.
+  Failed(String, String),
+}
+
+impl Check {
+  pub fn link(&self) -> &str {
+    match self {
+      Check::Running(link) | Check::Found(link, _) | Check::Failed(link, _) => link,
+    }
+  }
+
+  /// [Hub::inspect]'s answer for `link`.
+  pub fn of(link: String, found: wavo::Result<Vec<hub::Found>>) -> Self {
+    match found {
+      Ok(found) => {
+        let file =
+          |f: hub::Found| Candidate { file: f.file, size: f.size, model: f.model.map_err(why) };
+        Check::Found(link, found.into_iter().map(file).collect())
+      }
+      Err(e) => Check::failed(link, e),
+    }
+  }
+
+  fn failed(link: String, e: wavo::Error) -> Self {
+    let why = match e {
+      // Not a link, which wavo answers with every model it knows.
+      wavo::Error::UnknownModel { .. } => {
+        t!("This is not a link to Hugging Face: paste one as huggingface.co/owner/repo.")
+          .to_string()
+      }
+      e => {
+        let e = why(e);
+        t!("Could not check the link: {e}", e)
+      }
+    };
+    Check::Failed(link, why)
+  }
+}
+
+/// wavo's message without its kind: `invalid model: ` says less than the line it's on.
+pub(super) fn why(e: wavo::Error) -> String {
+  match e {
+    wavo::Error::Model(why) | wavo::Error::Hub(why) => why,
+    e => e.to_string(),
   }
 }
 
