@@ -624,7 +624,7 @@ fn general_has_seven_settings() {
 fn listed(h: &Harness<Wavo>) -> Vec<&'static str> {
   let mut rows: Vec<(f32, &str)> =
     (engine::models()).filter_map(|m| Some((h.rect(model_row(m.name))?.y, m.name))).collect();
-  for f in 0..3u8 {
+  for f in 0..2u8 {
     rows.extend(h.rect(Id::of(("fold", f))).map(|r| (r.y, "›")));
   }
 
@@ -708,10 +708,10 @@ fn a_click_selects_a_model_and_use_uses_it() {
   assert_eq!(listed(&h), order, "nothing moved");
 }
 
-/// ⋯ and a right-click open the same menu: Use, Show in Finder, Model Page, Delete…; Delete is
-/// off for the model in use, with why.
+/// ⋯ and a right-click open the same menu, what the row's icon doesn't do: Show in Finder, Model
+/// Page, Delete…, off for the model in use, with why; not on disk, Model Page alone.
 #[test]
-fn a_models_menu_uses_shows_and_deletes_it() {
+fn a_models_menu_shows_and_deletes_it() {
   let home = Home::new("window-model-menu", &["parakeet-v3", "gigaam-v3"]);
   let fake = Fake::default();
   let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
@@ -726,12 +726,24 @@ fn a_models_menu_uses_shows_and_deletes_it() {
   let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
   let finder = format!("Show in {}", nimbo::open::file_manager());
   let items = labels(&menu);
-  assert_eq!(items[0], ("Use".to_owned(), false), "{items:?}");
-  assert_eq!(items[1].0, finder);
-  assert_eq!(items[2].0, "Model Page");
+  assert!(!items.iter().any(|i| i.0 == "Use" || i.0 == "Download"), "the icon's: {items:?}");
+  assert_eq!(items[0].0, finder);
+  assert_eq!(items[1].0, "Model Page");
   assert!(items.contains(&("In use: choose another model first".to_owned(), false)), "{items:?}");
   assert_eq!(items.last().unwrap(), &("Delete…".to_owned(), false));
   h.frame();
+
+  for state in [None, Some(Download::Preparing)] {
+    if let Some(state) = state {
+      fake.log().states.insert("gigaam-v4", state);
+    }
+
+    h.frame();
+    click(&mut h, Id::of(("more", "gigaam-v4")));
+    let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
+    assert_eq!(labels(&menu), [("Model Page".to_owned(), true)]);
+    h.frame();
+  }
 
   let r = h.rect(model_row("gigaam-v3")).unwrap();
   h.right_click(r.x + 40.0, r.y + r.h / 2.0);
@@ -829,7 +841,7 @@ fn several_models_are_deleted_together() {
   h.frame();
   click(&mut h, Id::of(("more", "parakeet-ultra")));
   let (_, menu) = h.context_menu(None).expect("the row's ⋯ menu");
-  assert_eq!(labels(&menu), ["Download", "Model Page"]);
+  assert_eq!(labels(&menu), ["Model Page"]);
   h.frame();
   assert_eq!(selected(&h).len(), 3, "⋯ selects nothing");
 
@@ -846,6 +858,80 @@ fn several_models_are_deleted_together() {
   deleted.sort();
   assert_eq!(deleted, ["parakeet-v3", "whisper-turbo"]);
   assert!(h.app().models.sel.is_empty());
+}
+
+/// A row's icon says what it offers and does it: the cloud downloads, the ring stops, after a
+/// failure the cloud again; on disk the circle uses, the check says it is in use and does
+/// nothing. Each is named for assistive technology and on its hover.
+#[test]
+fn the_row_icons_download_stop_and_use() {
+  let home = Home::new("window-model-icons", &["parakeet-v3", "gigaam-v3"]);
+  let fake = Fake::default();
+  let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  models_tab(&mut h, "ru");
+  let named = |h: &Harness<Wavo>, line: &str| h.a11y().lines().any(|l| l.trim() == line);
+  let (get, stop) = (Id::of(("download", "gigaam-v4")), Id::of(("stop", "gigaam-v4")));
+  assert!(named(&h, r#"button "Download" desc "Download""#), "{}", h.a11y());
+  click(&mut h, get);
+  assert_eq!(fake.log().downloads, ["gigaam-v4"]);
+
+  fake.log().states.insert("gigaam-v4", Download::Preparing);
+  h.frame();
+  let stopping = r#"button "Stop the Download" desc "Stop the Download""#;
+  assert!(h.rect(get).is_none() && named(&h, stopping), "{}", h.a11y());
+  click(&mut h, stop);
+  assert_eq!(fake.log().cancelled, ["gigaam-v4"]);
+  assert!(h.app().models.sel.is_empty(), "the icon's click, not the row's");
+
+  fake.log().states.insert("gigaam-v4", Download::Failed("offline".into()));
+  h.frame();
+  assert!(h.rect(stop).is_none() && named(&h, r#"button "Retry Download" desc "Retry Download""#));
+  click(&mut h, get);
+  assert_eq!(fake.log().downloads, ["gigaam-v4", "gigaam-v4"]);
+
+  let (used, use_v3) = (Id::of(("in-use", "parakeet-v3")), Id::of(("use", "gigaam-v3")));
+  assert!(h.rect(used).is_some() && h.rect(Id::of(("use", "parakeet-v3"))).is_none());
+  assert!(named(&h, r#"static text "In Use" desc "In Use""#), "{}", h.a11y());
+  click(&mut h, used);
+  assert_eq!(fake.log().settings.model.as_deref(), Some("parakeet-v3"), "the check does nothing");
+  assert!(named(&h, r#"button "Use" desc "Use""#));
+  click(&mut h, use_v3);
+  assert_eq!(fake.log().settings.model.as_deref(), Some("gigaam-v3"));
+  assert!(h.rect(Id::of(("in-use", "gigaam-v3"))).is_some() && h.rect(use_v3).is_none());
+}
+
+/// The models that write without punctuation come after the others, in the list whatever the
+/// language or the search, a triangle after the name saying so on its hover.
+#[test]
+fn models_without_punctuation_come_last_with_a_triangle() {
+  let home = Home::new("window-model-plain", &["gigaam-v3-ctc"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  models_tab(&mut h, "ru");
+  let plain = ["gigaam-v3-rnnt", "gigaam-v3-ctc", "gigaam-multilingual"];
+  let rows: Vec<&str> = listed(&h).into_iter().take_while(|r| *r != "›").collect();
+  let at = rows.len() - plain.len();
+  let mut last = rows[at..].to_vec();
+  last.sort();
+  let mut want = plain.to_vec();
+  want.sort();
+  assert_eq!(last, want, "{rows:?}");
+  assert!(rows[..at].iter().all(|m| hub::lookup(m).unwrap().punctuated), "{rows:?}");
+  for m in plain {
+    assert!(h.rect(model_row(m).key("plain")).is_some(), "{m}");
+  }
+
+  assert!(h.rect(model_row("gigaam-v4").key("plain")).is_none());
+  let tip = r#"static text "Writes in lowercase, without punctuation" desc "Writes in lowercase, without punctuation""#;
+  assert!(h.a11y().lines().any(|l| l.trim() == tip), "{}", h.a11y());
+  let caption = h.a11y();
+  assert!(!caption.contains("no punctuation"), "not in the caption: {caption}");
+
+  h.app_mut().models.search = "gigaam".into();
+  h.frame();
+  let found = listed(&h);
+  assert_eq!(found[found.len() - plain.len()..].iter().filter(|m| plain.contains(m)).count(), 3);
 }
 
 /// Opened, the list shows the model in use where it lies, selecting nothing.
@@ -2500,6 +2586,7 @@ fn models_every_state_renders() {
   let none = Home::new("window-models-none", &[]);
   let three = Home::new("window-models-three", &["parakeet-v3", "gigaam-v3", "whisper-tiny"]);
   let large = Home::new("window-models-large", &["whisper-large-v3"]);
+  let two = Home::new("window-models-two", &["whisper-large-v3", "whisper-turbo"]);
   let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4.2e6) };
   for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
     let open = |home: &Home, fake: &Fake, settings: Settings| {
@@ -2552,6 +2639,31 @@ fn models_every_state_renders() {
     click(&mut h, Id::of(("more", "parakeet-v3")));
     h.frame();
     shot(&mut h, &format!("menu-{look}"));
+
+    // Every icon: in use, on disk, downloading, not downloaded; then in the narrowest window.
+    let fake = Fake::default();
+    fake.log().states.insert("parakeet-ultra", running.clone());
+    let model = Some("whisper-large-v3".into());
+    let mut h = open(&two, &fake, Settings { model, language: "en".into(), ..settings.clone() });
+    shot(&mut h, &format!("icons-{look}"));
+    let size = h.size();
+    h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+    h.frame();
+    shot(&mut h, &format!("narrow-{look}"));
+
+    // The triangle of a model without punctuation, its tip under the resting pointer.
+    let mut h = open(&three, &Fake::default(), russian.clone());
+    h.app_mut().models.search = "gigaam".into();
+    h.frame();
+    h.frame();
+    sized(&mut h);
+    let r = h.rect(model_row("gigaam-v3-rnnt").key("plain")).expect("the triangle");
+    h.move_to(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.wait(Duration::from_millis(600));
+    h.frame();
+    if let Some(dir) = &dir {
+      h.shot(&dir.join(format!("window-models-plain-tip-{look}.png"))).unwrap();
+    }
 
     let fake = Fake::default();
     fake.log().states.insert("parakeet-ultra", running.clone());
