@@ -1802,10 +1802,8 @@ fn a_drag_anywhere_in_the_page_selects_the_text() {
   assert_eq!((a.min(b), a.max(b)), (0, "Pick the words from here to there.".len()));
 }
 
-/// Scrolls the list `id` down to its end.
-fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
-  let r = h.rect(id).unwrap();
-  let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0);
+/// Turns the wheel down at `pos` until what is under it is at its end.
+fn wheel_down(h: &mut Harness<Wavo>, pos: nimbo::Point) {
   let (delta, mods) = (nimbo::Point::new(0.0, -5_000.0), Modifiers::empty());
   let momentum = nimbo::Phase::None;
   for phase in [nimbo::Phase::Began, nimbo::Phase::Ended] {
@@ -1816,8 +1814,16 @@ fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
   h.frame();
 }
 
-/// The lists' foot floats over their end in a capsule inset from the sidebar's sides and bottom:
-/// the rows go on under it, and the last one scrolls clear of it.
+/// Scrolls the list `id` down to its end.
+fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
+  let r = h.rect(id).unwrap();
+  wheel_down(h, nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0));
+}
+
+/// The lists' foot floats over their end in a capsule as wide as its text and ⋯, centred, 10
+/// over the sidebar's bottom: the rows go on under it, a click on it stays there, the wheel over
+/// it scrolls the list, and the last row scrolls clear of it. Wide enough, the totals are one
+/// line.
 #[test]
 fn the_rows_scroll_clear_of_the_floating_foot() {
   let home = Home::new("window-foot-float", &["parakeet-v3"]);
@@ -1837,15 +1843,35 @@ fn the_rows_scroll_clear_of_the_floating_foot() {
     click(&mut h, segment(TOPICS, i));
     let (side, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(Id::of((more, "capsule"))).unwrap());
     let (left, right) = (foot.x - side.x, side.x + side.w - foot.x - foot.w);
-    assert!((left - 10.0).abs() < 0.5 && (right - 10.0).abs() < 0.5, "{side:?} {foot:?}");
+    assert!((left - right).abs() < 1.0 && left > 15.0, "centred, its own width: {foot:?}");
     assert!((360.0 - foot.y - foot.h - 10.0).abs() < 0.5, "10 over the bottom: {foot:?}");
     assert!(side.y + side.h > foot.y + foot.h, "the list goes on under it: {side:?} {foot:?}");
     assert!(h.rect(last).is_none_or(|r| r.y + r.h > foot.y), "{more}: rows under it");
-    scroll_to_end(&mut h, Id::of(list));
+
+    // A click on it reaches no row; the wheel over it scrolls the list.
+    let chosen = |h: &Harness<Wavo>| {
+      let keys = |s: &nimbo::Selection| s.keys().collect::<Vec<_>>();
+      (keys(&h.app().dictations.selected), keys(&h.app().meetings.selected), h.app().tab)
+    };
+    let before = chosen(&h);
+    let at = nimbo::Point::new(foot.x + 6.0, foot.y + foot.h / 2.0);
+    h.click(at.x, at.y);
+    h.frame();
+    assert_eq!(chosen(&h), before, "{more}: the click stayed on it");
+    wheel_down(&mut h, at);
     assert!(h.scroll(Id::of(list)).unwrap().offset.y > 0.0, "{more}: scrolled");
     let row = h.rect(last).unwrap();
     assert!(row.y + row.h <= foot.y, "{more}: the last row clears it: {row:?} {foot:?}");
   }
+
+  // As wide as the sidebar gets: the totals on one line.
+  h.app_mut().side = 1.0;
+  h.resize(nimbo::Size::new(1400.0, 360.0), 2.0);
+  h.frame();
+  h.frame();
+  let tree = h.a11y();
+  let one = |s: &str| s.contains(" meetings · ") && s.contains(" KB · since ");
+  assert!(tree.split('"').any(one), "{tree}");
 }
 
 /// Under the list: how many, how long, their size and since when; its ⋯ has Export, Import and
