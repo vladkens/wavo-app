@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 04:28+0200\n"
+"POT-Creation-Date: 2026-12-17 05:03+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -1254,8 +1254,8 @@ msgstr "Installa"
 msgid "Close"
 msgstr "Chiudi"
 
-#: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/setup.rs
+#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "Riprova"
 
@@ -1266,6 +1266,106 @@ msgstr "OK"
 #: src/updater.rs
 msgid "Hide"
 msgstr "Nascondi"
+
+#: src/window/about.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "Questa copia di Wavo non si aggiorna da sola."
+
+#: src/window/about.rs
+msgid "The models"
+msgstr "I modelli"
+
+#: src/window/about.rs
+msgid "Speech recognition on this machine"
+msgstr "Riconoscimento vocale su questo computer"
+
+#: src/window/about.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Il toolkit UI con cui è disegnato Wavo"
+
+#: src/window/about.rs
+msgid "The app that inspired Wavo"
+msgstr "L’app che ha ispirato Wavo"
+
+#: src/window/about.rs
+msgid "The models’ GGUF conversions"
+msgstr "Le conversioni GGUF dei modelli"
+
+#: src/window/about.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr ""
+"La libreria tensoriale e il formato dei modelli, di Georgi Gerganov e altri"
+
+#: src/window/about.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
+#: src/window/about.rs
+msgid "Folders"
+msgstr "Cartelle"
+
+#: src/window/about.rs
+msgid "Acknowledgements"
+msgstr "Ringraziamenti"
+
+#: src/window/about.rs
+msgid "Check for Updates"
+msgstr "Cerca aggiornamenti"
+
+#: src/window/about.rs
+msgid "Checking…"
+msgstr "Controllo…"
+
+#: src/window/about.rs
+msgid "Up to date"
+msgstr "Aggiornato"
+
+#: src/window/about.rs
+msgid "Update…"
+msgstr "Aggiorna…"
+
+#: src/window/about.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version} disponibile"
+
+#: src/window/about.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "Download di {version}… {percent}%"
+
+#: src/window/about.rs
+msgid "Restarts to update"
+msgstr "Si riavvia per aggiornare"
+
+#: src/window/about.rs
+msgid "Update failed"
+msgstr "Aggiornamento non riuscito"
+
+#: src/window/about.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
+
+#: src/window/about.rs src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "Mostra in {app}"
+
+#: src/window/about.rs
+msgid "Data"
+msgstr "Dati"
+
+#: src/window/about.rs
+msgid "Recordings, meetings and settings"
+msgstr "Registrazioni, riunioni e impostazioni"
+
+#: src/window/about.rs src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "Modelli"
+
+#: src/window/about.rs
+msgid "The models downloaded"
+msgstr "I modelli scaricati"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1278,59 +1378,27 @@ msgstr ""
 
 #: src/window/advanced.rs
 msgid ""
-"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
-"paste the clipboard gets back what it held, and a text that couldn’t be "
-"pasted stays on it; with pasting off, the text is only in Dictations."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with ⌘V. Pasting "
+"needs the Accessibility permission, under Permissions."
 msgstr ""
-"Attivo: il testo dettato resta negli appunti, incollato o no. Disattivo: "
-"dopo l’incolla gli appunti tornano al contenuto precedente, e un testo che "
-"non si è potuto incollare vi resta; con l’incolla disattivato, il testo è "
-"solo in Dettature."
+"Attivo: il testo viene incollato dove stavi scrivendo quando hai iniziato a "
+"parlare, e gli appunti tornano al contenuto precedente. Se nel frattempo il "
+"focus si è spostato, il testo viene solo copiato. Disattivo: il testo viene "
+"solo copiato; incollalo con ⌘V. Per incollare serve il permesso "
+"Accessibilità, in Permessi."
 
 #: src/window/advanced.rs
 msgid ""
-"Wavo can’t put the clipboard back after a paste: allow it in System "
-"Settings › Privacy & Security › Paste from Other Apps."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with Ctrl+V."
 msgstr ""
-"Wavo non può ripristinare gli appunti dopo l’incolla: consentilo in "
-"Impostazioni di Sistema › Privacy e sicurezza › Incolla da altre app."
-
-#: src/window/advanced.rs
-msgid ""
-"Adds a space after each paste. A paste into the same window less than 20 s "
-"after one that ended mid-sentence starts in lower case, unless its first "
-"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
-"in Russian and English, when you choose the language or the model has only "
-"one. In Russian, a number of more than one word, or from 11 to 19, is "
-"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
-"“1000”."
-msgstr ""
-"Aggiunge uno spazio dopo ogni incolla. Un incolla nella stessa finestra meno "
-"di 20 s dopo uno terminato a metà frase inizia in minuscolo, a meno che la "
-"prima parola sia in lettere latine. I suoni di esitazione come “э-э” e “um” "
-"vengono omessi in russo e in inglese, se scegli la lingua o il modello ne "
-"conosce una sola. In russo, un numero di più parole, o da 11 a 19, viene "
-"scritto in cifre: “семьдесят шестой” diventa “76-й” e “1 000” diventa “1000”."
-
-#: src/window/advanced.rs
-msgid ""
-"The HUD shows the words as you speak, recognized again every half second. "
-"The text pasted is still recognized from the whole recording after the stop. "
-"On by default on a Mac or with a discrete GPU: an integrated one is kept "
-"busy while you speak."
-msgstr ""
-"L’indicatore mostra le parole mentre parli, riconosciute di nuovo ogni mezzo "
-"secondo. Il testo incollato viene comunque riconosciuto dall’intera "
-"registrazione dopo lo stop. Attivo per impostazione predefinita su un Mac o "
-"con una GPU dedicata: una integrata resta occupata mentre parli."
-
-#: src/window/advanced.rs
-msgid ""
-"After each dictation the HUD shows for a second how long the text took after "
-"the stop."
-msgstr ""
-"Dopo ogni dettatura l’indicatore mostra per un secondo quanto ha impiegato "
-"il testo dopo lo stop."
+"Attivo: il testo viene incollato dove stavi scrivendo quando hai iniziato a "
+"parlare, e gli appunti tornano al contenuto precedente. Se nel frattempo il "
+"focus si è spostato, il testo viene solo copiato. Disattivo: il testo viene "
+"solo copiato; incollalo con Ctrl+V."
 
 #: src/window/advanced.rs
 msgid ""
@@ -1339,50 +1407,6 @@ msgid ""
 msgstr ""
 "Libera la memoria del modello dopo che Wavo è rimasto inattivo per questo "
 "tempo. La dettatura successiva lo ricarica, il che richiede un momento."
-
-#: src/window/advanced.rs
-msgid ""
-"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
-"fraction of the energy. Each new version of Wavo prepares such a model once, "
-"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
-"always run on the GPU."
-msgstr ""
-"I modelli contrassegnati ANE girano sul Neural Engine: veloci come sulla GPU "
-"con una frazione dell’energia. Ogni nuova versione di Wavo prepara un "
-"modello del genere una volta, in background (10–30 s); nel frattempo gira "
-"sulla GPU. Gli altri modelli girano sempre sulla GPU."
-
-#: src/window/advanced.rs
-msgid ""
-"On: a dictation during a meeting is in its transcript as a line of “Me” with "
-"its time and the app it went to, its text as pasted. Off: what you dictated "
-"is left out of the transcript. The recording keeps it either way."
-msgstr ""
-"Attivo: una dettatura durante una riunione compare nella sua trascrizione "
-"come una riga di “Io” con l’ora e l’app in cui è andata, il testo così come "
-"è stato incollato. Disattivo: ciò che hai dettato resta fuori dalla "
-"trascrizione. La registrazione lo conserva in ogni caso."
-
-#: src/window/advanced.rs
-msgid ""
-"Without headphones the microphone also hears the call from the speakers: "
-"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
-"Moonshine doesn’t time words, so with it most of the echo stays and some of "
-"your own words may go."
-msgstr ""
-"Senza cuffie il microfono sente anche la chiamata dagli altoparlanti: le "
-"parole di “Loro” che tornano in “Io” un attimo dopo vengono tolte da “Io”. "
-"Moonshine non dà un tempo alle parole, quindi con lui resta gran parte "
-"dell’eco e alcune delle tue parole possono andare perse."
-
-#: src/window/advanced.rs
-msgid ""
-"Wavo looks for a new version at launch and once a day; the menu says when "
-"there is one. Off, it looks only when you choose Check for Updates."
-msgstr ""
-"Wavo cerca una nuova versione all’avvio e una volta al giorno; il menu lo "
-"segnala quando ce n’è una. Se disattivo, cerca solo quando scegli “Controlla "
-"aggiornamenti”."
 
 #: src/window/advanced.rs
 msgid "Hold to talk, or tap to start and stop"
@@ -1473,74 +1497,26 @@ msgid "Activation"
 msgstr "Attivazione"
 
 #: src/window/advanced.rs
-msgid "Paste the text into the app you dictate in"
-msgstr "Incolla il testo nell’app in cui detti"
+msgid "Paste automatically"
+msgstr "Incolla automaticamente"
 
+#. Translators: where the HUD shows on the screen.
 #: src/window/advanced.rs
-msgid "Keep the text on the clipboard"
-msgstr "Mantieni il testo negli appunti"
-
-#: src/window/advanced.rs
-msgid "Clean up the text"
-msgstr "Ripulisci il testo"
-
-#: src/window/advanced.rs
-msgid "Show the HUD at"
+msgid "Position"
 msgstr "Posizione"
 
+#. Translators: how the HUD looks, its background a gradient or one colour.
 #: src/window/advanced.rs
-msgid "HUD style"
+msgid "Style"
 msgstr "Stile"
-
-#: src/window/advanced.rs
-msgid "Show the text while speaking"
-msgstr "Mostra il testo mentre parli"
-
-#: src/window/advanced.rs
-msgid "Show the transcription time"
-msgstr "Mostra il tempo di trascrizione"
 
 #: src/window/advanced.rs
 msgid "Unload the model"
 msgstr "Rimuovi il modello dalla memoria"
 
-#: src/window/advanced.rs
-msgid "Use the Neural Engine"
-msgstr "Usa il Neural Engine"
-
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "Lingua"
-
-#: src/window/advanced.rs
-#, rust-format
-msgid ""
-"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
-"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
-"“Me”, your microphone, is never split. Its {size} download comes with the "
-"first meeting, and a transcript waits for it."
-msgstr ""
-"Nemotron Diarization distingue fino a 8 voci in “Loro”: una sola voce resta "
-"“Loro”, due o più diventano “Interlocutore 1”, “Interlocutore 2”… "
-"nell’ordine in cui parlano la prima volta. “Io”, il tuo microfono, non viene "
-"mai diviso. Si scarica ({size}) con la prima riunione, e la trascrizione lo "
-"attende."
-
-#: src/window/advanced.rs
-msgid "Tell speakers apart"
-msgstr "Distinguere gli interlocutori"
-
-#: src/window/advanced.rs
-msgid "Include dictations in the transcript"
-msgstr "Includi le dettature nella trascrizione"
-
-#: src/window/advanced.rs
-msgid "Remove echo from my track"
-msgstr "Rimuovi l’eco dalla mia traccia"
-
-#: src/window/advanced.rs
-msgid "Stop recording when the call ends"
-msgstr "Interrompi la registrazione a fine chiamata"
 
 #: src/window/advanced.rs
 msgid "Same as Dictation"
@@ -1558,10 +1534,6 @@ msgstr "Rilevamento automatico"
 #, rust-format
 msgid "{lang} (not one the model is meant for)"
 msgstr "{lang} (non prevista per il modello)"
-
-#: src/window/advanced.rs
-msgid "Check for updates"
-msgstr "Controlla aggiornamenti"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1586,7 +1558,7 @@ msgid "Yesterday"
 msgstr "Ieri"
 
 #. Translators: seconds, short, the unit right after the number: "2.8s".
-#: src/window/dictations.rs src/window/setup.rs
+#: src/window/dictations.rs src/window/permissions.rs
 #, rust-format
 msgid "{n}s"
 msgstr "{n}s"
@@ -1693,11 +1665,6 @@ msgstr "Ferma"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "Riproduci la registrazione"
-
-#: src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "Mostra in {app}"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1892,35 +1859,6 @@ msgid "Nothing found"
 msgstr "Nessun risultato"
 
 #: src/window/general.rs
-msgid "The models"
-msgstr "I modelli"
-
-#: src/window/general.rs
-msgid "Speech recognition on this machine"
-msgstr "Riconoscimento vocale su questo computer"
-
-#: src/window/general.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Il toolkit UI con cui è disegnato Wavo"
-
-#: src/window/general.rs
-msgid "The app that inspired Wavo"
-msgstr "L’app che ha ispirato Wavo"
-
-#: src/window/general.rs
-msgid "The models’ GGUF conversions"
-msgstr "Le conversioni GGUF dei modelli"
-
-#: src/window/general.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr ""
-"La libreria tensoriale e il formato dei modelli, di Georgi Gerganov e altri"
-
-#: src/window/general.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/general.rs
 msgid ""
 "Automatic takes a USB microphone first, then the built-in one while the lid "
 "is open, then a wired one, and a Bluetooth headset only when there is no "
@@ -2044,10 +1982,6 @@ msgstr ""
 "Alcune app rilasciano il microfono mentre sei in muto: 20 s in muto chiudono "
 "anche la chiamata."
 
-#: src/window/general.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "Questa copia di Wavo non si aggiorna da sola."
-
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2104,20 +2038,16 @@ msgid "Tap once to start and again to stop."
 msgstr "Premi una volta per iniziare e di nuovo per fermare."
 
 #: src/window/general.rs
+msgid "Record calls automatically"
+msgstr "Registra automaticamente le chiamate"
+
+#: src/window/general.rs
 msgid "Starts with a call in any app and stops when the call ends."
 msgstr ""
 "Si avvia con una chiamata in qualsiasi app e si ferma quando la chiamata "
 "termina."
 
-#: src/window/general.rs
-msgid "Starts with a call in any app."
-msgstr "Si avvia con una chiamata in qualsiasi app."
-
-#: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "Registra automaticamente le chiamate"
-
-#: src/window/general.rs src/window/setup.rs
+#: src/window/general.rs src/window/permissions.rs
 msgid "Microphone"
 msgstr "Microfono"
 
@@ -2168,59 +2098,8 @@ msgid "Meetings stay until you delete them."
 msgstr "Le riunioni restano finché non le elimini."
 
 #: src/window/general.rs
-#, rust-format
-msgid "Show Recordings in {app}"
-msgstr "Mostra registrazioni in {app}"
-
-#: src/window/general.rs
 msgid "Keep dictations"
 msgstr "Conserva dettature"
-
-#: src/window/general.rs
-msgid "Check for Updates"
-msgstr "Cerca aggiornamenti"
-
-#: src/window/general.rs
-msgid "Checking…"
-msgstr "Controllo…"
-
-#: src/window/general.rs
-msgid "Up to date"
-msgstr "Aggiornato"
-
-#: src/window/general.rs
-msgid "Update…"
-msgstr "Aggiorna…"
-
-#: src/window/general.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version} disponibile"
-
-#: src/window/general.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "Download di {version}… {percent}%"
-
-#: src/window/general.rs
-msgid "Restarts to update"
-msgstr "Si riavvia per aggiornare"
-
-#: src/window/general.rs
-msgid "Update failed"
-msgstr "Aggiornamento non riuscito"
-
-#: src/window/general.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/general.rs
-msgid "Credits"
-msgstr "Crediti"
-
-#: src/window/general.rs
-msgid "Acknowledgements"
-msgstr "Ringraziamenti"
 
 #: src/window/general.rs
 #, rust-format
@@ -2369,11 +2248,11 @@ msgstr "In attesa del download del modello degli interlocutori"
 msgid "The text by speaker appears here when it’s done."
 msgstr "Il testo per voce apparirà qui al termine."
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Preparazione per il Neural Engine…"
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 #, rust-format
 msgid "Could not download: {e}"
 msgstr "Download non riuscito: {e}"
@@ -2495,17 +2374,18 @@ msgstr "Il computer era in stop"
 msgid "General"
 msgstr "Generali"
 
-#: src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "Modelli"
-
 #: src/window/mod.rs
-msgid "Setup"
-msgstr "Configurazione"
+msgid "Permissions"
+msgstr "Permessi"
 
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "Avanzate"
+
+#. Translators: the settings' tab with the version, the links and the folders.
+#: src/window/mod.rs
+msgid "About"
+msgstr "Info"
 
 #: src/window/mod.rs
 #, rust-format
@@ -2693,7 +2573,7 @@ msgstr "Mandarino taiwanese e inglese"
 msgid "Ukrainian and English"
 msgstr "Ucraino e inglese"
 
-#: src/window/models.rs src/window/setup.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Download"
 msgstr "Scarica"
 
@@ -2876,15 +2756,15 @@ msgstr "{models} e {last} sono in uso e restano."
 msgid "Stop the Download"
 msgstr "Interrompi il download"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."
 msgstr "Wavo ti sente solo mentre tieni premuta la scorciatoia."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Your system asks once. Without it, the text is only copied."
 msgstr "Il sistema lo chiede una volta. Senza, il testo viene solo copiato."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
@@ -2892,11 +2772,11 @@ msgstr ""
 "Solo un amministratore può consentirlo su questo Mac: il testo viene solo "
 "copiato, incollalo con ⌘V."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "For meetings. Without it, only your microphone is recorded."
 msgstr "Per le riunioni. Senza, viene registrato solo il tuo microfono."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
@@ -2907,12 +2787,12 @@ msgstr ""
 "AppIndicator le mostra."
 
 #. Translators: a download's time left: "2m 5s left".
-#: src/window/setup.rs
+#: src/window/permissions.rs
 #, rust-format
 msgid "{time} left"
 msgstr "{time} rimanenti"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
@@ -2921,48 +2801,48 @@ msgstr ""
 "Wavo ha bisogno di questi permessi. Torna qui se qualcosa smette di "
 "funzionare."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Paste into other apps"
 msgstr "Incolla in altre app"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Hear the other side of calls"
 msgstr "Ascolta gli interlocutori"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allowed"
 msgstr "Consentito"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allow…"
 msgstr "Consenti…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Open Settings…"
 msgstr "Apri Impostazioni…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Tray icon"
 msgstr "Icona di notifica"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Change…"
 msgstr "Cambia…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Try it"
 msgstr "Prova"
 
-#. Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
-#: src/window/setup.rs
+#. Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
+#: src/window/permissions.rs
 #, rust-format
 msgid "Click the field, hold {key} and speak."
 msgstr "Fai clic nel campo, tieni premuto {key} e parla."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Dictate here"
 msgstr "Detta qui"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Pronto quando il modello è scaricato"
