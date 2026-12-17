@@ -758,6 +758,14 @@ impl Hud {
     // dictation's at its own, the language's chip after the time.
     let x = (f.size().w - width.max(WIDTH)) / 2.0;
     let xd = (f.size().w - width.max(self.base())) / 2.0;
+    let t = now.saturating_sub(self.since);
+    // Transcribing, the dot's room goes with the dot: the wave and the time slide to the middle.
+    let settle = match (self.shown(), self.mode) {
+      (Mode::Transcribing, Mode::Closing) => 1.0,
+      (Mode::Transcribing, _) => eased(t, SETTLE),
+      _ => 0.0,
+    };
+    let xd = xd - settle * (BARS_X - PAD) / 2.0;
     let mid = row + HEIGHT / 2.0;
     let baseline = |f: &mut Frame, font| mid + (f.metrics(font).cap_height / 2.0).round();
     let dot = |f: &mut Frame, k: f32| {
@@ -797,7 +805,6 @@ impl Hud {
       format!("{}:{:02}", secs / 60, secs % 60)
     };
 
-    let t = now.saturating_sub(self.since);
     match (self.shown(), &self.text) {
       // The reason centred in the room right of the glyph; in the plain style against it.
       (Mode::Recording | Mode::Error, Some(text)) => {
@@ -829,7 +836,6 @@ impl Hud {
         time(f, &clock(end), a);
       }
       (Mode::Transcribing, _) => {
-        let settle = if self.mode == Mode::Closing { 1.0 } else { eased(t, SETTLE) };
         if settle < 1.0 {
           dot(f, a * (1.0 - settle));
         }
