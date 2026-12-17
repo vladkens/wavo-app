@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 04:16+0200\n"
+"POT-Creation-Date: 2026-12-17 03:05+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -27,7 +27,7 @@ msgstr "已录制的内容会保留。"
 msgid "Stop and Quit"
 msgstr "停止并退出"
 
-#: src/app.rs src/updater.rs src/window.rs
+#: src/app.rs src/updater.rs
 msgid "Cancel"
 msgstr "取消"
 
@@ -44,11 +44,11 @@ msgid ""
 msgstr ""
 "{name} 在录制会议时退出了。“完成”会转写已录制的内容；“删除”会将其移除。"
 
-#: src/app.rs
+#: src/app.rs src/window/meetings.rs
 msgid "Finish"
 msgstr "完成"
 
-#: src/app.rs src/window.rs
+#: src/app.rs src/window/mod.rs
 msgid "Delete"
 msgstr "删除"
 
@@ -73,7 +73,7 @@ msgstr ""
 "\n"
 "“重试”会从中断处继续；“删除”会移除会议及其录音。"
 
-#: src/app.rs
+#: src/app.rs src/window/meetings.rs
 msgid "Try Again"
 msgstr "重试"
 
@@ -373,20 +373,6 @@ msgid "Meeting {date}"
 msgstr "会议 {date}"
 
 #: src/meeting_text.rs
-msgid "Me"
-msgstr "我"
-
-#. Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
-#: src/meeting_text.rs
-#, rust-format
-msgid "Them {n}"
-msgstr "对方 {n}"
-
-#: src/meeting_text.rs
-msgid "Them"
-msgstr "对方"
-
-#: src/meeting_text.rs
 #, rust-format
 msgid "dictation {time} → {app}"
 msgstr "听写 {time} → {app}"
@@ -404,6 +390,20 @@ msgstr "麦克风已暂停"
 #, rust-format
 msgid "the computer slept {from}–{to}"
 msgstr "电脑睡眠 {from}–{to}"
+
+#: src/meeting_text.rs
+msgid "Me"
+msgstr "我"
+
+#. Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+#: src/meeting_text.rs
+#, rust-format
+msgid "Them {n}"
+msgstr "对方 {n}"
+
+#: src/meeting_text.rs
+msgid "Them"
+msgstr "对方"
 
 #: src/menu.rs
 msgid "Slow transcription: install the GPU's driver"
@@ -500,31 +500,15 @@ msgstr "上次听写失败：{e}"
 msgid "Error: {e}"
 msgstr "错误：{e}"
 
-#: src/menu.rs
-msgid "Copy Last Dictation"
-msgstr "拷贝上次听写"
-
-#: src/menu.rs
-msgid "Recent"
-msgstr "最近"
-
-#: src/menu.rs
-msgid "Model by Keyboard Layout"
-msgstr "按输入法选择模型"
-
-#: src/menu.rs
-msgid "Unload Model"
-msgstr "释放模型"
-
-#: src/menu.rs
+#: src/menu.rs src/window/meetings.rs
 msgid "Record Meeting"
 msgstr "录制会议"
 
-#: src/menu.rs
+#: src/menu.rs src/window/meetings.rs
 msgid "Stop Recording"
 msgstr "停止录制"
 
-#: src/menu.rs
+#: src/menu.rs src/window/meetings.rs
 msgid "Pause My Microphone"
 msgstr "暂停我的麦克风"
 
@@ -534,21 +518,18 @@ msgid "Transcribing the meeting: {percent}%"
 msgstr "正在转写会议：{percent}%"
 
 #: src/menu.rs
-msgid "Open Last Meeting"
-msgstr "打开上次会议"
-
-#: src/menu.rs
-msgid "History…"
-msgstr "历史记录…"
-
-#: src/menu.rs
-msgid "Settings…"
-msgstr "设置…"
+msgid "Copy Last Dictation"
+msgstr "拷贝上次听写"
 
 #: src/menu.rs
 #, rust-format
 msgid "Quit {name}"
 msgstr "退出 {name}"
+
+#: src/menu.rs
+#, rust-format
+msgid "Open {name}"
+msgstr "打开 {name}"
 
 #: src/menu.rs
 #, rust-format
@@ -568,15 +549,7 @@ msgstr "正在重新启动以更新…"
 msgid "Update Failed…"
 msgstr "更新失败…"
 
-#: src/menu.rs
-msgid "Checking for Updates…"
-msgstr "正在检查更新…"
-
-#: src/menu.rs src/window.rs
-msgid "Check for Updates…"
-msgstr "检查更新…"
-
-#: src/menu.rs src/window.rs
+#: src/menu.rs src/window/general.rs
 msgid "System Default"
 msgstr "系统默认"
 
@@ -590,10 +563,14 @@ msgid "{name} isn’t connected"
 msgstr "{name} 未连接"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name}（不在磁盘上）"
+
+#: src/menu.rs
+msgid "Model by Keyboard Layout"
+msgstr "按输入法选择模型"
 
 #: src/menu.rs
 msgid "No Model"
@@ -615,7 +592,7 @@ msgstr "正在录音…"
 msgid "Loading the model…"
 msgstr "正在加载模型…"
 
-#: src/menu.rs src/window.rs
+#: src/menu.rs src/window/dictations.rs
 msgid "Transcribing…"
 msgstr "正在识别…"
 
@@ -627,8 +604,8 @@ msgstr "错误"
 #. Translators: the menu's line while a meeting records, with its time so far.
 #: src/menu.rs
 #, rust-format
-msgid "Recording the meeting: {time}"
-msgstr "正在录制会议：{time}"
+msgid "Recording {time}"
+msgstr "正在录制 {time}"
 
 #: src/mic_start.rs
 msgid "Microphone is slow to start: reconnect it"
@@ -790,10 +767,10 @@ msgid "German"
 msgstr "德语"
 
 #: src/settings.rs
-msgid "Modern Greek"
+msgid "Greek"
 msgstr "希腊语"
 
-#: src/settings.rs src/window.rs
+#: src/settings.rs src/window/models.rs
 msgid "English"
 msgstr "英语"
 
@@ -841,7 +818,7 @@ msgstr "豪萨语"
 msgid "Hawaiian"
 msgstr "夏威夷语"
 
-#: src/settings.rs src/window.rs
+#: src/settings.rs src/window/models.rs
 msgid "Hebrew"
 msgstr "希伯来语"
 
@@ -854,7 +831,7 @@ msgid "Croatian"
 msgstr "克罗地亚语"
 
 #: src/settings.rs
-msgid "Haitian"
+msgid "Haitian Creole"
 msgstr "海地克里奥尔语"
 
 #: src/settings.rs
@@ -906,7 +883,7 @@ msgid "Korean"
 msgstr "韩语"
 
 #: src/settings.rs
-msgid "Kirghiz"
+msgid "Kyrgyz"
 msgstr "吉尔吉斯语"
 
 #: src/settings.rs
@@ -990,7 +967,7 @@ msgid "Occitan"
 msgstr "奥克语"
 
 #: src/settings.rs
-msgid "Panjabi"
+msgid "Punjabi"
 msgstr "旁遮普语"
 
 #: src/settings.rs
@@ -998,7 +975,7 @@ msgid "Polish"
 msgstr "波兰语"
 
 #: src/settings.rs
-msgid "Pushto"
+msgid "Pashto"
 msgstr "普什图语"
 
 #: src/settings.rs
@@ -1009,7 +986,7 @@ msgstr "葡萄牙语"
 msgid "Romanian"
 msgstr "罗马尼亚语"
 
-#: src/settings.rs src/window.rs
+#: src/settings.rs src/window/models.rs
 msgid "Russian"
 msgstr "俄语"
 
@@ -1118,7 +1095,7 @@ msgid "Yoruba"
 msgstr "约鲁巴语"
 
 #: src/settings.rs
-msgid "Yue Chinese"
+msgid "Cantonese"
 msgstr "粤语"
 
 #: src/settings.rs
@@ -1233,7 +1210,7 @@ msgstr "更新失败"
 msgid "Couldn’t check for updates"
 msgstr "无法检查更新"
 
-#: src/updater.rs src/window.rs
+#: src/updater.rs src/window/models.rs
 #, rust-format
 msgid "{size} MB"
 msgstr "{size} MB"
@@ -1263,7 +1240,8 @@ msgstr "安装更新"
 msgid "Close"
 msgstr "关闭"
 
-#: src/updater.rs src/window.rs
+#: src/updater.rs src/window/general.rs src/window/meetings.rs
+#: src/window/models.rs src/window/setup.rs
 msgid "Retry"
 msgstr "重试"
 
@@ -1275,65 +1253,337 @@ msgstr "好"
 msgid "Hide"
 msgstr "隐藏"
 
-#: src/window.rs
-msgid "General"
-msgstr "通用"
+#: src/window/dictations.rs
+msgid "Could not open the history: see the log"
+msgstr "无法打开历史记录：请查看日志"
 
-#: src/window.rs
-msgid "Meetings"
-msgstr "会议"
+#: src/window/dictations.rs
+#, rust-format
+msgid "Could not read the history: {e}"
+msgstr "无法读取历史记录：{e}"
 
-#: src/window.rs
-msgid "Models"
+#: src/window/dictations.rs
+#, rust-format
+msgid "Could not play the recording: {e}"
+msgstr "无法播放录音：{e}"
+
+#: src/window/dictations.rs
+msgid "Today"
+msgstr "今天"
+
+#: src/window/dictations.rs
+msgid "Yesterday"
+msgstr "昨天"
+
+#. Translators: seconds, short, the unit right after the number: "2.8s".
+#: src/window/dictations.rs src/window/setup.rs
+#, rust-format
+msgid "{n}s"
+msgstr "{n} 秒"
+
+#. Translators: minutes and seconds, short: "1m 15s".
+#: src/window/dictations.rs
+#, rust-format
+msgid "{m}m {s}s"
+msgstr "{m} 分 {s} 秒"
+
+#. Translators: minutes, short: "12m".
+#: src/window/dictations.rs
+#, rust-format
+msgid "{n}m"
+msgstr "{n} 分钟"
+
+#. Translators: hours, short: "312h".
+#: src/window/dictations.rs
+#, rust-format
+msgid "{n}h"
+msgstr "{n} 小时"
+
+#. Translators: hours and minutes, short: "1h 12m".
+#: src/window/dictations.rs
+#, rust-format
+msgid "{h}h {m}m"
+msgstr "{h} 小时 {m} 分"
+
+#. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
+#: src/window/dictations.rs
+msgid ","
+msgstr ","
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "no text · {model}"
+msgstr "无文本 · {model}"
+
+#: src/window/dictations.rs
+msgid "no text"
+msgstr "无文本"
+
+#: src/window/dictations.rs
+msgid "Nothing new: all of its dictations are here"
+msgstr "没有新内容：其中的听写都已存在"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Added {n} dictation"
+msgid_plural "Added {n} dictations"
+msgstr[0] "已添加 {n} 条听写"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid " · {n} recording not copied"
+msgid_plural " · {n} recordings not copied"
+msgstr[0] " · {n} 段录音未拷贝"
+
+#: src/window/dictations.rs
+msgid "Exporting…"
+msgstr "正在导出…"
+
+#: src/window/dictations.rs
+msgid "Importing…"
+msgstr "正在导入…"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Could not export: {e}"
+msgstr "无法导出：{e}"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Could not import: {e}"
+msgstr "无法导入：{e}"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Exported {size}"
+msgstr "已导出 {size}"
+
+#: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
+msgid "More"
+msgstr "更多"
+
+#: src/window/dictations.rs
+msgid "Copied"
+msgstr "已拷贝"
+
+#: src/window/dictations.rs
+msgid "Copy"
+msgstr "拷贝"
+
+#: src/window/dictations.rs
+msgid "Its recording isn’t kept"
+msgstr "录音未保留"
+
+#: src/window/dictations.rs
+msgid "Stop"
+msgstr "停止"
+
+#: src/window/dictations.rs
+msgid "Play the Recording"
+msgstr "播放录音"
+
+#: src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "在 {app} 中显示"
+
+#: src/window/dictations.rs src/window/meetings.rs
+msgid "Copy Text"
+msgstr "拷贝文本"
+
+#: src/window/dictations.rs
+msgid "Copy Recording Path"
+msgstr "拷贝录音路径"
+
+#: src/window/dictations.rs
+msgid "Transcribe Again"
+msgstr "重新识别"
+
+#: src/window/dictations.rs
+msgid "Restore the Previous Text"
+msgstr "恢复之前的文本"
+
+#: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
+msgid "Delete…"
+msgstr "删除…"
+
+#: src/window/dictations.rs
+msgid "Not available while dictations are kept until Wavo quits"
+msgstr "听写仅保留到 Wavo 退出时不可用"
+
+#: src/window/dictations.rs
+msgid "Export All Dictations…"
+msgstr "导出所有听写…"
+
+#: src/window/dictations.rs
+msgid "Import Dictations…"
+msgstr "导入听写…"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Delete {count} Saved Dictation…"
+msgid_plural "Delete {count} Saved Dictations…"
+msgstr[0] "删除 {count} 条已保存的听写…"
+
+#: src/window/dictations.rs
+msgid "Delete All Dictations…"
+msgstr "删除所有听写…"
+
+#: src/window/dictations.rs
+msgid "Search dictations"
+msgstr "搜索听写"
+
+#: src/window/dictations.rs src/window/mod.rs
+msgid "Dictations"
+msgstr "听写"
+
+#: src/window/dictations.rs
+msgid "No dictation selected"
+msgstr "未选择听写"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} dictation"
+msgid_plural "{count} dictations"
+msgstr[0] "{count} 条听写"
+
+#: src/window/dictations.rs
+msgid "No dictations since Wavo started"
+msgstr "Wavo 启动后还没有听写"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid ""
+"Hold {key} anywhere, speak, and let go. What you say lands where you type; "
+"it’s kept here until Wavo quits."
+msgstr ""
+"在任意位置按住 {key}，说话，然后松开。你说的话会出现在你输入的位置，并在 "
+"Wavo 退出前保留在这里。"
+
+#: src/window/dictations.rs
+msgid "No dictations yet"
+msgstr "还没有听写"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid ""
+"Hold {key} anywhere, speak, and let go. What you say lands where you type "
+"and stays here."
+msgstr ""
+"在任意位置按住 {key}，说话，然后松开。你说的话会出现在你输入的位置，并保留在"
+"这里。"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "“{start}” and its recording are removed from the history."
+msgstr "“{start}”及其录音将从历史记录中删除。"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "“{start}” is removed from the history."
+msgstr "“{start}”将从历史记录中删除。"
+
+#: src/window/dictations.rs
+msgid "Delete this dictation?"
+msgstr "要删除这条听写吗？"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{n} dictation and its recording are removed from the history."
+msgid_plural ""
+"{n} dictations and their recordings are removed from the history."
+msgstr[0] "{n} 条听写及其录音将从历史记录中删除。"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{n} dictation is removed from the history."
+msgid_plural "{n} dictations are removed from the history."
+msgstr[0] "{n} 条听写将从历史记录中删除。"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Delete {n} dictation?"
+msgid_plural "Delete {n} dictations?"
+msgstr[0] "要删除 {n} 条听写吗？"
+
+#: src/window/dictations.rs
+msgid "Delete 1 dictation and its recording?"
+msgstr "要删除 1 条听写及其录音吗？"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "Delete all {count} dictations and their recordings?"
+msgid_plural "Delete all {count} dictations and their recordings?"
+msgstr[0] "要删除全部 {count} 条听写及其录音吗？"
+
+#: src/window/dictations.rs
+msgid "This can’t be undone. Meetings stay."
+msgstr "此操作无法撤销。会议会保留。"
+
+#: src/window/dictations.rs
+msgid "The recording is gone"
+msgstr "录音已不存在"
+
+#: src/window/dictations.rs
+msgid "Export All Dictations"
+msgstr "导出所有听写"
+
+#: src/window/dictations.rs
+msgid "Import Dictations"
+msgstr "导入听写"
+
+#: src/window/dictations.rs
+msgid "No dictations"
+msgstr "没有听写"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} dictation · {spoken}"
+msgid_plural "{count} dictations · {spoken}"
+msgstr[0] "{count} 条听写 · {spoken}"
+
+#: src/window/dictations.rs
+msgid "Kept until Wavo quits"
+msgstr "保留到 Wavo 退出"
+
+#: src/window/dictations.rs src/window/meetings.rs
+#, rust-format
+msgid "since {since}"
+msgstr "自{since}起"
+
+#: src/window/dictations.rs src/window/meetings.rs
+msgid "Nothing found"
+msgstr "未找到"
+
+#: src/window/general.rs
+msgid "The models"
 msgstr "模型"
 
-#: src/window.rs
-msgid "History"
-msgstr "历史记录"
+#: src/window/general.rs
+msgid "Speech recognition on this machine"
+msgstr "在本机上进行语音识别"
 
-#: src/window.rs
-msgid "Advanced"
-msgstr "高级"
+#: src/window/general.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "绘制 Wavo 界面的 UI 工具包"
 
-#: src/window.rs
-msgid "About"
-msgstr "关于"
+#: src/window/general.rs
+msgid "The app that inspired Wavo"
+msgstr "启发了 Wavo 的 App"
 
-#: src/window.rs
-#, rust-format
-msgid "{chosen} is not on disk: {model} transcribes instead."
-msgstr "{chosen} 不在磁盘上，改用 {model} 识别。"
+#: src/window/general.rs
+msgid "The models’ GGUF conversions"
+msgstr "模型的 GGUF 转换版本"
 
-#: src/window.rs
-#, rust-format
-msgid "{chosen} is not on disk: download it again in Models, or pick another."
-msgstr "{chosen} 不在磁盘上：请在“模型”中重新下载，或选择其他模型。"
+#: src/window/general.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "张量库和模型格式，由 Georgi Gerganov 等人开发"
 
-#: src/window.rs
-msgid ""
-"Set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”, or macOS "
-"acts on it too."
-msgstr ""
-"请在系统设置 › 键盘中将“按下 🌐 键以”设为“不执行任何操作”，否则 macOS 也会响"
-"应。"
+#: src/window/general.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
 
-#: src/window.rs
-msgid ""
-"Secure Input is on (a password field, or a terminal’s Secure Keyboard "
-"Entry): the shortcut works through a backup path, and Esc may not cancel."
-msgstr ""
-"安全输入已打开（密码栏或终端的“安全键盘输入”）：快捷键将通过备用方式工作，"
-"Esc 可能无法取消。"
-
-#: src/window.rs
-msgid ""
-"How the hotkey records: while you hold it, from one press to the next, or "
-"both (a short tap latches the recording on)."
-msgstr ""
-"快捷键的录音方式：按住期间录音、按一下开始再按一下停止，或两者兼有（轻按一下"
-"会保持录音）。"
-
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "Automatic takes a USB microphone first, then the built-in one while the lid "
 "is open, then a wired one, and a Bluetooth headset only when there is no "
@@ -1344,7 +1594,7 @@ msgstr ""
 "没有其他麦克风时才用蓝牙耳机，因为它以通话音质录音，且会丢失开头的词语。“系统"
 "默认”使用系统所选的麦克风。"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "Automatic takes a USB microphone first, then the computer’s own or a wired "
 "one, and a Bluetooth headset only when there is no other: it records at call "
@@ -1355,7 +1605,7 @@ msgstr ""
 "蓝牙耳机，因为它以通话音质录音，且会丢失开头的词语。“系统默认”使用系统所选的"
 "麦克风。"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "Automatic and System Default both use the system’s input. Linux doesn’t tell "
 "Wavo how a microphone is attached, so neither skips a Bluetooth headset."
@@ -1363,69 +1613,21 @@ msgstr ""
 "“自动”和“系统默认”都使用系统的输入设备。Linux 不会告诉 Wavo 麦克风的连接方"
 "式，因此两者都不会跳过蓝牙耳机。"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "The microphone takes longer and longer to start, so the first words get "
 "lost. Unplug it and plug it back in."
 msgstr "麦克风启动越来越慢，导致开头的词语丢失。请拔下后重新插上。"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid "Turn Wavo on in Task Manager › Startup apps."
 msgstr "请在任务管理器 › 启动应用中启用 Wavo。"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid "Allow Wavo in System Settings › General › Login Items."
 msgstr "请在系统设置 › 通用 › 登录项中允许 Wavo。"
 
-#: src/window.rs
-msgid ""
-"On: a dictation during a meeting is in its transcript as a line of “Me” with "
-"its time and the app it went to, its text as pasted. Off: what you dictated "
-"is left out of the transcript. The recording keeps it either way."
-msgstr ""
-"打开：会议期间的听写会作为一行“我”写入会议的转写稿，附带时间和它所进入的应"
-"用，文本与粘贴的一致。关闭：你听写的内容不写入转写稿。两种情况下录音都会保留"
-"它。"
-
-#: src/window.rs
-msgid ""
-"Without headphones the microphone also hears the call from the speakers: "
-"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
-"Moonshine doesn’t time words, so with it most of the echo stays and some of "
-"your own words may go."
-msgstr ""
-"不戴耳机时，麦克风也会听到扬声器里的通话：稍后回到“我”中的“对方”的词语会从"
-"“我”中去掉。Moonshine 不给词标时间，因此用它时大部分回声会留下，你自己的一些"
-"词也可能丢失。"
-
-#: src/window.rs
-msgid ""
-"A call is an app other than Wavo that uses the microphone and plays sound "
-"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
-"A recording you stop during a call starts again only with the next call."
-msgstr ""
-"通话是指 Wavo 以外的某个应用使用麦克风并播放声音达 5 秒：这时 Wavo 会按下“录"
-"制会议”，除非已在录制会议。通话中你停止的录制，只会在下一次通话时再开始。"
-
-#: src/window.rs
-msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself. Some apps let the "
-"microphone go while you’re muted: a mute of 20 s ends the call too."
-msgstr ""
-"通话的应用 20 秒不使用麦克风后，Wavo 会按下“停止录制”，你自己开始的录制也一"
-"样。有些应用在你静音时会释放麦克风：静音 20 秒也会结束通话。"
-
-#: src/window.rs
-msgid ""
-"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
-"paste the clipboard gets back what it held, and a text that couldn’t be "
-"pasted stays on it; with pasting off, the text is only in History."
-msgstr ""
-"打开：无论是否粘贴，听写的文本都会留在剪贴板中。关闭：粘贴后剪贴板会恢复原有"
-"内容，未能粘贴的文本则留在剪贴板中；若关闭了粘贴，文本只保存在历史记录中。"
-
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "The model tells the language of each dictation by itself. Short phrases, an "
 "accent or two languages mixed can mislead it: choose the language you speak, "
@@ -1434,7 +1636,16 @@ msgstr ""
 "模型会自行判断每次听写的语言。短语、口音或混用两种语言可能会让它判断错误：请"
 "选择你说的语言，或选择“输入法”以跟随你正在使用的输入法。"
 
-#: src/window.rs
+#: src/window/general.rs
+msgid ""
+"Each dictation is in the language of the keyboard layout in use when it "
+"ends, with the model chosen for that language below. Switch the layout while "
+"you speak and the whole dictation follows it."
+msgstr ""
+"每次听写都按结束时所用输入法的语言，由下方为该语言选择的模型识别。说话时切换"
+"输入法，整段听写都会随之改变。"
+
+#: src/window/general.rs
 msgid ""
 "With Keyboard layout, each language under Language goes to the model chosen "
 "there. This one takes a language set to it, one no model knows, and a layout "
@@ -1443,67 +1654,19 @@ msgstr ""
 "选择“输入法”后，“语言”下的每种语言都由那里所选的模型识别。此模型负责分配给它"
 "的语言、没有模型支持的语言，以及其他任何语言的输入法。"
 
-#: src/window.rs
+#: src/window/general.rs
+msgid "In Keyboard Settings, set “Press 🌐 key to” to “Do Nothing”."
+msgstr "请在键盘设置中将“按下 🌐 键以”设为“不执行任何操作”。"
+
+#: src/window/general.rs
 msgid ""
-"Each dictation is in the language of the keyboard layout in use when it "
-"ends, with the model chosen for that language below. Switch the layout while "
-"you speak and the whole dictation follows it; the HUD shows the language."
+"Secure Input is on (a password field, or a terminal’s Secure Keyboard "
+"Entry): the shortcut works through a backup path, and Esc may not cancel."
 msgstr ""
-"每次听写都按结束时所用输入法的语言，由下方为该语言选择的模型识别。说话时切换"
-"输入法，整段听写都会随之改变；悬浮窗会显示语言。"
+"安全输入已打开（密码栏或终端的“安全键盘输入”）：快捷键将通过备用方式工作，"
+"Esc 可能无法取消。"
 
-#: src/window.rs
-msgid ""
-"Adds a space after each paste. A paste into the same window less than 20 s "
-"after one that ended mid-sentence starts in lower case, unless its first "
-"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
-"in Russian and English, when you choose the language or the model has only "
-"one. In Russian, a number of more than one word, or from 11 to 19, is "
-"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
-"“1000”."
-msgstr ""
-"每次粘贴后添加一个空格。若上一次粘贴在句中结束，20 秒内再向同一窗口粘贴时以小"
-"写字母开头，除非第一个词是拉丁字母。选择了语言或模型只支持一种语言时，俄语和"
-"英语中的“э-э”“um”等犹豫声会被去掉。在俄语中，多于一个词或 11 到 19 的数会写成"
-"数字：“семьдесят шестой”变为“76-й”，“1 000”变为“1000”。"
-
-#: src/window.rs
-msgid ""
-"Wavo can’t put the clipboard back after a paste: allow it in System "
-"Settings › Privacy & Security › Paste from Other Apps."
-msgstr ""
-"Wavo 无法在粘贴后恢复剪贴板：请在系统设置 › 隐私与安全性 › 从其他 App 粘贴中"
-"允许。"
-
-#: src/window.rs
-msgid ""
-"Wavo records your voice through it while you hold the shortcut; the "
-"recording stays on this Mac."
-msgstr "按住快捷键时，Wavo 会通过麦克风录下你的声音；录音只保留在这台 Mac 上。"
-
-#: src/window.rs
-msgid ""
-"Wavo hears the shortcut in every app and pastes the text where you type "
-"through it."
-msgstr "借此 Wavo 可在任何 App 中响应快捷键，并将文本粘贴到你正在输入的位置。"
-
-#: src/window.rs
-msgid ""
-"Wavo records the call's side of a meeting through it, the sound other apps "
-"play, only while the meeting records; the recording stays on this Mac."
-msgstr ""
-"仅在录制会议时，Wavo 会通过它录下会议中通话一方的声音，即其他应用播放的声音；"
-"录音只保留在这台 Mac 上。"
-
-#: src/window.rs
-msgid ""
-"You’re not an administrator on this Mac, so Wavo can’t paste for you. You "
-"can turn on Keep the text on the clipboard and paste with ⌘V."
-msgstr ""
-"你不是这台 Mac 的管理员，因此 Wavo 无法替你粘贴。你可以打开“将文本保留在剪贴"
-"板”，然后用 ⌘V 粘贴。"
-
-#: src/window.rs
+#: src/window/general.rs
 msgid ""
 "A single key needs Accessibility, which only an administrator can allow on "
 "this Mac. Use a combination like ⌥Space."
@@ -1511,1110 +1674,923 @@ msgstr ""
 "单个按键需要辅助功能权限，而在这台 Mac 上只有管理员可以允许。请使用组合键，"
 "如 ⌥Space。"
 
-#: src/window.rs
-msgid "Hold to talk, or tap to start and stop"
-msgstr "按住说话，或轻按开始/停止"
+#: src/window/general.rs
+msgid ""
+"A call is an app other than Wavo that uses the microphone and plays sound "
+"for 5 s: Wavo then presses Record Meeting, unless a meeting already records. "
+"A recording you stop during a call starts again only with the next call."
+msgstr ""
+"通话是指 Wavo 以外的某个应用使用麦克风并播放声音达 5 秒：这时 Wavo 会按下“录"
+"制会议”，除非已在录制会议。通话中你停止的录制，只会在下一次通话时再开始。"
 
-#: src/window.rs
-msgid "Hold to talk"
-msgstr "按住说话"
+#: src/window/general.rs
+msgid ""
+"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
+"Recording, also when you started the recording yourself. Some apps let the "
+"microphone go while you’re muted: a mute of 20 s ends the call too."
+msgstr ""
+"通话的应用 20 秒不使用麦克风后，Wavo 会按下“停止录制”，你自己开始的录制也一"
+"样。有些应用在你静音时会释放麦克风：静音 20 秒也会结束通话。"
 
-#: src/window.rs
-msgid "Tap to start and stop"
-msgstr "轻按开始/停止"
+#: src/window/general.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "此 Wavo 副本不会自动更新。"
 
-#: src/window.rs
-msgid "Dictation"
-msgstr "听写"
+#. Translators: how long to keep the dictations.
+#: src/window/general.rs
+msgid "Forever"
+msgstr "永久"
 
-#: src/window.rs
-msgid "Microphone"
-msgstr "麦克风"
+#: src/window/general.rs
+msgid "30 days"
+msgstr "30 天"
 
-#: src/window.rs
-msgid "Activation"
-msgstr "触发方式"
+#: src/window/general.rs
+msgid "7 days"
+msgstr "7 天"
 
-#: src/window.rs
-msgid "Shortcut"
-msgstr "快捷键"
+#: src/window/general.rs
+msgid "Until Wavo quits"
+msgstr "直到 Wavo 退出"
 
-#: src/window.rs
-msgid "Output"
-msgstr "输出"
+#: src/window/general.rs
+msgid "The last 100 dictations"
+msgstr "最近 100 条"
 
-#: src/window.rs
-msgid "Paste the text into the app you dictate in"
-msgstr "将文本粘贴到听写所在的 App"
+#: src/window/general.rs
+msgid "The last 1,000 dictations"
+msgstr "最近 1,000 条"
 
-#: src/window.rs
-msgid "Keep the text on the clipboard"
-msgstr "将文本保留在剪贴板"
+#: src/window/general.rs
+msgid "The last 10,000 dictations"
+msgstr "最近 10,000 条"
 
-#: src/window.rs
-msgid "Clean up the text"
-msgstr "整理文本"
+#: src/window/general.rs
+msgid "3 days"
+msgstr "3 天"
 
-#: src/window.rs
-msgid "Startup"
-msgstr "启动"
+#: src/window/general.rs
+msgid "2 weeks"
+msgstr "2 周"
 
-#: src/window.rs
-msgid "Calls"
-msgstr "通话"
+#: src/window/general.rs
+msgid "3 months"
+msgstr "3 个月"
 
-#: src/window.rs
-msgid "Transcript"
-msgstr "转写稿"
+#: src/window/general.rs
+msgid "Hold to talk, or tap once to start and again to stop."
+msgstr "按住说话，或轻按一次开始、再按一次停止。"
 
-#: src/window.rs
-msgid "Recordings"
-msgstr "录音"
-
-#: src/window.rs
+#: src/window/general.rs
 msgid "Record calls automatically"
 msgstr "自动录制通话"
 
-#: src/window.rs
-msgid "Stop recording when the call ends"
-msgstr "通话结束时停止录制"
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "任何 App 中开始通话时自动录制，通话结束时停止。"
 
-#: src/window.rs
-msgid "Model"
-msgstr "模型"
+#: src/window/general.rs src/window/setup.rs
+msgid "Microphone"
+msgstr "麦克风"
 
-#: src/window.rs
-msgid "Language"
-msgstr "语言"
-
-#: src/window.rs
-msgid "Include dictations in the transcript"
-msgstr "在转写稿中包含听写"
-
-#: src/window.rs
-msgid "Remove echo from my track"
-msgstr "去除我的音轨中的回声"
-
-#: src/window.rs
-#, rust-format
-msgid "Downloaded · {size}"
-msgstr "已下载 · {size}"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not download: {e}"
-msgstr "无法下载：{e}"
-
-#: src/window.rs
-msgid "Downloads with the first meeting"
-msgstr "将随第一次会议下载"
-
-#: src/window.rs
-#, rust-format
-msgid ""
-"GigaAM VAD finds the speech in a meeting’s tracks, so that the model "
-"transcribes only that: silence and noise give no made-up words. Its {size} "
-"download comes with the first meeting, and a transcript waits for it."
-msgstr ""
-"GigaAM VAD 会找出会议音轨中的语音，模型只转写这些部分：静音和噪声不会产生编造"
-"的词。它（{size}）随第一次会议下载，转写会等待它。"
-
-#: src/window.rs
-msgid "Speech detector"
-msgstr "语音检测器"
-
-#: src/window.rs
-#, rust-format
-msgid ""
-"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
-"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
-"“Me”, your microphone, is never split. Its {size} download comes with the "
-"first meeting, and a transcript waits for it."
-msgstr ""
-"Nemotron Diarization 会在“对方”中区分最多 8 个声音：只有一个声音时仍为“对"
-"方”，两个或以上时按首次发言的顺序标为“对方 1”“对方 2”…。“我”是你的麦克风，从"
-"不拆分。它（{size}）随第一次会议下载，转写会等待它。"
-
-#: src/window.rs
-msgid "Tell speakers apart"
-msgstr "区分说话人"
-
-#: src/window.rs
-#, rust-format
-msgid ""
-"A folder for each meeting: its two tracks, “Me” and “Them”, and its "
-"transcript. They stay on disk also while the history is kept until Wavo "
-"quits; delete a folder to remove its meeting.\n"
-"{dir}"
-msgstr ""
-"每次会议一个文件夹：其中有两条音轨（“我”和“对方”）以及转写稿。即使历史记录只"
-"保留到 Wavo 退出，它们也会留在磁盘上；删除文件夹即可移除该会议。\n"
-"{dir}"
-
-#: src/window.rs
-msgid "Folder"
-msgstr "文件夹"
-
-#: src/window.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "在 {app} 中显示"
-
-#: src/window.rs
-msgid "Same as Dictation"
-msgstr "与听写相同"
-
-#: src/window.rs
-msgid "Download more…"
-msgstr "下载更多…"
-
-#: src/window.rs
+#: src/window/general.rs
 msgid "Auto-detect"
 msgstr "自动检测"
 
-#: src/window.rs
+#: src/window/general.rs
+msgid "Keyboard layout"
+msgstr "输入法"
+
+#: src/window/general.rs
 #, rust-format
 msgid "{lang} (not one the model is meant for)"
 msgstr "{lang}（此模型不适用）"
 
-#: src/window.rs
-msgid "Wavo needs a permission"
-msgstr "Wavo 需要一项权限"
-
-#: src/window.rs
-msgid "Wavo needs two permissions"
-msgstr "Wavo 需要两项权限"
-
-#: src/window.rs
-msgid "Wavo needs three permissions"
-msgstr "Wavo 需要三项权限"
-
-#: src/window.rs
-msgid "System Audio"
-msgstr "系统音频"
-
-#: src/window.rs
-msgid "Accessibility"
-msgstr "辅助功能"
-
-#: src/window.rs
-msgid "Allow"
-msgstr "允许"
-
-#: src/window.rs
-msgid "Open Settings"
-msgstr "打开设置"
-
-#: src/window.rs
-msgid "Back to the default shortcut"
-msgstr "恢复默认快捷键"
-
-#: src/window.rs
-msgid "Keyboard layout"
-msgstr "输入法"
-
-#: src/window.rs
-msgid "Default model"
-msgstr "默认模型"
-
-#: src/window.rs
-msgid "Download a Model…"
-msgstr "下载模型…"
-
-#: src/window.rs
-#, rust-format
-msgid "{model} knows {lang} only, so every dictation is in {lang}."
-msgstr "{model} 仅支持{lang}，因此所有听写都按{lang}识别。"
+#: src/window/general.rs src/window/models.rs
+msgid "Language"
+msgstr "语言"
 
 #. Translators: no model, as the default model of a keyboard language.
-#: src/window.rs
+#: src/window/general.rs src/window/meetings.rs
 msgid "none"
 msgstr "无"
 
 #. Translators: a model in a list of models.
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default}（默认）"
 
-#: src/window.rs
-msgid ""
-"After each dictation the HUD shows for a second how long the text took after "
-"the stop."
-msgstr "每次听写后，悬浮窗会显示 1 秒钟，告诉你停止后生成文本用了多长时间。"
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "下载更多…"
 
-#: src/window.rs
-msgid ""
-"The HUD shows the words as you speak, recognized again every half second. "
-"The text pasted is still recognized from the whole recording after the stop. "
-"On by default on a Mac or with a discrete GPU: an integrated one is kept "
-"busy while you speak."
-msgstr ""
-"说话时悬浮窗会显示文字，每半秒重新识别一次。粘贴的文本仍会在停止后根据完整录"
-"音识别。在 Mac 或配有独立 GPU 的电脑上默认打开：集成 GPU 会在你说话时一直被占"
-"用。"
-
-#: src/window.rs
-msgid ""
-"Frees the model's memory after Wavo has been idle this long. The next "
-"dictation loads it again, which takes a moment."
-msgstr ""
-"Wavo 闲置达到此时长后，释放模型占用的内存。下次听写时会重新加载，需要片刻。"
-
-#: src/window.rs
-msgid ""
-"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
-"fraction of the energy. Each new version of Wavo prepares such a model once, "
-"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
-"always run on the GPU."
-msgstr ""
-"标有 ANE 的模型在 Neural Engine 上运行：速度与 GPU 相当，能耗却低得多。每个新"
-"版本的 Wavo 会在后台为此类模型准备一次（10–30 秒），在此期间它在 GPU 上运行。"
-"其他模型始终在 GPU 上运行。"
-
-#: src/window.rs
-msgid ""
-"A .zip that Wavo exported, here or on another computer: the dictations this "
-"history does not have are added with their recordings; the settings stay as "
-"they are."
-msgstr ""
-"Wavo 在本机或其他电脑上导出的 .zip：此历史记录中没有的听写会连同录音一起添"
-"加；设置保持不变。"
-
-#: src/window.rs
-msgid ""
-"The history, its recordings and the settings, into a .zip archive: Import "
-"brings it back, here or on another computer."
-msgstr ""
-"将历史记录、录音和设置导出为 .zip 归档：用“导入”可在本机或其他电脑上恢复。"
-
-#: src/window.rs
-msgid "Off while the history is kept until Wavo quits"
-msgstr "历史记录仅保留到 Wavo 退出时不可用"
-
-#: src/window.rs
-msgid ""
-"Deletes every dictation saved on disk and its recording. The ones kept until "
-"Wavo quits stay."
-msgstr "删除磁盘上保存的所有听写及其录音。保留到 Wavo 退出的听写不受影响。"
-
-#: src/window.rs
-msgid "No dictations saved"
-msgstr "没有已保存的听写"
-
-#: src/window.rs
-msgid "Deleted once the dictation, export or import ends"
-msgstr "将在听写、导出或导入结束后删除"
-
-#: src/window.rs
-msgid ""
-"Wavo looks for a new version at launch and once a day; the menu says when "
-"there is one. Off, it looks only when you choose Check for Updates."
-msgstr ""
-"Wavo 会在启动时及每天检查一次新版本，有新版本时菜单会提示。关闭后，只在你选择"
-"“检查更新”时检查。"
-
-#: src/window.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "此 Wavo 副本不会自动更新。"
-
-#: src/window.rs
-msgid "Bottom of the screen"
-msgstr "屏幕底部"
-
-#: src/window.rs
-msgid "Top of the screen"
-msgstr "屏幕顶部"
-
-#. Translators: a look of the HUD, its background a gradient.
-#: src/window.rs
-msgid "Gradient"
-msgstr "渐变"
-
-#. Translators: a look of the HUD, its background one colour.
-#: src/window.rs
-msgid "Plain"
-msgstr "纯色"
-
-#. Translators: when to unload the model.
-#: src/window.rs
-msgid "Never"
-msgstr "永不"
-
-#: src/window.rs
-msgid "Right after each dictation"
-msgstr "每次听写后立即"
-
-#: src/window.rs
-msgid "After 2 minutes"
-msgstr "2 分钟后"
-
-#: src/window.rs
-msgid "After 5 minutes"
-msgstr "5 分钟后"
-
-#: src/window.rs
-msgid "After 10 minutes"
-msgstr "10 分钟后"
-
-#: src/window.rs
-msgid "After 15 minutes"
-msgstr "15 分钟后"
-
-#: src/window.rs
-msgid "After 60 minutes"
-msgstr "60 分钟后"
-
-#: src/window.rs
-msgid "Until Wavo quits"
-msgstr "直到 Wavo 退出"
-
-#. Translators: how long to keep the history.
-#: src/window.rs
-msgid "Forever"
-msgstr "永久"
-
-#: src/window.rs
-msgid "The last 100 dictations"
-msgstr "最近 100 条"
-
-#: src/window.rs
-msgid "The last 1,000 dictations"
-msgstr "最近 1,000 条"
-
-#: src/window.rs
-msgid "The last 10,000 dictations"
-msgstr "最近 10,000 条"
-
-#: src/window.rs
-msgid "3 days"
-msgstr "3 天"
-
-#: src/window.rs
-msgid "2 weeks"
-msgstr "2 周"
-
-#: src/window.rs
-msgid "3 months"
-msgstr "3 个月"
-
-#. Translators: the app's language, the system's.
-#: src/window.rs
-msgid "System"
-msgstr "跟随系统"
-
-#: src/window.rs
-msgid "App"
-msgstr "App"
-
-#: src/window.rs
-msgid "Unload the model"
-msgstr "释放模型"
-
-#: src/window.rs
-msgid "Use the Neural Engine"
-msgstr "使用 Neural Engine"
-
-#: src/window.rs
-msgid "Check for updates"
-msgstr "检查更新"
-
-#: src/window.rs
-msgid "HUD"
-msgstr "悬浮窗"
-
-#: src/window.rs
-msgid "Show the HUD at"
-msgstr "悬浮窗位置"
-
-#: src/window.rs
-msgid "HUD style"
-msgstr "悬浮窗样式"
-
-#: src/window.rs
-msgid "Show the text while speaking"
-msgstr "说话时显示文字"
-
-#: src/window.rs
-msgid "Show the transcription time"
-msgstr "显示识别用时"
-
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
-msgid ""
-"Until Wavo quits: the last {n} dictation stays in memory for History and the "
-"menu, without its audio, and nothing is saved to disk."
-msgid_plural ""
-"Until Wavo quits: the last {n} dictations stay in memory for History and the "
-"menu, without their audio, and nothing is saved to disk."
-msgstr[0] ""
-"直到 Wavo 退出：最近 {n} 条听写会保留在内存中，供历史记录和菜单使用，不含音"
-"频，也不会存储到磁盘。"
+msgid "{model} knows {lang} only, so every dictation is in {lang}."
+msgstr "{model} 仅支持{lang}，因此所有听写都按{lang}识别。"
 
-#: src/window.rs
-msgid "Keep the history"
-msgstr "保留历史记录"
+#: src/window/general.rs
+msgid "Default model"
+msgstr "默认模型"
 
-#: src/window.rs
-#, rust-format
-msgid "Exported · {size}"
-msgstr "已导出 · {size}"
+#: src/window/general.rs
+msgid "Model"
+msgstr "模型"
 
-#: src/window.rs
-msgid "Copying the history…"
-msgstr "正在拷贝历史记录…"
+#: src/window/general.rs
+msgid "Download a Model…"
+msgstr "下载模型…"
 
-#: src/window.rs
-msgid "Reading the archive…"
-msgstr "正在读取归档…"
+#: src/window/general.rs
+msgid "Dictation shortcut"
+msgstr "听写快捷键"
 
-#: src/window.rs
-msgid "Delete All…"
-msgstr "全部删除…"
+#: src/window/general.rs
+msgid "Back to the default shortcut"
+msgstr "恢复默认快捷键"
 
-#: src/window.rs
-msgid "Export…"
-msgstr "导出…"
-
-#: src/window.rs
-msgid "Import…"
-msgstr "导入…"
-
-#: src/window.rs
-msgid "Saved history"
-msgstr "已保存的历史记录"
-
-#. Translators: the title of the save panel of Export….
-#: src/window.rs
-msgid "Export"
-msgstr "导出"
-
-#. Translators: the title of the open panel of Import….
-#: src/window.rs
-msgid "Import"
-msgstr "导入"
-
-#: src/window.rs
-msgid "Delete 1 dictation and its recording?"
-msgstr "要删除 1 条听写及其录音吗？"
-
-#: src/window.rs
-#, rust-format
-msgid "Delete all {count} dictations and their recordings?"
-msgid_plural "Delete all {count} dictations and their recordings?"
-msgstr[0] "要删除全部 {count} 条听写及其录音吗？"
-
-#: src/window.rs
-msgid "This can’t be undone."
-msgstr "此操作无法撤销。"
-
-#: src/window.rs
-#, rust-format
-msgid ""
-"Models: the downloaded models, in the Hugging Face cache, which other apps "
-"that use Hugging Face models share. Deleting a model on Models frees its "
-"space.\n"
-"{models}\n"
-"\n"
-"Recordings: the audio of every dictation in the history, a folder a day. A "
-"dictation deleted from the history takes its recording with it.\n"
-"{recordings}"
-msgstr ""
-"模型：已下载的模型，位于 Hugging Face 缓存中，与其他使用 Hugging Face 模型的 "
-"App 共享。在“模型”中删除模型即可释放其空间。\n"
-"{models}\n"
-"\n"
-"录音：历史记录中每条听写的音频，每天一个文件夹。从历史记录中删除听写时，其录"
-"音也会一并删除。\n"
-"{recordings}"
-
-#: src/window.rs
-msgid "Launch at login"
+#: src/window/general.rs
+msgid "Open at login"
 msgstr "登录时打开"
 
-#: src/window.rs
-msgid "Could not delete the dictations"
-msgstr "无法删除听写"
+#: src/window/general.rs
+msgid "Meetings stay until you delete them."
+msgstr "会议会一直保留，直到你将其删除。"
 
-#: src/window.rs
-msgid "Could not delete the dictation"
-msgstr "无法删除听写"
-
-#: src/window.rs
-msgid "Could not transcribe it again"
-msgstr "无法重新识别"
-
-#: src/window.rs
-msgid "Could not put the previous text back"
-msgstr "无法恢复之前的文本"
-
-#: src/window.rs
-msgid "Could not delete the history"
-msgstr "无法删除历史记录"
-
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
-msgid "Couldn’t turn it on: {e}"
-msgstr "无法打开：{e}"
+msgid "Show Recordings in {app}"
+msgstr "在 {app} 中显示录音"
 
-#: src/window.rs
+#: src/window/general.rs
+msgid "Keep dictations"
+msgstr "保留听写"
+
+#: src/window/general.rs
+msgid "Check for Updates"
+msgstr "检查更新"
+
+#: src/window/general.rs
+msgid "Checking…"
+msgstr "正在检查…"
+
+#: src/window/general.rs
+msgid "Up to date"
+msgstr "已是最新版本"
+
+#: src/window/general.rs
+msgid "Update…"
+msgstr "更新…"
+
+#: src/window/general.rs
 #, rust-format
-msgid "Couldn’t turn it off: {e}"
-msgstr "无法关闭：{e}"
+msgid "{version} is available"
+msgstr "{version} 已推出"
 
-#: src/window.rs
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "正在下载 {version}… {percent}%"
+
+#: src/window/general.rs
+msgid "Restarts to update"
+msgstr "将重新启动以更新"
+
+#: src/window/general.rs
+msgid "Update failed"
+msgstr "更新失败"
+
+#: src/window/general.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
+
+#: src/window/general.rs
+msgid "Credits"
+msgstr "致谢"
+
+#: src/window/general.rs
+msgid "Acknowledgements"
+msgstr "致谢"
+
+#: src/window/general.rs
 #, rust-format
 msgid "Automatic ({device})"
 msgstr "自动（{device}）"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid "Automatic"
 msgstr "自动"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid "Automatic (none: the lid is closed)"
 msgstr "自动（无：机盖已合上）"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "System Default ({device})"
 msgstr "系统默认（{device}）"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{device} (not connected)"
 msgstr "{device}（未连接）"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{device} (the lid is closed)"
 msgstr "{device}（机盖已合上）"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{name} isn’t connected: Wavo records with {other}"
 msgstr "{name} 未连接：Wavo 将使用 {other} 录音"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{name} isn’t connected: Wavo records with the system’s input"
 msgstr "{name} 未连接：Wavo 将使用系统输入设备录音"
 
-#: src/window.rs
+#: src/window/general.rs
 #, rust-format
 msgid "{name} isn’t connected, and there is no other microphone"
 msgstr "{name} 未连接，且没有其他麦克风"
 
-#: src/window.rs
+#: src/window/general.rs
 msgid "Only a Bluetooth mic: the sound is worse"
 msgstr "只有蓝牙麦克风：音质较差"
 
-#: src/window.rs
+#: src/window/meetings.rs
+msgid "Open Transcript"
+msgstr "打开转写稿"
+
+#: src/window/meetings.rs
+msgid "Search meetings"
+msgstr "搜索会议"
+
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "会议"
+
+#: src/window/meetings.rs
+msgid "Recording"
+msgstr "正在录制"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Transcribing… {percent}%"
+msgstr "正在转写… {percent}%"
+
+#: src/window/meetings.rs
+msgid "Waiting to transcribe"
+msgstr "等待转写"
+
+#: src/window/meetings.rs
+msgid "The transcript failed"
+msgstr "转写失败"
+
+#: src/window/meetings.rs
+msgid "Unfinished recording"
+msgstr "未完成的录制"
+
+#: src/window/meetings.rs
+msgid "Nothing was said"
+msgstr "没有人说话"
+
+#: src/window/meetings.rs
+msgid "No meeting selected"
+msgstr "未选择会议"
+
+#: src/window/meetings.rs
+msgid "Wavo’s menu in the menu bar"
+msgstr "菜单栏中的 Wavo 菜单"
+
+#: src/window/meetings.rs
+msgid "Wavo’s icon in the system tray"
+msgstr "系统托盘中的 Wavo 图标"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid ""
+"Your microphone and the other side, written down by speaker. Start one here "
+"or from {place}, or turn on Record calls automatically."
+msgstr ""
+"你的麦克风和对方的声音，按说话人记录成文字。可在此处或从{place}开始录制，或打"
+"开“自动录制通话”。"
+
+#: src/window/meetings.rs
+msgid "No meetings yet"
+msgstr "还没有会议"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "since {time}"
+msgstr "自 {time} 起"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "{device} (paused)"
+msgstr "{device}（已暂停）"
+
+#: src/window/meetings.rs
+msgid "The other side"
+msgstr "对方"
+
+#: src/window/meetings.rs
+msgid "Your microphone"
+msgstr "你的麦克风"
+
+#: src/window/meetings.rs
+msgid "Resume My Microphone"
+msgstr "恢复我的麦克风"
+
+#: src/window/meetings.rs
+msgid "The text by speaker appears here once the meeting is transcribed."
+msgstr "会议转写完成后，按说话人整理的文本会显示在这里。"
+
+#: src/window/meetings.rs
+msgid "Stops by itself when the call ends."
+msgstr "通话结束时会自动停止。"
+
+#: src/window/meetings.rs
+msgid "Waiting for the speech detector to download"
+msgstr "正在等待语音检测器下载"
+
+#: src/window/meetings.rs
+msgid "Waiting for the speaker model to download"
+msgstr "正在等待说话人模型下载"
+
+#: src/window/meetings.rs
+msgid "The text by speaker appears here when it’s done."
+msgstr "完成后，按说话人整理的文本会显示在这里。"
+
+#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+msgid "Preparing for the Neural Engine…"
+msgstr "正在为 Neural Engine 准备…"
+
+#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#, rust-format
+msgid "Could not download: {e}"
+msgstr "无法下载：{e}"
+
+#: src/window/meetings.rs
+msgid "The transcript failed. Try Again to transcribe it once more."
+msgstr "转写失败。点按“重试”可再次转写。"
+
+#: src/window/meetings.rs
+msgid "Wavo quit while recording it. Finish transcribes what was recorded."
+msgstr "Wavo 在录制时退出了。“完成”会转写已录制的内容。"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "{length} · {app}"
+msgstr "{length} · {app}"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "{count} meeting"
+msgid_plural "{count} meetings"
+msgstr[0] "{count} 个会议"
+
+#: src/window/meetings.rs
+msgid "Delete this meeting?"
+msgstr "要删除这个会议吗？"
+
+#: src/window/meetings.rs
+msgid "Its recordings and its transcript are removed."
+msgstr "其录音和转写稿将被删除。"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Delete {count} meeting?"
+msgid_plural "Delete {count} meetings?"
+msgstr[0] "要删除 {count} 个会议吗？"
+
+#: src/window/meetings.rs
+msgid "Their recordings and their transcripts are removed."
+msgstr "它们的录音和转写稿将被删除。"
+
+#: src/window/meetings.rs
+msgid "No meetings"
+msgstr "没有会议"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "{count} meeting · {total}"
+msgid_plural "{count} meetings · {total}"
+msgstr[0] "{count} 个会议 · {total}"
+
+#: src/window/meetings.rs
+msgid "Could not read the meeting"
+msgstr "无法读取会议"
+
+#: src/window/meetings.rs
+msgid "See the log."
+msgstr "请查看日志。"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "+{count} more"
+msgstr "另有 {count} 人"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Who is {name}?"
+msgstr "{name} 是谁？"
+
+#: src/window/meetings.rs
+msgid "Name"
+msgstr "名字"
+
+#: src/window/meetings.rs
+msgid ""
+"Press Return to use this name on all of its lines. Voices with the same name "
+"are one person."
+msgstr "按 Return 键，将此名字用于其所有发言。同名的声音视为同一人。"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Could not rename: {e}"
+msgstr "无法重命名：{e}"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Dictated into {app}"
+msgstr "已听写到 {app}"
+
+#: src/window/meetings.rs
+msgid "Dictated"
+msgstr "已听写"
+
+#: src/window/meetings.rs
+#, rust-format
+msgid "Rename {name}…"
+msgstr "重命名“{name}”…"
+
+#: src/window/meetings.rs
+msgid "Your microphone was paused"
+msgstr "你的麦克风已暂停"
+
+#: src/window/meetings.rs
+msgid "No microphone"
+msgstr "无麦克风"
+
+#: src/window/meetings.rs
+msgid "The computer slept"
+msgstr "电脑进入睡眠"
+
+#: src/window/mod.rs
+msgid "General"
+msgstr "通用"
+
+#: src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "模型"
+
+#: src/window/mod.rs
+msgid "Setup"
+msgstr "配置"
+
+#: src/window/mod.rs
+#, rust-format
+msgid "{chosen} is downloading: {model} transcribes until then."
+msgstr "{chosen} 正在下载，在此之前由 {model} 识别。"
+
+#: src/window/mod.rs
+#, rust-format
+msgid "{chosen} is not on disk: {model} transcribes instead."
+msgstr "{chosen} 不在磁盘上，改用 {model} 识别。"
+
+#: src/window/mod.rs
+#, rust-format
+msgid "{chosen} is not on disk: download it again in Models."
+msgstr "{chosen} 不在磁盘上：请在“模型”中重新下载。"
+
+#: src/window/mod.rs
+msgid "Could not delete the dictations"
+msgstr "无法删除听写"
+
+#: src/window/mod.rs
+msgid "Could not delete the dictation"
+msgstr "无法删除听写"
+
+#: src/window/mod.rs
+msgid "Could not transcribe it again"
+msgstr "无法重新识别"
+
+#: src/window/mod.rs
+msgid "Could not put the previous text back"
+msgstr "无法恢复之前的文本"
+
+#: src/window/mod.rs
+msgid "Could not start recording"
+msgstr "无法开始录制"
+
+#: src/window/mod.rs
+msgid "Could not stop the recording"
+msgstr "无法停止录制"
+
+#: src/window/mod.rs
+msgid "Could not pause your microphone"
+msgstr "无法暂停你的麦克风"
+
+#: src/window/mod.rs
+msgid "Could not turn your microphone back on"
+msgstr "无法重新打开你的麦克风"
+
+#: src/window/mod.rs
+msgid "Could not finish the meeting"
+msgstr "无法完成会议"
+
+#: src/window/mod.rs
+msgid "Could not delete the meeting"
+msgstr "无法删除会议"
+
+#: src/window/mod.rs
+msgid "Could not transcribe the meeting again"
+msgstr "无法重新转写会议"
+
+#: src/window/mod.rs
+#, rust-format
+msgid "Couldn’t turn it on: {e}"
+msgstr "无法打开：{e}"
+
+#: src/window/mod.rs
+#, rust-format
+msgid "Couldn’t turn it off: {e}"
+msgstr "无法关闭：{e}"
+
+#: src/window/mod.rs
+msgid "Close Settings"
+msgstr "关闭设置"
+
+#: src/window/mod.rs
+msgid "Settings"
+msgstr "设置"
+
+#: src/window/mod.rs
+msgid "Show"
+msgstr "显示"
+
+#: src/window/models.rs
 #, rust-format
 msgid "{size} GB"
 msgstr "{size} GB"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "{size} KB"
 msgstr "{size} KB"
 
-#. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
-#: src/window.rs
-msgid ","
-msgstr ","
-
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid "{done} of {total} GB"
-msgstr "{done}/{total} GB"
+msgid " · {rate} MB/s"
+msgstr " · {rate} MB/s"
 
-#: src/window.rs
-#, rust-format
-msgid "{done} of {total} MB"
-msgstr "{done}/{total} MB"
-
-#: src/window.rs
+#: src/window/models.rs
 msgid "All languages"
 msgstr "所有语言"
 
-#: src/window.rs
-#, rust-format
-msgid "WER {wer}%"
-msgstr "WER {wer}%"
-
-#: src/window.rs
-msgid "Errors per 100 characters"
-msgstr "每 100 个字符的错误数"
-
-#: src/window.rs
-msgid "Errors per 100 words"
-msgstr "每 100 个词的错误数"
-
-#: src/window.rs
+#: src/window/models.rs
 msgid "The default model"
 msgstr "默认模型"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "The fewest errors in {lang}, but lowercase without punctuation"
 msgstr "{lang}错误最少，但全为小写且无标点"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "Best balance of accuracy and speed in {lang}"
 msgstr "{lang}准确率与速度的最佳平衡"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "No accuracy data for {lang} yet: the best general model"
 msgstr "暂无{lang}的准确率数据：最佳通用模型"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid "{n} model"
-msgid_plural "{n} models"
-msgstr[0] "{n} 个模型"
+msgid "WER {wer}%"
+msgstr "WER {wer}%"
 
-#: src/window.rs
+#: src/window/models.rs
+msgid "Errors per 100 characters"
+msgstr "每 100 个字符的错误数"
+
+#: src/window/models.rs
+msgid "Errors per 100 words"
+msgstr "每 100 个词的错误数"
+
+#: src/window/models.rs
 #, rust-format
 msgid "The speed baseline ({times})"
 msgstr "速度基准（{times}）"
 
-#: src/window.rs
-msgid "As fast as whisper-turbo"
-msgstr "与 whisper-turbo 一样快"
-
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid "{times} the speed of whisper-turbo"
-msgstr "whisper-turbo 速度的 {times}"
+msgid "As fast as {model}"
+msgstr "与 {model} 一样快"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid "{times} faster than whisper-turbo"
-msgstr "比 whisper-turbo 快 {times}"
+msgid "{times} the speed of {model}"
+msgstr "{model} 速度的 {times}"
 
-#: src/window.rs
-msgid "Search models"
-msgstr "搜索模型"
+#: src/window/models.rs
+#, rust-format
+msgid "{times} faster than {model}"
+msgstr "比 {model} 快 {times}"
 
-#: src/window.rs
+#. Translators: the languages a speech model knows.
+#: src/window/models.rs
+msgid "100 languages"
+msgstr "100 种语言"
+
+#: src/window/models.rs
+msgid "21 languages"
+msgstr "21 种语言"
+
+#: src/window/models.rs
+msgid "25 European languages"
+msgstr "25 种欧洲语言"
+
+#: src/window/models.rs
+msgid "99 languages"
+msgstr "99 种语言"
+
+#: src/window/models.rs
+msgid "Russian and English"
+msgstr "俄语和英语"
+
+#: src/window/models.rs
+msgid "Russian, English, Kazakh, Kyrgyz and Uzbek"
+msgstr "俄语、英语、哈萨克语、吉尔吉斯语和乌兹别克语"
+
+#: src/window/models.rs
+msgid "Taiwanese Mandarin and English"
+msgstr "台湾华语和英语"
+
+#: src/window/models.rs
+msgid "Ukrainian and English"
+msgstr "乌克兰语和英语"
+
+#: src/window/models.rs src/window/setup.rs
+msgid "Download"
+msgstr "下载"
+
+#: src/window/models.rs
+msgid "Use"
+msgstr "使用"
+
+#: src/window/models.rs
+msgid "In Use"
+msgstr "使用中"
+
+#: src/window/models.rs
+msgid "No model yet. Download the recommended one to start dictating."
+msgstr "还没有模型。下载推荐的模型即可开始听写。"
+
+#: src/window/models.rs
 #, rust-format
 msgid "No model recognizes {lang} well yet."
 msgstr "目前还没有能很好识别{lang}的模型。"
 
-#: src/window.rs
-msgid "Downloaded"
-msgstr "已下载"
+#: src/window/models.rs
+msgid "No model matches"
+msgstr "没有匹配的模型"
 
-#: src/window.rs
-msgid "No model yet"
-msgstr "尚无模型"
+#: src/window/models.rs
+msgid "Search models"
+msgstr "搜索模型"
 
-#: src/window.rs
-msgid "Download the recommended one below to start dictating."
-msgstr "下载下方推荐的模型即可开始听写。"
+#: src/window/models.rs
+msgid "Recommended"
+msgstr "推荐"
 
-#: src/window.rs
-msgid "Available"
-msgstr "可用"
+#: src/window/models.rs
+#, rust-format
+msgid "{text} · in use when done"
+msgstr "{text} · 完成后使用"
 
-#: src/window.rs
+#: src/window/models.rs
+msgid " · no punctuation"
+msgstr " · 无标点"
+
+#: src/window/models.rs
+msgid "Runs on the Apple Neural Engine"
+msgstr "在 Apple Neural Engine 上运行"
+
+#: src/window/models.rs
+msgid "Other models"
+msgstr "其他模型"
+
+#: src/window/models.rs
 #, rust-format
 msgid "{n} more, not measured yet"
 msgid_plural "{n} more, not measured yet"
 msgstr[0] "另有 {n} 个，尚未测量"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "{n} more, not measured in {lang}"
 msgid_plural "{n} more, not measured in {lang}"
 msgstr[0] "另有 {n} 个，未针对{lang}测量"
 
-#: src/window.rs
-msgid "Other models"
-msgstr "其他模型"
-
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "Too many errors in {lang}"
 msgstr "{lang}错误过多"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "{n} more"
 msgid_plural "{n} more"
 msgstr[0] "另有 {n} 个"
 
-#: src/window.rs
-msgid "No model matches."
-msgstr "没有匹配的模型。"
+#: src/window/models.rs
+msgid "Without punctuation"
+msgstr "无标点"
 
-#: src/window.rs
+#: src/window/models.rs
+#, rust-format
+msgid "{n} more, they write lowercase"
+msgid_plural "{n} more, they write lowercase"
+msgstr[0] "另有 {n} 个，输出全为小写"
+
+#: src/window/models.rs
+#, rust-format
+msgid "{n} on disk"
+msgid_plural "{n} on disk"
+msgstr[0] "{n} 个在磁盘上"
+
+#: src/window/models.rs
+msgid "No models on disk"
+msgstr "磁盘上没有模型"
+
+#: src/window/models.rs
+#, rust-format
+msgid "{n} model on disk"
+msgid_plural "{n} models on disk"
+msgstr[0] "磁盘上有 {n} 个模型"
+
+#: src/window/models.rs
+msgid "In use: choose another model first"
+msgstr "使用中：请先选择其他模型"
+
+#: src/window/models.rs
+msgid "In use until the dictation ends"
+msgstr "使用中，直到听写结束"
+
+#: src/window/models.rs
+msgid "Model Page"
+msgstr "模型页面"
+
+#: src/window/models.rs
+msgid "Stop Download"
+msgstr "停止下载"
+
+#: src/window/models.rs
+msgid "Retry Download"
+msgstr "重试下载"
+
+#: src/window/models.rs
+#, rust-format
+msgid "Download {n} Model"
+msgid_plural "Download {n} Models"
+msgstr[0] "下载 {n} 个模型"
+
+#: src/window/models.rs
+#, rust-format
+msgid "Stop {n} Download"
+msgid_plural "Stop {n} Downloads"
+msgstr[0] "停止 {n} 项下载"
+
+#: src/window/models.rs
 #, rust-format
 msgid "Delete {n} Model…"
 msgid_plural "Delete {n} Models…"
 msgstr[0] "删除 {n} 个模型…"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "Delete {model}?"
 msgstr "要删除 {model} 吗？"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid "It frees {size} in the Hugging Face cache. You can download it again."
-msgstr "这将释放 Hugging Face 缓存中的 {size}。你可以再次下载。"
+msgid "It frees {size} on this computer. You can download it again."
+msgstr "这将在此电脑上释放 {size}。你可以再次下载。"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "Delete {n} model?"
 msgid_plural "Delete {n} models?"
 msgstr[0] "要删除 {n} 个模型吗？"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
-msgid ""
-"They free {size} in the Hugging Face cache. You can download them again."
-msgstr "这将释放 Hugging Face 缓存中的 {size}。你可以再次下载。"
+msgid "They free {size} on this computer. You can download them again."
+msgstr "这将在此电脑上释放 {size}。你可以再次下载它们。"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "{model} is in use and stays."
 msgstr "{model} 正在使用，将保留。"
 
-#: src/window.rs
+#: src/window/models.rs
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "{models} 和 {last} 正在使用，将保留。"
 
-#: src/window.rs
-msgid "In use"
-msgstr "使用中"
+#: src/window/models.rs
+msgid "Stop the Download"
+msgstr "停止下载"
 
-#: src/window.rs
-msgid "Use"
-msgstr "使用"
+#: src/window/setup.rs
+msgid "Wavo hears you only while you hold the shortcut."
+msgstr "只有按住快捷键时，Wavo 才会听你说话。"
 
-#: src/window.rs
-msgid "In use: choose another to delete it"
-msgstr "使用中：如需删除，请选择其他模型"
+#: src/window/setup.rs
+msgid "Your system asks once. Without it, the text is only copied."
+msgstr "系统只会询问一次。未允许时，文本只会被拷贝。"
 
-#: src/window.rs
-msgid "In use until the dictation ends"
-msgstr "使用中，直到听写结束"
+#: src/window/setup.rs
+msgid ""
+"Only an administrator can allow it on this Mac: the text is only copied, "
+"paste it with ⌘V."
+msgstr "在这台 Mac 上只有管理员可以允许：文本只会被拷贝，请用 ⌘V 粘贴。"
 
-#: src/window.rs
-msgid "Delete…"
-msgstr "删除…"
+#: src/window/setup.rs
+msgid "For meetings. Without it, only your microphone is recorded."
+msgstr "用于会议。未允许时，只录制你的麦克风。"
 
-#: src/window.rs
+#: src/window/setup.rs
+msgid ""
+"The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
+"again from the apps to get here. On GNOME, the AppIndicator extension shows "
+"them."
+msgstr ""
+"桌面不显示托盘图标，因此没有 Wavo 菜单：请从应用程序中再次打开 Wavo 来到这"
+"里。在 GNOME 上，AppIndicator 扩展可以显示托盘图标。"
+
+#. Translators: a download's time left: "2m 5s left".
+#: src/window/setup.rs
 #, rust-format
-msgid " · {rate} MB/s"
-msgstr " · {rate} MB/s"
+msgid "{time} left"
+msgstr "剩余 {time}"
 
-#: src/window.rs
-msgid "Preparing for the Neural Engine…"
-msgstr "正在为 Neural Engine 准备…"
+#: src/window/setup.rs
+msgid ""
+"Hold a key, speak, let go — the text lands where you type.\n"
+"Wavo needs these to work. Come back here if something stops."
+msgstr ""
+"按住按键，说话，松开——文字就会出现在你输入的位置。\n"
+"Wavo 需要以下各项才能工作。如有功能停止，请回到这里。"
 
-#: src/window.rs
-msgid "Download"
-msgstr "下载"
+#: src/window/setup.rs
+msgid "Paste into other apps"
+msgstr "粘贴到其他 App"
 
-#: src/window.rs
-msgid "Cancel the download"
-msgstr "取消下载"
+#: src/window/setup.rs
+msgid "Hear the other side of calls"
+msgstr "听到通话中的对方"
 
-#: src/window.rs
-msgid "Open the model’s page on Hugging Face"
-msgstr "在 Hugging Face 上打开模型页面"
+#: src/window/setup.rs
+msgid "Allowed"
+msgstr "已允许"
 
-#: src/window.rs
-msgid "Recommended"
-msgstr "推荐"
+#: src/window/setup.rs
+msgid "Allow…"
+msgstr "允许…"
 
-#: src/window.rs
-msgid " · no punctuation"
-msgstr " · 无标点"
+#: src/window/setup.rs
+msgid "Open Settings…"
+msgstr "打开设置…"
 
-#: src/window.rs
-msgid "Runs on the Apple Neural Engine"
-msgstr "在 Apple Neural Engine 上运行"
+#: src/window/setup.rs
+msgid "Tray icon"
+msgstr "托盘图标"
 
-#. Translators: the languages a speech model knows.
-#: src/window.rs
-msgid "100 languages"
-msgstr "100 种语言"
+#: src/window/setup.rs
+msgid "Change…"
+msgstr "更改…"
 
-#: src/window.rs
-msgid "21 languages"
-msgstr "21 种语言"
+#: src/window/setup.rs
+msgid "Try it"
+msgstr "试一试"
 
-#: src/window.rs
-msgid "25 European languages"
-msgstr "25 种欧洲语言"
-
-#: src/window.rs
-msgid "99 languages"
-msgstr "99 种语言"
-
-#: src/window.rs
-msgid "Russian and English"
-msgstr "俄语和英语"
-
-#: src/window.rs
-msgid "Russian, English, Kazakh, Kyrgyz and Uzbek"
-msgstr "俄语、英语、哈萨克语、吉尔吉斯语和乌兹别克语"
-
-#: src/window.rs
-msgid "Taiwanese Mandarin and English"
-msgstr "台湾华语和英语"
-
-#: src/window.rs
-msgid "Ukrainian and English"
-msgstr "乌克兰语和英语"
-
-#: src/window.rs
+#. Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
+#: src/window/setup.rs
 #, rust-format
-msgid "Could not export: {e}"
-msgstr "无法导出：{e}"
+msgid "Click the field, hold {key} and speak."
+msgstr "点按输入框，按住 {key} 并说话。"
 
-#: src/window.rs
-#, rust-format
-msgid "Could not import: {e}"
-msgstr "无法导入：{e}"
+#: src/window/setup.rs
+msgid "Dictate here"
+msgstr "在此听写"
 
-#: src/window.rs
-msgid "Nothing new: all of its dictations are here"
-msgstr "没有新内容：其中的听写都已存在"
-
-#: src/window.rs
-#, rust-format
-msgid "Added {n} dictation"
-msgid_plural "Added {n} dictations"
-msgstr[0] "已添加 {n} 条听写"
-
-#: src/window.rs
-#, rust-format
-msgid " · {n} recording not copied"
-msgid_plural " · {n} recordings not copied"
-msgstr[0] " · {n} 段录音未拷贝"
-
-#: src/window.rs
-msgid "Could not open the history: see the log"
-msgstr "无法打开历史记录：请查看日志"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not read the history: {e}"
-msgstr "无法读取历史记录：{e}"
-
-#: src/window.rs
-msgid "Today"
-msgstr "今天"
-
-#: src/window.rs
-#, rust-format
-msgid "Yesterday, {date}"
-msgstr "昨天，{date}"
-
-#. Translators: seconds, short: "4.2 s".
-#: src/window.rs
-#, rust-format
-msgid "{seconds} s"
-msgstr "{seconds} 秒"
-
-#: src/window.rs
-#, rust-format
-msgid "no text · {model}"
-msgstr "无文本 · {model}"
-
-#: src/window.rs
-msgid "no text"
-msgstr "无文本"
-
-#: src/window.rs
-#, rust-format
-msgid "{n} dictation · {time}"
-msgid_plural "{n} dictations · {time}"
-msgstr[0] "{n} 条听写 · {time}"
-
-#: src/window.rs
-msgid "Its recording isn’t kept"
-msgstr "录音未保留"
-
-#: src/window.rs
-msgid "Search dictations"
-msgstr "搜索听写"
-
-#: src/window.rs
-msgid "No dictations yet: hold the shortcut and speak."
-msgstr "还没有听写：按住快捷键并说话。"
-
-#: src/window.rs
-msgid "No dictations since Wavo started: they’re kept only until it quits."
-msgstr "Wavo 启动后还没有听写：听写只保留到 Wavo 退出。"
-
-#: src/window.rs
-msgid "Nothing found"
-msgstr "未找到"
-
-#: src/window.rs
-msgid "Select a dictation to see all of its text."
-msgstr "选择一条听写以查看全部文本。"
-
-#: src/window.rs
-#, rust-format
-msgid "{n} dictation selected"
-msgid_plural "{n} dictations selected"
-msgstr[0] "已选择 {n} 条听写"
-
-#: src/window.rs
-msgid "Transcribe Again"
-msgstr "重新识别"
-
-#: src/window.rs
-msgid "Restore the Previous Text"
-msgstr "恢复之前的文本"
-
-#. Translators: minutes, short: "12 min".
-#: src/window.rs
-#, rust-format
-msgid "{minutes} min"
-msgstr "{minutes} 分钟"
-
-#. Translators: hours, short: "312 h".
-#: src/window.rs
-#, rust-format
-msgid "{hours} h"
-msgstr "{hours} 小时"
-
-#: src/window.rs
-#, rust-format
-msgid "{count} dictation · {spoken}"
-msgid_plural "{count} dictations · {spoken}"
-msgstr[0] "{count} 条听写 · {spoken}"
-
-#: src/window.rs
-msgid " · kept until Wavo quits"
-msgstr " · 保留到 Wavo 退出"
-
-#: src/window.rs
-#, rust-format
-msgid " · since {since}"
-msgstr " · 自{since}起"
-
-#: src/window.rs
-msgid "Copied to the clipboard"
-msgstr "已拷贝到剪贴板"
-
-#: src/window.rs
-msgid "The recording is gone"
-msgstr "录音已不存在"
-
-#: src/window.rs
-#, rust-format
-msgid "Could not play the recording: {e}"
-msgstr "无法播放录音：{e}"
-
-#: src/window.rs
-#, rust-format
-msgid "“{start}” and its recording are removed from the history."
-msgstr "“{start}”及其录音将从历史记录中删除。"
-
-#: src/window.rs
-#, rust-format
-msgid "“{start}” is removed from the history."
-msgstr "“{start}”将从历史记录中删除。"
-
-#: src/window.rs
-msgid "Delete this dictation?"
-msgstr "要删除这条听写吗？"
-
-#: src/window.rs
-#, rust-format
-msgid "{n} dictation and its recording are removed from the history."
-msgid_plural ""
-"{n} dictations and their recordings are removed from the history."
-msgstr[0] "{n} 条听写及其录音将从历史记录中删除。"
-
-#: src/window.rs
-#, rust-format
-msgid "{n} dictation is removed from the history."
-msgid_plural "{n} dictations are removed from the history."
-msgstr[0] "{n} 条听写将从历史记录中删除。"
-
-#: src/window.rs
-#, rust-format
-msgid "Delete {n} dictation?"
-msgid_plural "Delete {n} dictations?"
-msgstr[0] "要删除 {n} 条听写吗？"
-
-#: src/window.rs
-msgid "Stop"
-msgstr "停止"
-
-#: src/window.rs
-msgid "Play the recording"
-msgstr "播放录音"
-
-#: src/window.rs
-msgid "Copy"
-msgstr "拷贝"
-
-#: src/window.rs
-msgid "Play the Recording"
-msgstr "播放录音"
-
-#: src/window.rs
-msgid "Copy Text"
-msgstr "拷贝文本"
-
-#: src/window.rs
-msgid "Copy Recording Path"
-msgstr "拷贝录音路径"
-
-#: src/window.rs
-msgid "The models"
-msgstr "模型"
-
-#: src/window.rs
-msgid "Speech recognition on this machine"
-msgstr "在本机上进行语音识别"
-
-#: src/window.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "绘制 Wavo 界面的 UI 工具包"
-
-#: src/window.rs
-msgid "The app that inspired Wavo"
-msgstr "启发了 Wavo 的 App"
-
-#: src/window.rs
-msgid "The models’ GGUF conversions"
-msgstr "模型的 GGUF 转换版本"
-
-#: src/window.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "张量库和模型格式，由 Georgi Gerganov 等人开发"
-
-#: src/window.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window.rs
-msgid "Local dictation: hold a key, speak, and the text lands where you type."
-msgstr "本地听写：按住按键说话，文字就会出现在你输入的位置。"
-
-#: src/window.rs
-msgid "View on GitHub"
-msgstr "在 GitHub 上查看"
-
-#: src/window.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window.rs
-msgid "Acknowledgements"
-msgstr "致谢"
+#: src/window/setup.rs
+msgid "Ready when the model is downloaded"
+msgstr "模型下载完成后即可使用"
