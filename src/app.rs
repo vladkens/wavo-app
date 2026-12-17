@@ -499,7 +499,7 @@ fn failed_meeting(main: &mut Main, i: usize) {
       recording.",
       error = f.error
     ))
-    .button(&t!("Try Again"), ButtonRole::Confirm, Some(Request::RetryMeeting(f.dir.clone())))
+    .button(&t!("Try Again"), ButtonRole::Confirm, Some(Request::RetryMeeting(f.dir.clone(), None)))
     .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(f.dir)))
     .button(&t!("Later"), ButtonRole::Cancel, None);
   ask_meeting(main, alert);

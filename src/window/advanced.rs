@@ -1,18 +1,15 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! Settings › Advanced: the eight settings past General's, by what they shape: how a dictation
-//! records and lands, the HUD, the model's memory, meetings, the app's language.
+//! Settings › Advanced: the six settings past General's, by what they shape: how a dictation
+//! records and lands, the HUD, the model's memory, the app's language.
 
 use std::iter;
 
 use nimbo::{FormRow, FormStyle, Localized, Picker, Style, Tag, Ui, grow, t};
 use tracing::info;
-use wavo::hub;
 
-use super::models::{pretty, shown};
-use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
-use crate::session::label;
-use crate::settings::{Activation, HudPosition, HudStyle, language_name};
+use super::{Mark, PAGE_X, Tab, Wavo, marked};
+use crate::settings::{Activation, HudPosition, HudStyle};
 
 const ACTIVATION_HELP: Localized = t!(
   "How the hotkey records: while you hold it, from one press to the \
@@ -88,7 +85,7 @@ fn app_languages() -> Vec<Tag<'static, Option<&'static str>>> {
 
 impl Wavo {
   /// One page of titled plates: how a dictation records and lands, the HUD that shows it, the
-  /// model behind it; then meetings and the app.
+  /// model behind it; then the app.
   pub(super) fn advanced(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
     // The sections' titles keep them apart.
@@ -98,7 +95,6 @@ impl Wavo {
         ui.form_section(&fs, t!("Dictation"), |ui| self.dictation_rows(ui, &fs));
         ui.form_section(&fs, t!("HUD"), |ui| self.hud_rows(ui, &fs));
         ui.form_section(&fs, t!("Model"), |ui| self.unload_row(ui, &fs));
-        ui.form_section(&fs, t!("Meetings"), |ui| self.meeting_rows(ui, &fs));
         ui.form_section(&fs, t!("App"), |ui| self.app_language_row(ui, &fs));
       });
     });
@@ -157,84 +153,6 @@ impl Wavo {
         self.edit(move |s| s.unload_after_minutes = cur);
       }
     });
-  }
-
-  /// The meetings' model and language.
-  fn meeting_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let (labels, at) = self.meetings_models();
-    let mut picked = None;
-    ui.form_row(fs, FormRow::new(t!("Model")), |ui| {
-      picked = pick(ui, "meetings-model", &labels, at, &[0, labels.len() - 2]);
-    });
-    match picked {
-      Some(0) => self.edit(|s| s.meetings_model = None),
-      Some(i) if i + 1 == labels.len() => self.tab = Some(Tab::Models),
-      Some(i) if i <= self.found.len() => {
-        let name = self.found[i - 1].0.name;
-        info!("settings: meetings use {name}");
-        self.edit(move |s| s.meetings_model = Some(name.to_owned()));
-      }
-      _ => {}
-    }
-
-    let (langs, at) = self.meetings_languages();
-    let labels: Vec<String> = langs.iter().map(|l| l.0.clone()).collect();
-    let mut picked = None;
-    ui.form_row(fs, FormRow::new(t!("Language")), |ui| {
-      picked = pick(ui, "meetings-lang", &labels, at, &[0]);
-    });
-    if let Some(i) = picked {
-      let code = langs[i].1.clone();
-      self.edit(move |s| s.meetings_language = code.clone());
-    }
-  }
-
-  /// The meetings' model choices: Same as Dictation, the models on disk, the one chosen when it
-  /// isn't, Download More….
-  fn meetings_models(&self) -> (Vec<String>, usize) {
-    let mut labels = vec![t!("Same as Dictation").to_string()];
-    labels.extend(self.found.iter().map(|f| pretty(f.0)));
-    let at = match &self.settings.meetings_model {
-      None => 0,
-      Some(c) => {
-        let name = hub::lookup(c).ok().map(|m| m.name);
-        match self.found.iter().position(|f| name == Some(f.0.name)) {
-          Some(i) => i + 1,
-          None => {
-            labels.push(t!("{name} (not on disk)", name = shown(&label(c))));
-            labels.len() - 1
-          }
-        }
-      }
-    };
-
-    labels.push(t!("Download More…").to_string());
-    (labels, at)
-  }
-
-  /// Auto-detect and the languages of the meetings' model; the one set, when the model isn't
-  /// meant for it.
-  fn meetings_languages(&self) -> (Vec<(String, String)>, usize) {
-    let chosen = self.settings.meetings_model.as_deref().and_then(|c| hub::lookup(c).ok());
-    let model = match chosen {
-      Some(m) => self.found.iter().find(|f| f.0.name == m.name),
-      None => self.active(),
-    };
-    let codes = model.map_or(&[][..], |f| f.0.langs);
-    let mut langs: Vec<(String, String)> =
-      codes.iter().map(|c| (language_name(c), (*c).to_owned())).collect();
-    langs.sort();
-    langs.insert(0, (t!("Auto-detect").to_string(), "auto".to_owned()));
-    let Some(current) = self.settings.meetings_engine_language() else { return (langs, 0) };
-
-    if let Some(i) = langs.iter().position(|(_, c)| c.eq_ignore_ascii_case(&current)) {
-      return (langs, i);
-    }
-
-    let lang = language_name(&current);
-    langs.push((t!("{lang} (not one the model is meant for)", lang), current));
-    let at = langs.len() - 1;
-    (langs, at)
   }
 
   /// The app's language, by its own name in each: the one to go back to in any.

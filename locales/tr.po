@@ -589,7 +589,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} bağlı değil"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/advanced.rs src/window/general.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name} (diskte yok)"
@@ -1398,10 +1398,6 @@ msgstr "Gösterge"
 msgid "Model"
 msgstr "Model"
 
-#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "Toplantılar"
-
 #: src/window/advanced.rs
 msgid "App"
 msgstr "Uygulama"
@@ -1431,23 +1427,6 @@ msgstr "Modeli boşalt"
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "Dil"
-
-#: src/window/advanced.rs
-msgid "Same as Dictation"
-msgstr "Dikteyle aynı"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Download More…"
-msgstr "Daha fazla indir…"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Auto-detect"
-msgstr "Otomatik algıla"
-
-#: src/window/advanced.rs src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (model bu dil için tasarlanmadı)"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1593,7 +1572,7 @@ msgstr "Metni kopyala"
 msgid "Copy Recording Path"
 msgstr "Kayıt yolunu kopyala"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/meetings.rs
 msgid "Transcribe Again"
 msgstr "Yeniden yazıya dök"
 
@@ -1964,8 +1943,17 @@ msgid "Microphone"
 msgstr "Mikrofon"
 
 #: src/window/general.rs
+msgid "Auto-detect"
+msgstr "Otomatik algıla"
+
+#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "Klavye düzeni"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (model bu dil için tasarlanmadı)"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1977,6 +1965,10 @@ msgstr "yok"
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default} (varsayılan)"
+
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "Daha fazla indir…"
 
 #: src/window/general.rs
 #, rust-format
@@ -2105,6 +2097,10 @@ msgstr "Dökümü aç"
 msgid "Search meetings"
 msgstr "Toplantı ara"
 
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "Toplantılar"
+
 #: src/window/meetings.rs
 msgid "Recording"
 msgstr "Kaydediliyor"
@@ -2218,6 +2214,13 @@ msgstr "Wavo kayıt sırasında kapandı. “Tamamla” kaydedileni yazıya dök
 #, rust-format
 msgid "{app} · {length}"
 msgstr "{app} · {length}"
+
+#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+#. Parakeet v3".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{text} · {model}"
+msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format

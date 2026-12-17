@@ -540,10 +540,6 @@ fn advanced_shows_an_older_files_values() {
     (s.activation, s.hud_style, s.unload_after_minutes, s.hud_position),
     (Activation::HoldOrToggle, HudStyle::Gradient, Some(15), HudPosition::Top)
   );
-  assert_eq!(
-    (s.meetings_model.as_deref(), s.meetings_language.as_str()),
-    (Some("gigaam-v3"), "ru")
-  );
   let fixed = Settings::default();
   let fixed = (fixed.keep_in_clipboard, fixed.show_transcription_time, fixed.meetings_echo);
   assert_eq!((s.keep_in_clipboard, s.show_transcription_time, s.meetings_echo), fixed);
@@ -563,8 +559,6 @@ fn advanced_shows_an_older_files_values() {
     "\"Top of the screen\"",
     "\"Gradient\"",
     "\"After 15 minutes\"",
-    "\"GigaAM v3\"",
-    "\"Russian\"",
     "\"System\"",
   ] {
     assert!(tree.contains(shown), "{shown} in\n{tree}");
@@ -572,6 +566,11 @@ fn advanced_shows_an_older_files_values() {
 
   for gone in ["Keep the text on the clipboard", "Remove echo", "Check for updates"] {
     assert!(!tree.contains(gone), "{gone}: fixed");
+  }
+
+  // Meetings are transcribed as dictations are, their language detected: no model nor language.
+  for gone in ["meetings-model", "meetings-lang"] {
+    assert!(h.rect(Id::of(gone)).is_none(), "{gone}");
   }
 
   click(&mut h, Id::of("paste"));
@@ -1488,7 +1487,7 @@ fn every_page_renders() {
 /// `window-meeting-*.png`.
 #[test]
 fn every_page_renders_meetings() {
-  let home = Home::new("window-shots-meetings", &["parakeet-v3"]);
+  let home = Home::new("window-shots-meetings", &["parakeet-v3", "gigaam-v3", "whisper-turbo"]);
   let named = home.meeting(30, CALL);
   for (v, name) in [(0, "Anna"), (1, "Marco")] {
     crate::meeting::name_voice(&named, v, name).unwrap();
@@ -1589,6 +1588,17 @@ fn every_page_renders_meetings() {
     h.right_click(r.x + 40.0, r.y + r.h / 2.0);
     h.frame();
     shot(&mut h, &format!("line-menu-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+
+    // Transcribe Again in the meeting's ⋯, and as several's pull-down.
+    click(&mut h, Id::of("more"));
+    shot(&mut h, &format!("again-menu-{look}"));
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+    click_with(&mut h, Id::of(meetings::LIST).key(("row", meetings::key(&few))), CMD, false);
+    click(&mut h, Id::of(meetings::AGAIN_SEVERAL));
+    shot(&mut h, &format!("several-again-{look}"));
     h.key(NamedKey::Escape, Modifiers::empty());
     h.frame();
 
@@ -2105,7 +2115,8 @@ fn a_meeting_menu_opens_its_transcript_and_deletes_it() {
   h.frame();
   h.frame();
   let show = format!("Show in {}", nimbo::open::file_manager());
-  let bar = ["Open Transcript", show.as_str(), "Delete…"];
+  // A drawn menu has Transcribe Again's models under its title.
+  let bar = ["Open Transcript", show.as_str(), "Parakeet v3", "Delete…"];
   let items = [&["Copy Text"], &bar[..]].concat();
   click(&mut h, Id::of("more"));
   assert_eq!(menu_items(&h), bar);
@@ -2132,6 +2143,78 @@ fn a_meeting_menu_opens_its_transcript_and_deletes_it() {
   confirm(&mut h);
   let both = [Request::DeleteMeeting(newer), Request::DeleteMeeting(older)];
   assert_eq!(fake.log().requests[1..], both);
+}
+
+/// A menu's Transcribe Again: its models, each with whether it is checked.
+fn again_items(menu: &Menu<usize>) -> Vec<(String, bool)> {
+  let again = menu.items().iter().find_map(|i| match i {
+    nimbo::Item::Submenu { label, menu, .. } if label == "Transcribe Again" => Some(menu),
+    _ => None,
+  });
+  let again = again.unwrap_or_else(|| panic!("no Transcribe Again in {menu:?}"));
+  again.items().iter().map(|i| (i.label().to_owned(), i.is_on())).collect()
+}
+
+/// A meeting's ⋯ and its row's right-click have Transcribe Again: the models on disk as the
+/// Models tab ranks them, the one it was transcribed by checked. A pick transcribes it again by
+/// that one, which its subtitle then says. Several selected: none checked, in their menu and as a
+/// pull-down on their page; those that can't be (recording) are left out.
+#[test]
+fn a_meeting_is_transcribed_again_by_a_chosen_model() {
+  let home = Home::new("window-meeting-again", &["parakeet-v3", "gigaam-v3"]);
+  let older = home.meeting(90, &CALL[..2]);
+  let newer = home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.set_native_menus(true);
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let mut ranked = ["parakeet-v3", "gigaam-v3"].map(|m| hub::lookup(m).unwrap());
+  ranked.sort_by_key(|m| super::models::rank("", None, m));
+  let names = ranked.map(super::models::pretty);
+  let checked = |on: &str| names.iter().map(|n| (n.clone(), n == on)).collect::<Vec<_>>();
+  let none = names.iter().map(|n| (n.clone(), false)).collect::<Vec<_>>();
+
+  click(&mut h, Id::of("more"));
+  let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
+  assert_eq!(again_items(&menu), checked("Parakeet v3"));
+  h.frame();
+  click_with(&mut h, meeting_row(&newer), Modifiers::empty(), true);
+  let (_, menu) = h.context_menu(Some("GigaAM v3")).expect("the row's menu");
+  assert_eq!(again_items(&menu), checked("Parakeet v3"));
+  h.frame();
+  let req = Request::RetryMeeting(newer.clone(), Some("gigaam-v3".into()));
+  assert_eq!(fake.log().requests, std::slice::from_ref(&req));
+
+  // The session transcribed it again by that model.
+  let mut manifest = Manifest::load(&newer).unwrap();
+  manifest.model = Some("gigaam-v3".into());
+  manifest.save(&newer).unwrap();
+  h.app_mut().history_done(&req);
+  h.frame();
+  h.frame();
+  assert!(h.a11y().contains("· GigaAM v3\""), "{}", h.a11y());
+  click(&mut h, Id::of("more"));
+  let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
+  assert_eq!(again_items(&menu), checked("GigaAM v3"));
+  h.frame();
+
+  // Several: no check, in their menu and on their page.
+  fake.log().requests.clear();
+  click_with(&mut h, meeting_row(&older), CMD, false);
+  click_with(&mut h, meeting_row(&older), Modifiers::empty(), true);
+  let (_, menu) = h.context_menu(None).expect("the rows' menu");
+  assert_eq!(again_items(&menu), none);
+  h.frame();
+  click(&mut h, Id::of(meetings::AGAIN_SEVERAL));
+  let (_, menu) = h.context_menu(Some("Parakeet v3")).expect("the pull-down");
+  let items: Vec<(String, bool)> =
+    menu.items().iter().map(|i| (i.label().to_owned(), i.is_on())).collect();
+  assert_eq!(items, none);
+  h.frame();
+  let again = |dir: &PathBuf| Request::RetryMeeting(dir.clone(), Some("parakeet-v3".into()));
+  assert_eq!(fake.log().requests, [again(&newer), again(&older)]);
 }
 
 /// The session's meeting recording, its microphone paused or not.

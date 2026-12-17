@@ -466,7 +466,7 @@ impl Wavo {
       Request::PauseMic(false) => t!("Could not turn your microphone back on"),
       Request::FinishMeeting(_) => t!("Could not finish the meeting"),
       Request::DeleteMeeting(_) => t!("Could not delete the meeting"),
-      Request::RetryMeeting(_) => t!("Could not transcribe the meeting again"),
+      Request::RetryMeeting(..) => t!("Could not transcribe the meeting again"),
       _ => return,
     };
     let said = format!("{what}: {error}");
@@ -481,7 +481,7 @@ impl Wavo {
         self.meetings.starting = false;
         self.meetings.said = Some(said);
       }
-      Request::FinishMeeting(dir) | Request::DeleteMeeting(dir) | Request::RetryMeeting(dir) => {
+      Request::FinishMeeting(dir) | Request::DeleteMeeting(dir) | Request::RetryMeeting(dir, _) => {
         self.meetings.failed(dir, said)
       }
       _ => self.dictations.said = Some(said),
@@ -491,7 +491,7 @@ impl Wavo {
   /// A request the session did: a meeting's folder that changed is read again, though the
   /// session's status may not say so.
   pub fn history_done(&mut self, req: &Request) {
-    if let Request::FinishMeeting(_) | Request::DeleteMeeting(_) | Request::RetryMeeting(_) = req {
+    if let Request::FinishMeeting(_) | Request::DeleteMeeting(_) | Request::RetryMeeting(..) = req {
       self.meetings.changed();
     }
   }

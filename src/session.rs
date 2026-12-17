@@ -537,8 +537,9 @@ pub enum Request {
   FinishMeeting(PathBuf),
   /// A meeting's folder goes: not the one recording nor one waiting to be transcribed.
   DeleteMeeting(PathBuf),
-  /// A meeting whose transcription failed goes on from where it stopped.
-  RetryMeeting(PathBuf),
+  /// A meeting whose transcription failed goes on from where it stopped; with a model, a failed or
+  /// transcribed one is transcribed again from the start by it, its voices kept.
+  RetryMeeting(PathBuf, Option<String>),
 }
 
 enum Msg {
@@ -1106,11 +1107,13 @@ impl<O: TextOutput> Controller<O> {
 
         Ok(())
       }
-      Request::RetryMeeting(dir) => {
-        ensure!(self.failed.iter().any(|f| f.dir == dir), "{} has not failed", dir.display());
+      Request::RetryMeeting(dir, model) => {
+        let failed = self.failed.iter().any(|f| f.dir == dir);
+        ensure!(failed || model.is_some(), "{} has not failed", dir.display());
+        ensure!(!self.stopped.contains(&dir), "{} is being transcribed", dir.display());
         ensure!(!self.forget_gone(&dir), "{} is gone", dir.display());
-        meeting::retry(&dir)?;
-        info!("meeting: {} transcribed again", dir.display());
+        meeting::retry(&dir, model.as_deref())?;
+        info!("meeting: {} transcribed again by {model:?}", dir.display());
         self.failed.retain(|f| f.dir != dir);
         self.stopped.push(dir);
         Ok(())
@@ -1894,15 +1897,14 @@ impl<O: TextOutput> Controller<O> {
     true
   }
 
-  /// The model meetings are transcribed with: theirs, else the dictation's `model`, else the first
-  /// one on disk.
-  fn meeting_model(&self) -> Option<(PathBuf, Option<&'static ModelInfo>)> {
+  /// The model a meeting is transcribed with: its `own` (the one it began with, or Transcribe
+  /// Again's) while on disk, else the dictation's `model`, else the first one on disk.
+  fn meeting_model(&self, own: Option<&str>) -> Option<(PathBuf, Option<&'static ModelInfo>)> {
     let hub = &self.config.hub;
-    let chosen = self.settings.meetings_model.as_deref().or(self.settings.model.as_deref());
-    if let Some(chosen) = chosen
-      && let Ok(path) = hub.resolve(chosen)
-    {
-      return Some((path, hub::lookup(chosen).ok()));
+    for chosen in [own, self.settings.model.as_deref()].into_iter().flatten() {
+      if let Ok(path) = hub.resolve(chosen) {
+        return Some((path, hub::lookup(chosen).ok()));
+      }
     }
 
     engine::downloaded(hub).into_iter().next().map(|(info, path)| (path, Some(info)))
@@ -1917,7 +1919,11 @@ impl<O: TextOutput> Controller<O> {
     self.waits_for = None;
     while self.transcription.as_ref().is_none_or(|t| t.chunk.is_none()) && !self.meeting_next {
       let Some(dir) = self.stopped.first().cloned() else { return };
-      let Some((path, info)) = self.meeting_model() else { return };
+      let own = match &self.transcription {
+        Some(t) => t.files.manifest.model.clone(),
+        None => Manifest::load(&dir).ok().and_then(|m| m.model),
+      };
+      let Some((path, info)) = self.meeting_model(own.as_deref()) else { return };
       let Some(vad) = self.config.hub.find(engine::detector().name) else {
         self.waits_for = Some(engine::detector());
         return;
@@ -1975,7 +1981,8 @@ impl<O: TextOutput> Controller<O> {
       let loaded = if shared { &self.engine } else { &self.meeting_engine };
       let Loaded { name, info, engine, .. } = loaded.as_ref().unwrap();
       self.next_job += 1;
-      let language = self.settings.meetings_engine_language();
+      // Its language detected: a model meant for one language knows it.
+      let language = None;
       let (model, engine) = (name.clone(), engine.clone());
       let job = Job { id: self.next_job, model, info: *info, language, engine };
       job.engine.transcribe_speech(job.id, chunk.pcm.clone(), job.language.clone(), vad);
@@ -3961,17 +3968,19 @@ mod tests {
     assert_eq!(s.models.vad_jobs(), [true, false, true], "the dictation's without the detector");
   }
 
-  /// With the meetings' own model a dictation goes first too: the chunk on their engine stops after
-  /// its piece and starts over after the dictation, no word twice.
+  /// Transcribed again by another model, a meeting's chunk is on an engine of its own, and a
+  /// dictation goes first too: the chunk stops after its piece and starts over after the
+  /// dictation, no word twice.
   #[test]
   fn a_dictation_stops_a_chunk_on_the_meetings_own_engine() {
     let fake = FakeModels::new("hello there").window_ms(5000);
     let home = TempDir::new("session-meeting-own-first");
-    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
     let models = ["parakeet-v3", "gigaam-v3"];
-    let s = InProcess::start_in(home, &settings, Some(&loud(30.0)), fake, &models);
-    let gate = s.models.hold();
+    let s = InProcess::start_in(home, &no_preview(), Some(&loud(30.0)), fake, &models);
     let dir = record_meeting(&s, 7.0);
+    transcribed(&dir);
+    let (gate, before) = (s.models.hold(), s.models.runs().len());
+    s.handle.request(Request::RetryMeeting(dir.clone(), Some("gigaam-v3".into()))).unwrap();
     // The first chunk waits in its first piece meanwhile.
     s.record(0.3);
     thread::sleep(Duration::from_millis(300));
@@ -3980,8 +3989,8 @@ mod tests {
     s.update_where("the dictation's job", sent);
     drop(gate);
     assert_eq!(s.finished(1).last.unwrap().text, "hello there");
-    transcribed(&dir);
-    let runs = s.models.runs();
+    assert_eq!(transcribed(&dir).model.as_deref(), Some("gigaam-v3"));
+    let runs = s.models.runs()[before..].to_vec();
     let first = runs.iter().max().unwrap();
     assert_eq!(runs.iter().filter(|r| *r == first).count(), 2, "its first piece again: {runs:?}");
     assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME));
@@ -4016,17 +4025,34 @@ mod tests {
     assert_eq!(word_starts(&dir, Side::Them).len(), 1);
   }
 
-  /// The meetings' own model, not the dictation's, gets an engine of its own, which ends with the
-  /// meeting's text.
+  /// A meeting is transcribed by the dictation's model; Transcribe Again by another starts it over
+  /// on an engine of that model's own, which ends with it. Its voices aren't told apart again:
+  /// their turns and names stay. Only a transcribed or failed meeting is, and Try Again is for a
+  /// failed one alone.
   #[test]
-  fn another_model_transcribes_meetings_with_its_own_engine() {
-    let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
+  fn a_meeting_is_transcribed_again_by_another_model() {
     let (mic, models) = (bursts(10.0, &[0.5]), ["parakeet-v3", "gigaam-v3"]);
-    let s = InProcess::start("session-meeting-own", &settings, Some(&mic), "", &models);
-    let manifest = transcribed(&record_meeting(&s, 1.5));
+    let s = InProcess::start("session-meeting-again", &no_preview(), Some(&mic), "", &models);
+    write_wav(&s.home.path().join("system.wav"), &bursts(10.0, &[1.0]));
+    let dir = record_meeting(&s, 2.5);
+    assert_eq!(transcribed(&dir).model.as_deref(), Some("parakeet-v3"));
+    meeting::name_voice(&dir, 0, "Anna").unwrap();
+    let turns = fs::read(dir.join(meeting::TURNS)).unwrap();
+    let (diarized, loads, live) = (s.models.diarizations(), s.models.loads(), s.models.live());
+    assert!(s.handle.request(Request::RetryMeeting(dir.clone(), None)).is_err(), "not failed");
+
+    s.handle.request(Request::RetryMeeting(dir.clone(), Some("gigaam-v3".into()))).unwrap();
+    let again = s.handle.request(Request::RetryMeeting(dir.clone(), Some("parakeet-v3".into())));
+    assert!(again.is_err(), "being transcribed");
+    let manifest = transcribed(&dir);
     assert_eq!(manifest.model.as_deref(), Some("gigaam-v3"));
-    assert_eq!(s.models.loads(), 1);
-    poll("the model dropped", Duration::from_secs(10), || (s.models.live() == 0).then_some(()));
+    assert_eq!(manifest.names.get(&0).map(String::as_str), Some("Anna"));
+    assert_eq!(fs::read(dir.join(meeting::TURNS)).unwrap(), turns);
+    assert_eq!(s.models.diarizations(), diarized);
+    assert_eq!(word_starts(&dir, Side::Me), sound_starts(&dir, meeting::ME), "no word twice");
+    assert_eq!(word_starts(&dir, Side::Them), sound_starts(&dir, meeting::THEM));
+    assert_eq!(s.models.loads(), loads + 1);
+    poll("the model dropped", Duration::from_secs(10), || (s.models.live() == live).then_some(()));
   }
 
   /// Without a model a stopped meeting waits, and is transcribed once one is there.

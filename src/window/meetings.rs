@@ -20,6 +20,7 @@ use nimbo::{
   TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
+use wavo::hub::{self, ModelInfo};
 
 use super::dictations::{
   DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon, date_of,
@@ -27,7 +28,7 @@ use super::dictations::{
   list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field, show_in,
   thousands, title_block, to_second,
 };
-use super::models::{Download, size_text};
+use super::models::{Download, pretty, rank, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
@@ -39,6 +40,7 @@ pub(super) const LIST: &str = "meetings";
 pub(super) const SEARCH: &str = "meeting-search";
 const TRANSCRIPT: &str = "transcript";
 const NAME: &str = "voice-name";
+pub(super) const AGAIN_SEVERAL: &str = "again-several";
 pub(super) const VOICES: &str = "voices";
 pub(super) const MORE_VOICES: &str = "more-voices";
 /// The yellow of a search's match, as Preview's and Safari's find.
@@ -379,6 +381,8 @@ enum Act {
   Request(Request),
   /// Deleting these, asked first.
   Delete(Vec<PathBuf>),
+  /// Transcribing these again by the model of that name, those that can be.
+  Again(Vec<PathBuf>, &'static str),
 }
 
 /// The items of a meeting's menu, its row's and its bar's ⋯.
@@ -389,7 +393,28 @@ enum MeetingItem {
   Reveal,
   Finish,
   Retry,
+  /// Transcribe Again by the model of that name.
+  Again(&'static str),
   Delete,
+}
+
+/// A meeting can be transcribed again: its text is done, or failed.
+fn transcribable(l: &Listed) -> bool {
+  matches!(l.manifest.state, State::Done | State::Failed)
+}
+
+/// Transcribe Again's models, each transcribing again by it: the one `used` checked.
+fn again_menu(models: &[&'static ModelInfo], used: Option<&str>) -> Menu<MeetingItem> {
+  let item = |m: &&'static ModelInfo| {
+    Item::toggle(MeetingItem::Again(m.name), &pretty(m), used == Some(m.name))
+  };
+  Menu::new(models.iter().map(item).collect())
+}
+
+/// Transcribe Again, a submenu of [again_menu].
+fn again_item(models: &[&'static ModelInfo], used: Option<&str>, on: bool) -> Item<MeetingItem> {
+  let menu = again_menu(models, used);
+  Item::submenu(t!("Transcribe Again").as_str(), menu).enabled(on && !models.is_empty())
 }
 
 /// A meeting can go: it isn't recording, nor waiting to be transcribed or being transcribed.
@@ -398,9 +423,14 @@ fn deletable(l: &Listed, live: bool) -> bool {
 }
 
 /// A meeting's menu: Copy Text (in its row's, not beside the button in the bar's: `bar`), its
-/// transcript in the system's app, its folder; Finish an unfinished one, Try Again a failed one;
-/// Delete.
-fn meeting_menu(l: &Listed, live: bool, bar: bool) -> Menu<MeetingItem> {
+/// transcript in the system's app, its folder; Finish an unfinished one, Try Again a failed one,
+/// Transcribe Again by one of `models`; Delete.
+fn meeting_menu(
+  l: &Listed,
+  live: bool,
+  bar: bool,
+  models: &[&'static ModelInfo],
+) -> Menu<MeetingItem> {
   let done = l.manifest.state == State::Done && l.transcript;
   let mut items = Vec::new();
   if !bar {
@@ -411,27 +441,35 @@ fn meeting_menu(l: &Listed, live: bool, bar: bool) -> Menu<MeetingItem> {
     Item::button(MeetingItem::Open, t!("Open Transcript").as_str()).enabled(l.transcript),
     Item::button(MeetingItem::Reveal, &show_in()).enabled(l.dir.is_dir()),
   ]);
+  items.push(Item::Divider);
   match l.manifest.state {
     State::Interrupted | State::Recording if !live => {
-      items.extend([Item::Divider, Item::button(MeetingItem::Finish, t!("Finish").as_str())])
+      items.push(Item::button(MeetingItem::Finish, t!("Finish").as_str()))
     }
-    State::Failed => {
-      items.extend([Item::Divider, Item::button(MeetingItem::Retry, t!("Try Again").as_str())])
-    }
+    State::Failed => items.push(Item::button(MeetingItem::Retry, t!("Try Again").as_str())),
     _ => {}
   }
 
+  items.push(again_item(models, l.manifest.model.as_deref(), transcribable(l) && !live));
   let delete = Item::button(MeetingItem::Delete, t!("Delete…").as_str());
   items.extend([Item::Divider, delete.role(ButtonRole::Destructive).enabled(deletable(l, live))]);
   Menu::new(items)
 }
 
-/// The menu of a row among several selected: Copy Text and Delete, for all of them.
-fn several_menu(chosen: &[&Listed], deletes: bool) -> Menu<MeetingItem> {
+/// The menu of a row among several selected: Copy Text, Transcribe Again and Delete, for all of
+/// them.
+fn several_menu(
+  chosen: &[&Listed],
+  deletes: bool,
+  models: &[&'static ModelInfo],
+) -> Menu<MeetingItem> {
   let text = chosen.iter().any(|l| l.transcript && l.manifest.state == State::Done);
+  let again = chosen.iter().any(|l| transcribable(l));
   let delete = Item::button(MeetingItem::Delete, t!("Delete…").as_str());
   Menu::new(vec![
     Item::button(MeetingItem::Copy, t!("Copy Text").as_str()).enabled(text),
+    Item::Divider,
+    again_item(models, None, again),
     Item::Divider,
     delete.role(ButtonRole::Destructive).enabled(deletes),
   ])
@@ -445,7 +483,8 @@ fn item_act(item: MeetingItem, dirs: Vec<PathBuf>) -> Option<Act> {
     MeetingItem::Open => Act::Open(dir.join(meeting::TRANSCRIPT)),
     MeetingItem::Reveal => Act::Reveal(dir),
     MeetingItem::Finish => Act::Request(Request::FinishMeeting(dir)),
-    MeetingItem::Retry => Act::Request(Request::RetryMeeting(dir)),
+    MeetingItem::Retry => Act::Request(Request::RetryMeeting(dir, None)),
+    MeetingItem::Again(model) => Act::Again(dirs, model),
     MeetingItem::Delete => Act::Delete(dirs),
   })
 }
@@ -594,9 +633,10 @@ impl Wavo {
     };
     let dirs: Vec<PathBuf> = target.iter().map(|l| l.dir.clone()).collect();
     let deletes = self.all_deletable(&dirs);
+    let models = self.again_models();
     let menu = || match target[..] {
-      [l] => meeting_menu(l, self.live(&l.dir), false),
-      _ => several_menu(&target, deletes),
+      [l] => meeting_menu(l, self.live(&l.dir), false, &models),
+      _ => several_menu(&target, deletes, &models),
     };
     if !target.is_empty()
       && let Some(item) = ui.context_menu(r.id, menu)
@@ -664,6 +704,7 @@ impl Wavo {
   /// it under the bar.
   fn meeting_bar(&mut self, ui: &mut Ui, dir: &Path, title: impl Fn(&Self, &mut Ui)) {
     let live = self.live(dir);
+    let models = self.again_models();
     let (copy, copied) = copy_icon(ui, self.meetings.copied);
     let mut act = None;
     ui.toolbar(|ui| {
@@ -679,7 +720,8 @@ impl Wavo {
         let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
         let at =
           r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || meeting_menu(l, live, true)) {
+        let menu = || meeting_menu(l, live, true, &models);
+        if let Some(item) = ui.context_menu_at(r.id, at, menu) {
           act = item_act(item, vec![l.dir.clone()]);
         }
       });
@@ -831,7 +873,7 @@ impl Wavo {
       }
 
       let again = match state {
-        State::Failed => (t!("Try Again"), Request::RetryMeeting(dir.to_owned())),
+        State::Failed => (t!("Try Again"), Request::RetryMeeting(dir.to_owned(), None)),
         _ => (t!("Finish"), Request::FinishMeeting(dir.to_owned())),
       };
       let ui = ui.button_style(&BorderedProminentButtonStyle);
@@ -853,6 +895,14 @@ impl Wavo {
       sub = t!("{app} · {length}", app = m.tracks.them.device, length = sub);
     }
 
+    // The model it is transcribed by, as the Models tab names it.
+    if let Some(model) = &m.model {
+      let model = hub::lookup(model).map_or_else(|_| model.clone(), pretty);
+      // Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+      // Parakeet v3".
+      sub = t!("{text} · {model}", text = sub, model);
+    }
+
     title_block(ui, &title, &sub);
   }
 
@@ -865,6 +915,8 @@ impl Wavo {
     let text = chosen.iter().any(|l| l.transcript && l.manifest.state == State::Done);
     let dirs = self.meetings.chosen_dirs();
     let deletes = self.all_deletable(&dirs);
+    let again = chosen.iter().any(|l| transcribable(l));
+    let models = self.again_models();
     let title = tn!("{count} meeting", "{count} meetings", n, count = thousands(n));
     let (copy, copied) = copy_icon(ui, self.meetings.copied);
     let mut act = None;
@@ -872,6 +924,14 @@ impl Wavo {
       let ui2 = ui.a11y_label(&copied).disabled(!text);
       if Button::new(t!("Copy Text").as_str()).icon(copy).show(ui2.id("copy-several")).clicked {
         act = Some(Act::Copy(dirs.clone()));
+      }
+
+      // A pull-down of the models, as the menus' submenu.
+      let ui2 = ui.disabled(!again || models.is_empty());
+      let r = ui2.id(AGAIN_SEVERAL).button(t!("Transcribe Again").as_str());
+      let at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+      if let Some(item) = ui.context_menu_at(r.id, at, || again_menu(&models, None)) {
+        act = item_act(item, dirs.clone());
       }
 
       let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
@@ -921,7 +981,27 @@ impl Wavo {
         self.shell.history(req);
       }
       Act::Delete(dirs) => self.ask_delete_meetings(dirs),
+      Act::Again(dirs, model) => {
+        self.meetings.error = None;
+        let list = self.meetings.list.iter();
+        let again: Vec<PathBuf> = list
+          .filter(|l| dirs.contains(&l.dir) && transcribable(l))
+          .map(|l| l.dir.clone())
+          .collect();
+        for dir in again {
+          self.shell.history(Request::RetryMeeting(dir, Some(model.to_owned())));
+        }
+      }
     }
+  }
+
+  /// The models on disk a meeting can be transcribed again by, as the Models tab ranks them for
+  /// the dictation's language.
+  fn again_models(&self) -> Vec<&'static ModelInfo> {
+    let lang = self.settings.engine_language().unwrap_or_default();
+    let mut models: Vec<&'static ModelInfo> = self.found.iter().map(|f| f.0).collect();
+    models.sort_by_key(|m| rank(&lang, None, m));
+    models
   }
 
   /// Under the list: a note about the meetings for a while, else what they come to; the list's ⋯

@@ -587,7 +587,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} 未连接"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/advanced.rs src/window/general.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name}（不在磁盘上）"
@@ -1388,10 +1388,6 @@ msgstr "悬浮窗"
 msgid "Model"
 msgstr "模型"
 
-#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "会议"
-
 #: src/window/advanced.rs
 msgid "App"
 msgstr "App"
@@ -1421,23 +1417,6 @@ msgstr "释放模型"
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "语言"
-
-#: src/window/advanced.rs
-msgid "Same as Dictation"
-msgstr "与听写相同"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Download More…"
-msgstr "下载更多…"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Auto-detect"
-msgstr "自动检测"
-
-#: src/window/advanced.rs src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang}（此模型不适用）"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1581,7 +1560,7 @@ msgstr "拷贝文本"
 msgid "Copy Recording Path"
 msgstr "拷贝录音路径"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/meetings.rs
 msgid "Transcribe Again"
 msgstr "重新识别"
 
@@ -1930,8 +1909,17 @@ msgid "Microphone"
 msgstr "麦克风"
 
 #: src/window/general.rs
+msgid "Auto-detect"
+msgstr "自动检测"
+
+#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "输入法"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang}（此模型不适用）"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1943,6 +1931,10 @@ msgstr "无"
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default}（默认）"
+
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "下载更多…"
 
 #: src/window/general.rs
 #, rust-format
@@ -2070,6 +2062,10 @@ msgstr "打开转写稿"
 msgid "Search meetings"
 msgstr "搜索会议"
 
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "会议"
+
 #: src/window/meetings.rs
 msgid "Recording"
 msgstr "正在录制"
@@ -2183,6 +2179,13 @@ msgstr "Wavo 在录制时退出了。“完成”会转写已录制的内容。"
 #, rust-format
 msgid "{app} · {length}"
 msgstr "{app} · {length}"
+
+#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+#. Parakeet v3".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{text} · {model}"
+msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format

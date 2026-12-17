@@ -590,7 +590,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} ist nicht verbunden"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/advanced.rs src/window/general.rs
+#: src/menu.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name} (nicht vorhanden)"
@@ -1407,10 +1407,6 @@ msgstr "Anzeige"
 msgid "Model"
 msgstr "Modell"
 
-#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "Meetings"
-
 #: src/window/advanced.rs
 msgid "App"
 msgstr "App"
@@ -1440,23 +1436,6 @@ msgstr "Modell entladen"
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "Sprache"
-
-#: src/window/advanced.rs
-msgid "Same as Dictation"
-msgstr "Wie beim Diktat"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Download More…"
-msgstr "Weitere laden…"
-
-#: src/window/advanced.rs src/window/general.rs
-msgid "Auto-detect"
-msgstr "Automatisch erkennen"
-
-#: src/window/advanced.rs src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (nicht für dieses Modell gedacht)"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1602,7 +1581,7 @@ msgstr "Text kopieren"
 msgid "Copy Recording Path"
 msgstr "Pfad der Aufnahme kopieren"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/meetings.rs
 msgid "Transcribe Again"
 msgstr "Erneut transkribieren"
 
@@ -1977,8 +1956,17 @@ msgid "Microphone"
 msgstr "Mikrofon"
 
 #: src/window/general.rs
+msgid "Auto-detect"
+msgstr "Automatisch erkennen"
+
+#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "Tastaturlayout"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (nicht für dieses Modell gedacht)"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1990,6 +1978,10 @@ msgstr "keins"
 #, rust-format
 msgid "{default} (default)"
 msgstr "{default} (Standard)"
+
+#: src/window/general.rs
+msgid "Download More…"
+msgstr "Weitere laden…"
 
 #: src/window/general.rs
 #, rust-format
@@ -2117,6 +2109,10 @@ msgstr "Transkript öffnen"
 msgid "Search meetings"
 msgstr "Meetings durchsuchen"
 
+#: src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "Meetings"
+
 #: src/window/meetings.rs
 msgid "Recording"
 msgstr "Aufnahme"
@@ -2235,6 +2231,13 @@ msgstr ""
 #, rust-format
 msgid "{app} · {length}"
 msgstr "{app} · {length}"
+
+#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
+#. Parakeet v3".
+#: src/window/meetings.rs
+#, rust-format
+msgid "{text} · {model}"
+msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format
