@@ -783,6 +783,7 @@ enum RowItem {
 enum ListItem {
   Export,
   Import,
+  Reveal,
   DeleteAll,
 }
 
@@ -858,10 +859,16 @@ fn several_menu(chosen: &[&Entry], transcribes: bool, busy: bool) -> Menu<RowIte
   ])
 }
 
-/// The list's own: Export and Import, off while the history is kept until Wavo quits, and
-/// Delete All, off with none saved; while they are kept, it deletes the saved ones the list
-/// doesn't show, and says how many.
-fn list_menu(in_memory: bool, transfers: (bool, bool), saved: usize) -> Menu<ListItem> {
+/// The list's own: Export and Import, off while the history is kept until Wavo quits; the
+/// recordings' folder in the file manager, off while there is none; and Delete All, off with
+/// none saved; while they are kept, it deletes the saved ones the list doesn't show, and says
+/// how many.
+fn list_menu(
+  in_memory: bool,
+  transfers: (bool, bool),
+  folder: bool,
+  saved: usize,
+) -> Menu<ListItem> {
   let mut items = Vec::new();
   if in_memory {
     let why = t!("Not available while dictations are kept until Wavo quits");
@@ -883,6 +890,7 @@ fn list_menu(in_memory: bool, transfers: (bool, bool), saved: usize) -> Menu<Lis
   items.extend([
     export.enabled(!in_memory && !transfers.0),
     import.enabled(!in_memory && !transfers.1),
+    Item::button(ListItem::Reveal, &show_in()).enabled(folder),
     Item::Divider,
     all.role(ButtonRole::Destructive).enabled(saved > 0),
   ]);
@@ -1391,11 +1399,15 @@ impl Wavo {
       self.shell.reveal(file);
     }
 
-    let in_memory = self.dictations.in_memory;
-    let menu = || list_menu(in_memory, transfers, self.count_saved());
+    let (in_memory, folder) = (self.dictations.in_memory, self.home.join(RECORDINGS_DIR));
+    let menu = || list_menu(in_memory, transfers, folder.is_dir(), self.count_saved());
     let act = match ui.context_menu_at(Id::of("dictations-more"), at, menu) {
       Some(ListItem::Export) => Some(Act::Export),
       Some(ListItem::Import) => Some(Act::Import),
+      Some(ListItem::Reveal) => {
+        self.shell.reveal(&folder);
+        None
+      }
       Some(ListItem::DeleteAll) => Some(Act::DeleteAll),
       None => None,
     };

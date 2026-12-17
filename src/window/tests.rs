@@ -1937,7 +1937,8 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   assert!(tree.contains("\"2 dictations · 4s\""), "{tree}");
   assert!(tree.contains(" KB · since "), "{tree}");
   click(&mut h, Id::of("dictations-more"));
-  let items = ["Export All Dictations…", "Import Dictations…", "Delete All Dictations…"];
+  let show = dictations::show_in();
+  let items = ["Export All Dictations…", "Import Dictations…", &show, "Delete All Dictations…"];
   assert_eq!(menu_items(&h), items);
   h.click_menu_item("Export All Dictations…");
   h.frame();
@@ -1955,9 +1956,16 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   h.frame();
   assert!(h.a11y().contains("Exported 3 KB"), "{}", h.a11y());
   click(&mut h, Id::of(("dictations-more", "link")));
-  assert_eq!(fake.log().revealed, [archive]);
+  assert_eq!(fake.log().revealed, std::slice::from_ref(&archive));
   h.wait(Duration::from_secs(13));
   assert!(h.a11y().contains("\"2 dictations · 4s\""), "the totals back: {}", h.a11y());
+
+  // The recordings' folder in the file manager.
+  click(&mut h, Id::of("dictations-more"));
+  h.click_menu_item(&show);
+  h.frame();
+  let recordings = home.dir.path().join(crate::history::RECORDINGS_DIR);
+  assert_eq!(fake.log().revealed, [archive, recordings]);
 
   click(&mut h, Id::of("dictations-more"));
   h.click_menu_item("Delete All Dictations…");
@@ -1991,7 +1999,8 @@ fn the_list_foot_says_what_waits() {
   let mut h = home.harness(&fake, settings);
   click(&mut h, Id::of("dictations-more"));
   let off = "Not available while dictations are kept until Wavo quits";
-  let items = ["Export All Dictations…", "Import Dictations…", "Delete 2 Saved Dictations…"];
+  let show = dictations::show_in();
+  let items = ["Export All Dictations…", "Import Dictations…", &show, "Delete 2 Saved Dictations…"];
   assert_eq!(menu_items(&h), items);
   assert!(h.a11y().contains(off), "{}", h.a11y());
   h.click_menu_item("Export All Dictations…");
