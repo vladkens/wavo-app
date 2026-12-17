@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use nimbo::autostart::State as Autostart;
 use nimbo::{
   Align, BorderedProminentButtonStyle, ButtonConfiguration, ButtonStyle, ControlSize, Dim, FormRow,
-  FormStyle, Hotkey, Icon, Id, LinePattern, Localized, Png, Section, Style, Tag, TextStyle, Tone,
-  Ui, grow, px, t,
+  FormStyle, Hotkey, Icon, Id, Localized, Png, Section, Style, Tag, TextStyle, Tone, Ui, grow, px,
+  t,
 };
 use tracing::info;
 use wavo::hub::{self, ModelInfo};
@@ -631,8 +631,8 @@ impl Wavo {
     let whole = Style::new().w(Dim::Rigid);
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      let about = t!("About {name}", name);
-      if ui.button_style(&QuietLink).help(&about).id("version").button(line.as_str()).clicked {
+      // As the links beside it: no tip, no underline.
+      if ui.button_style(&QuietLink).id("version").button(line.as_str()).clicked {
         self.shell.about();
       }
 
@@ -671,17 +671,13 @@ fn foot_text(ui: &Ui) -> TextStyle {
   TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1)
 }
 
-/// The version line's look: the foot's text, underlined under the pointer; a link all the same,
-/// the pointing hand over it.
+/// The version line's look: the foot's text, the pointing hand over it as over the links beside
+/// it.
 struct QuietLink;
 
 impl ButtonStyle for QuietLink {
   fn make_body(&self, ui: &mut Ui<'_>, mut c: ButtonConfiguration<'_>) {
-    let mut s = foot_text(ui);
-    if c.is_hovered() {
-      s = s.underline(LinePattern::Solid);
-    }
-
+    let s = foot_text(ui);
     ui.row(Style::new().align(Align::Start, Align::Center), |ui| c.label(ui, s));
   }
 }
