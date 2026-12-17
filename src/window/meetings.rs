@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use nimbo::a11y::Role;
 use nimbo::{
-  Align, BorderedProminentButtonStyle, Button, ButtonRole, CMD, Cursor, Font, Icon, Id, Item, Key,
-  List, Menu, NamedKey, Point, Rect, Selection, Style, TextStyle, ToolbarItemPlacement, Ui,
-  UnitPoint, Weight, alpha, grow, px, t, tn,
+  Align, BorderedProminentButtonStyle, Button, ButtonRole, CMD, ControlSize, Cursor, Font, Icon,
+  Id, Item, Key, List, Menu, NamedKey, Point, Rect, Selection, Style, TextStyle,
+  ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub::{self, ModelInfo};
@@ -45,6 +45,8 @@ const NAME: &str = "voice-name";
 pub(super) const AGAIN_SEVERAL: &str = "again-several";
 pub(super) const VOICES: &str = "voices";
 pub(super) const MORE_VOICES: &str = "more-voices";
+pub(super) const PREVIOUS_LINE: &str = "previous-line";
+pub(super) const NEXT_LINE: &str = "next-line";
 /// How long a note about the whole list stands under it.
 const NOTE_TIME: Duration = Duration::from_secs(6);
 /// How far a voice's ground and a line's (a match's, a dictation's) reach past its text, which
@@ -97,6 +99,22 @@ enum Row {
   Part(usize),
 }
 
+/// The naming popover's: the voices named (one name, one person: all of its voices), what it
+/// points at, and the line of theirs it quotes, marked in the transcript.
+struct Naming {
+  voices: Vec<u32>,
+  /// A chip in the strip (or "+N more"), a turn's name or a line in the transcript.
+  anchor: Id,
+  /// The part quoted.
+  line: usize,
+  /// It points into the transcript: at the turn of each line it moves to.
+  inline: bool,
+  /// The line is being scrolled to the transcript's middle.
+  reveal: bool,
+  /// It moves to the line's turn, the line in view.
+  follow: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Meetings {
   home: PathBuf,
@@ -115,9 +133,8 @@ pub(super) struct Meetings {
   found_for: Option<(String, u64)>,
   pub(super) selected: Selection,
   open: Option<Open>,
-  /// The voices being named (one name, one person: all of its voices) with what the popover
-  /// points at, and the name typed.
-  naming: Option<(Vec<u32>, Id)>,
+  /// The voices being named and the line of theirs the popover quotes, and the name typed.
+  naming: Option<Naming>,
   name: String,
   /// The popover of the voices past the strip's lines.
   more: bool,
@@ -358,6 +375,22 @@ pub(super) fn chip_id(p: &Person) -> Id {
 
 pub(super) fn part_id(key: u64, part: usize) -> Id {
   Id::of(("part", key, part))
+}
+
+/// The id of the name over a turn that starts at part `part`.
+pub(super) fn who_id(key: u64, part: usize) -> Id {
+  Id::of(("who", key, part))
+}
+
+/// The part that starts the turn of part `part`, its person's name over it: the first of the
+/// lines they say in a row up to it, `by` saying who says each.
+fn turn_of(by: &[Option<usize>], part: usize) -> usize {
+  let mut first = part;
+  while first > 0 && by[first - 1] == by[part] {
+    first -= 1;
+  }
+
+  first
 }
 
 // MARK: Acts
@@ -1088,7 +1121,7 @@ impl Wavo {
           for (p, &w) in o.people[at..at + n].iter().zip(&widths[at..]) {
             let id = chip_id(p);
             let named = !p.voices.is_empty();
-            let on = named && (ui.hovered(id) || m.naming.as_ref().is_some_and(|n| n.1 == id));
+            let on = named && (ui.hovered(id) || m.naming.as_ref().is_some_and(|n| n.anchor == id));
             let s = Style::new().pads([3.0, CHIP_X, 3.0, CHIP_X]).gap(5.0).radius(6.0);
             let s = if on { s.bg(fill) } else { s };
             let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
@@ -1171,14 +1204,16 @@ impl Wavo {
     }
 
     if let Some((voices, anchor)) = clicked {
-      self.name_voices(voices, anchor);
+      self.name_voices(voices, anchor, None);
     }
   }
 
-  /// Opens the popover that names `voices` at `anchor`, or closes it when it is open there.
-  fn name_voices(&mut self, voices: Vec<u32>, anchor: Id) {
+  /// Opens the popover that names `voices` at `anchor`, or closes it when it is open there: at
+  /// `line`, one of theirs, where it points into the transcript; from the strip at their first,
+  /// scrolled to.
+  fn name_voices(&mut self, voices: Vec<u32>, anchor: Id, line: Option<usize>) {
     let m = &mut self.meetings;
-    if m.naming.as_ref().is_some_and(|n| n.0 == voices && n.1 == anchor) {
+    if m.naming.as_ref().is_some_and(|n| n.voices == voices && n.anchor == anchor) {
       m.naming = None;
       return;
     }
@@ -1186,33 +1221,50 @@ impl Wavo {
     let Some(o) = &m.open else { return };
     let given = o.manifest.names.iter().find(|(v, _)| voices.contains(v)).map(|(_, n)| n);
     m.name = given.cloned().unwrap_or_default();
-    (m.naming, m.more, m.name_error) = (Some((voices, anchor)), false, None);
+    let person = o.people.iter().position(|p| p.voices == voices);
+    let first = || o.by.iter().position(|&b| b.is_some() && b == person).unwrap_or(0);
+    let inline = line.is_some();
+    let line = line.unwrap_or_else(first);
+    let naming = Naming { voices, anchor, line, inline, reveal: !inline, follow: false };
+    (m.naming, m.more, m.name_error) = (Some(naming), false, None);
   }
 
-  /// The popover that names the voices being named: what they said most at once, the name,
-  /// Return.
+  /// The popover that names the voices being named: the line of theirs it is at, with ‹ and ›
+  /// to the one before and after where they have more, the name, Return.
   fn name_popover(&mut self, ui: &mut Ui) {
     let m = &mut self.meetings;
-    let (Some((voices, anchor)), Some(o)) = (m.naming.clone(), &m.open) else { return };
-    let Some(p) = o.people.iter().find(|p| p.voices == voices) else {
+    let (Some(n), Some(o)) = (&mut m.naming, &m.open) else { return };
+    let Some(person) = o.people.iter().position(|p| p.voices == n.voices) else {
       m.naming = None;
       return;
     };
 
     let t = ui.theme();
-    let said = o.parts.iter().filter_map(|p| match p {
-      Part::Said { speaker: Some(s), text, .. } if voices.contains(s) => Some(text),
+    // Their lines, across all of their voices, and the one quoted.
+    let lines: Vec<usize> = (0..o.by.len()).filter(|&i| o.by[i] == Some(person)).collect();
+    let at = lines.partition_point(|&l| l < n.line).min(lines.len().saturating_sub(1));
+    n.line = lines.get(at).copied().unwrap_or(n.line);
+    let quote = match o.parts.get(n.line) {
+      Some(Part::Said { text, .. }) => Some(crate::history::shorten(text, 120)),
       _ => None,
-    });
-    let quote = said.max_by_key(|text| text.len()).map(|q| crate::history::shorten(q, 120));
-    let (mut shown, mut done, mut cancelled, name) = (true, false, false, p.name.clone());
+    };
+    let (voices, anchor, name) = (n.voices.clone(), n.anchor, o.people[person].name.clone());
+    let (mut shown, mut done, mut cancelled, mut step) = (true, false, false, None);
     let (field, error) = (&mut m.name, m.name_error.clone());
     ui.popover(anchor, &mut shown, |ui| {
       ui.col(Style::new().w(px(282.0)).gap(6.0), |ui| {
         ui.text(t!("Who is {name}?", name), TextStyle::new(t.bold(), t.text()));
         if let Some(q) = &quote {
           let s = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(3);
-          ui.text(format!("“{q}”"), s);
+          if lines.len() < 2 {
+            ui.text(format!("“{q}”"), s);
+          } else {
+            let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Start);
+            ui.row(row, |ui| {
+              ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.text(format!("“{q}”"), s));
+              step = line_steps(ui, at, lines.len());
+            });
+          }
         }
 
         ui.el(Style::new().h(px(4.0)));
@@ -1230,6 +1282,13 @@ impl Wavo {
     });
     // Escape in the field: the popover leaves it to the field.
     shown &= !cancelled;
+    // ‹ or ›: the line before or after, scrolled to; the popover in the transcript goes along.
+    let to = step.and_then(|s| at.checked_add_signed(s)).and_then(|i| lines.get(i));
+    if let (Some(&line), Some(n)) = (to, &mut m.naming) {
+      (n.line, n.reveal, n.follow) = (line, true, n.inline);
+      ui.request_frame();
+    }
+
     if done {
       let name = m.name.trim().to_owned();
       let failed = m.open.as_ref().and_then(|o| {
@@ -1255,7 +1314,8 @@ impl Wavo {
   /// The text by turns: who speaks and when, a name to click to name the voice, over the lines
   /// they say in a row, each with its menu; a dictation in a box saying where it went; a pause,
   /// a sleep or no microphone as a line of its own. Only the rows in view are built. A search's
-  /// matches marked, its first line on a yellow ground, scrolled to.
+  /// matches marked, its first line on a yellow ground, scrolled to; the line the naming popover
+  /// quotes on a soft one.
   fn transcript(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let m = &mut self.meetings;
@@ -1278,7 +1338,8 @@ impl Wavo {
     let found = m.hit_line.filter(|f| f.0 == o.key).and_then(|f| f.1);
     let (area, rows) = (Id::of((TRANSCRIPT, o.key)), Id::of(("rows", o.key)));
     let fill = alpha(t.text(), 0.08);
-    let naming = m.naming.as_ref().map(|n| n.1);
+    let naming = m.naming.as_ref().map(|n| n.anchor);
+    let quoted = m.naming.as_ref().map(|n| n.line);
     let head = TextStyle::new(t.bold().size(13.0), t.text()).line_limit(1);
     let when = TextStyle::new(t.font().size(13.0), t.secondary()).nowrap();
     let body = body(ui);
@@ -1299,7 +1360,7 @@ impl Wavo {
           match o.rows[i] {
             Row::Head { person, part } => {
               let p = &o.people[person];
-              let id = Id::of(("who", o.key, part));
+              let id = who_id(o.key, part);
               let named = !p.voices.is_empty();
               let top = if i == 0 { 0.0 } else { TURN_GAP };
               let line = Style::new().pads([top, BOX_X, 0.0, BOX_X - 4.0]);
@@ -1315,7 +1376,7 @@ impl Wavo {
               if named {
                 ui.a11y_label(&p.name).a11y(id, Role::Button);
                 if ui.clicked(id) {
-                  clicked = Some((p.voices.clone(), id));
+                  clicked = Some((p.voices.clone(), id, part));
                 }
               }
             }
@@ -1330,10 +1391,11 @@ impl Wavo {
                 };
                 let pad = if dictation.is_some() { 7.0 } else { 2.0 };
                 let s = Style::new().w(grow()).pads([pad, BOX_X, pad, BOX_X]).gap(2.0);
-                let s = match (found == Some(part), dictation) {
-                  (true, _) => s.bg(alpha(MARK, 0.22)).radius(6.0),
-                  (false, Some(_)) => s.bg(alpha(t.text(), 0.05)).radius(8.0),
-                  (false, None) => s,
+                let s = match (found == Some(part), quoted == Some(part), dictation) {
+                  (true, ..) => s.bg(alpha(MARK, 0.22)).radius(6.0),
+                  (false, true, _) => s.bg(fill).radius(6.0),
+                  (false, false, Some(_)) => s.bg(alpha(t.text(), 0.05)).radius(8.0),
+                  (false, false, None) => s,
                 };
                 // The line's whole box selects its text, from the nearest character.
                 ui.col(Style::new().w(grow()).pads([top, 0.0, 0.0, 0.0]), |ui| {
@@ -1385,20 +1447,20 @@ impl Wavo {
       );
     });
 
-    // The first match in view: its turn built, then the line in the middle.
+    // The first match in view.
     if m.reveal {
-      let row = found.and_then(|f| o.rows.iter().position(|r| *r == Row::Part(f)));
-      match (row, found.and_then(|f| ui.rect(part_id(o.key, f))), ui.scroll(area)) {
-        (None, ..) => m.reveal = false,
-        (Some(_), Some(r), Some(sc)) => {
-          let y = r.y - sc.viewport.y + sc.offset.y;
-          ui.reveal(area, Rect::new(0.0, y, r.w, r.h), Some(UnitPoint::CENTER));
-          m.reveal = false;
-        }
-        (Some(row), ..) => {
-          ui.reveal_item(rows, row, Some(UnitPoint::CENTER));
-          ui.request_frame();
-        }
+      m.reveal = found.is_some_and(|f| !reveal_line(ui, o, area, rows, f));
+    }
+
+    // The line the naming popover quotes, in view; then the popover in the transcript points at
+    // its turn.
+    if let Some(n) = &mut m.naming {
+      if n.follow {
+        follow(ui, o, area, n);
+      }
+
+      if n.reveal && reveal_line(ui, o, area, rows, n.line) {
+        n.reveal = false;
       }
     }
 
@@ -1408,12 +1470,14 @@ impl Wavo {
           ui.clipboard().write(text.as_str().into());
         }
       }
-      Some((LineAct::Name, part, Some(voices))) => clicked = Some((voices, part_id(o.key, part))),
+      Some((LineAct::Name, part, Some(voices))) => {
+        clicked = Some((voices, part_id(o.key, part), part))
+      }
       _ => {}
     }
 
-    if let Some((voices, anchor)) = clicked {
-      self.name_voices(voices, anchor);
+    if let Some((voices, anchor, line)) = clicked {
+      self.name_voices(voices, anchor, Some(line));
     }
 
     self.name_popover(ui);
@@ -1438,6 +1502,76 @@ impl Wavo {
 enum LineAct {
   Copy,
   Name,
+}
+
+/// Brings part `part`'s line to the middle of the transcript `area`, its rows `rows`: its row
+/// built first, then the line centred. Whether it is done.
+fn reveal_line(ui: &mut Ui, o: &Open, area: Id, rows: Id, part: usize) -> bool {
+  let Some(row) = o.rows.iter().position(|r| *r == Row::Part(part)) else { return true };
+  match (ui.rect(part_id(o.key, part)), ui.scroll(area)) {
+    (Some(r), Some(sc)) => {
+      let y = r.y - sc.viewport.y + sc.offset.y;
+      ui.reveal(area, Rect::new(0.0, y, r.w, r.h), Some(UnitPoint::CENTER));
+      true
+    }
+    _ => {
+      ui.reveal_item(rows, row, Some(UnitPoint::CENTER));
+      ui.request_frame();
+      false
+    }
+  }
+}
+
+/// The naming popover `n` in the transcript `area` moves to its line's turn, the name over it,
+/// once the line is scrolled to: to the line itself where the name is out of view (a long
+/// turn). Sooner where what it points at is gone, scrolled away, to what of the two is built.
+fn follow(ui: &Ui, o: &Open, area: Id, n: &mut Naming) {
+  let (head, line) = (who_id(o.key, turn_of(&o.by, n.line)), part_id(o.key, n.line));
+  let view = ui.scroll(area).map(|sc| sc.viewport);
+  let shows = |id: Id| match (ui.rect(id), view) {
+    (Some(r), Some(v)) => r.y >= v.y && r.y + r.h <= v.y + v.h,
+    _ => false,
+  };
+  match (n.reveal, ui.rect(n.anchor)) {
+    (false, _) => (n.anchor, n.follow) = (if shows(head) { head } else { line }, false),
+    (true, None) => {
+      if let Some(id) = [head, line].into_iter().find(|&id| ui.rect(id).is_some()) {
+        n.anchor = id;
+      }
+    }
+    (true, Some(_)) => {}
+  }
+}
+
+/// "‹ 2 of 5 ›" in the naming popover: which of a person's `count` lines it quotes, `at` from
+/// 0, between the buttons to the one before and after, disabled at the ends. -1 or 1 when one
+/// is clicked.
+fn line_steps(ui: &mut Ui, at: usize, count: usize) -> Option<isize> {
+  let t = ui.theme();
+  let s = TextStyle::new(t.font().size(12.0), t.secondary()).nowrap();
+  let of = |line: usize| {
+    // Translators: which of a person's lines the popover that names them quotes: "2 of 5".
+    t!("{line} of {count}", line = thousands(line), count = thousands(count))
+  };
+  // As wide as the widest, so the buttons stay where they are; as high as the quote's first
+  // line, the buttons centred on it.
+  let (w, h) = (ui.measure(&of(count), s), ui.line_height(s));
+  let mut step = None;
+  ui.row(Style::new().h(px(h)).align(Align::Start, Align::Center), |ui| {
+    let ui2 = ui.control_size(ControlSize::Small).disabled(at == 0);
+    let back = ui2.a11y_label(&t!("Previous Line")).id(PREVIOUS_LINE);
+    if icon_button(back, Icon::CHEVRON_LEFT).clicked {
+      step = Some(-1);
+    }
+
+    ui.row(Style::new().w(px(w)).align(Align::Center, Align::Center), |ui| ui.text(of(at + 1), s));
+    let ui2 = ui.control_size(ControlSize::Small).disabled(at + 1 == count);
+    let on = ui2.a11y_label(&t!("Next Line")).id(NEXT_LINE);
+    if icon_button(on, Icon::CHEVRON_RIGHT).clicked {
+      step = Some(1);
+    }
+  });
+  step
 }
 
 /// Row `i`'s line no one says, in `style`: a turn's space above.
