@@ -441,59 +441,82 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
-/// The app's icon and name in the sidebar's bar, big: between the window's buttons and the gear,
-/// clear of both in the narrowest sidebar and narrower; at the bar's start without the buttons
-/// (off macOS). With `WAVO_SHOTS` set, written there as `window-logo-*.png`.
+/// The window `w` wide, its sidebar `side` of it, from the start: the sidebar's width as laid
+/// out.
+fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {
+  let size = h.size();
+  h.app_mut().side = side / w;
+  h.resize(nimbo::Size::new(w, size.h), 2.0);
+  h.frame();
+  h.frame();
+  h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET
+}
+
+/// wavo's wordmark in the sidebar's bar: centred between the window's buttons and the gear,
+/// clear of both, 30 high where there is room and lower in proportion where there isn't, never
+/// squashed; at the bar's start without the buttons (off macOS); read as "Wavo".
 #[test]
 fn the_logo_sits_between_the_buttons_and_the_gear() {
   let home = Home::new("window-logo", &["parakeet-v3"]);
   let fake = Fake::default();
-  let mut h = home.harness(&fake, Settings::default());
-  let size = h.size();
-  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
-  h.frame();
-  h.frame();
-  let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
-  let lights = mac_titlebar("Wavo", false).buttons.unwrap();
-  let (start, end) = (lights.x + lights.w, gear.x);
-  assert!(logo.x >= start + 8.0 && logo.x + logo.w <= end - 8.0, "{logo:?} {lights:?} {gear:?}");
-  let mid = logo.x + logo.w / 2.0;
-  assert!((mid - (start + end) / 2.0).abs() < 8.0, "centred: {logo:?} {lights:?} {gear:?}");
-  assert!(logo.h >= 32.0, "big: {logo:?}");
-  assert!(h.a11y().contains("\"Wavo\""), "Wavo, not Wavo Dev: {}", h.a11y());
-  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
-  let shot = |h: &mut Harness<Wavo>, name: &str| {
-    if let Some(dir) = &dir {
-      std::fs::create_dir_all(dir).unwrap();
-      h.shot(&dir.join(format!("window-logo-{name}.png"))).unwrap();
-    }
-  };
-  shot(&mut h, "narrow");
-
-  // Narrower still (the panes share what there is): the name smaller, then gone; the icon stays,
-  // clear of both.
-  let mut widths = Vec::new();
-  for w in [660.0, 640.0, 600.0, 520.0] {
-    h.resize(nimbo::Size::new(w, size.h), 2.0);
-    h.frame();
+  // The window's buttons as a window with a toolbar has them.
+  let lights = mac_titlebar("Wavo", true).buttons.unwrap();
+  let (w, hi, _) = LOGO.rgba();
+  let ratio = w as f32 / hi as f32;
+  // Sidebars of 400, 300 and 240, and narrower than the window's least (the panes share it).
+  let mut heights = Vec::new();
+  for (w, side) in
+    [(1000.0, 400.0), (1000.0, 300.0), (SIDE_MIN + DETAIL_MIN, SIDE_MIN), (520.0, 0.0)]
+  {
+    let mut h = home.harness(&fake, Settings::default());
+    let width = sidebar_at(&mut h, w, side);
+    assert!(side == 0.0 || (width - side).abs() < 1.0, "{w}: a sidebar of {width}");
     let (logo, gear) = (h.rect(Id::of(LOGO_ID)).unwrap(), h.rect(Id::of(GEAR)).unwrap());
-    assert!(logo.x >= start + 8.0 && logo.x + logo.w <= gear.x - 8.0, "{w}: {logo:?} {gear:?}");
-    assert_eq!(logo.h, LOGO_SIDE, "{w}: the icon");
-    widths.push(logo.w);
+    let (start, end) = (lights.x + lights.w, gear.x);
+    assert!(logo.x >= start + 8.0 - 0.01 && logo.x + logo.w <= end - 8.0 + 0.01, "{w}: {logo:?}");
+    let mid = logo.x + logo.w / 2.0;
+    assert!((mid - (start + end) / 2.0).abs() < 0.5, "{w}: centred: {logo:?} {gear:?}");
+    assert!((logo.y + logo.h / 2.0 - 26.0).abs() < 0.5, "{w}: on the buttons' middle: {logo:?}");
+    assert!((logo.w - logo.h * ratio).abs() <= 0.5, "{w}: in proportion: {logo:?}");
+    heights.push(logo.h);
   }
 
-  let [smaller, smallest, .., gone] = widths[..] else { unreachable!() };
-  assert!(LOGO_SIDE < smallest && smallest < smaller && smaller < logo.w, "{widths:?} {logo:?}");
-  assert_eq!(gone, LOGO_SIDE, "no name");
-  shot(&mut h, "icon");
-
-  h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, size.h), 2.0);
+  let [h400, h300, h240, narrower] = heights[..] else { unreachable!() };
+  assert_eq!((h400, h300), (30.0, 30.0), "{heights:?}");
+  assert!((21.0..24.0).contains(&h240) && 0.0 < narrower && narrower < h240, "{heights:?}");
+  let mut h = home.harness(&fake, Settings::default());
+  assert!(h.a11y().contains("\"Wavo\""), "{}", h.a11y());
   h.set_titlebar(None);
-  h.frame();
-  h.frame();
+  sidebar_at(&mut h, 1000.0, 300.0);
   let logo = h.rect(Id::of(LOGO_ID)).unwrap();
-  assert_eq!(logo.x, INSET, "at the start");
-  shot(&mut h, "plain");
+  assert_eq!((logo.x, logo.h), (INSET, 30.0), "at the start");
+}
+
+/// The wordmark in sidebars of 240, 300 and 400, and off macOS, in both appearances. With
+/// `WAVO_SHOTS` set (`make shots`), written there as `window-logo-*.png`.
+#[test]
+fn every_state_renders_the_logo() {
+  let home = Home::new("window-logo-shots", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let fake = Fake::default();
+    let mut h = home.harness(&fake, Settings::default());
+    h.event(Event::Appearance(appearance));
+    let sides = [(SIDE_MIN + DETAIL_MIN, SIDE_MIN, "240"), (1000.0, 300.0, "300")];
+    for (w, side, name) in [sides[0], sides[1], (1000.0, 400.0, "400"), (1000.0, 300.0, "plain")] {
+      if name == "plain" {
+        h.set_titlebar(None);
+      }
+
+      sidebar_at(&mut h, w, side);
+      sized(&mut h);
+      if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+        h.shot(&dir.join(format!("window-logo-{name}-{look}.png"))).unwrap();
+      }
+    }
+  }
 }
 
 /// A settings file from before the redesign loads into the values of the settings, a fixed one's

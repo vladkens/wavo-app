@@ -24,13 +24,14 @@ use dictations::{Dictations, Panel};
 use meetings::Meetings;
 use models::Models;
 pub use models::{Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
+use nimbo::a11y::Role;
 use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
-  Align, Answer, App, Binding, ButtonRole, Command, Config, Cx, Dialog, Event, Icon, Id, Picker,
-  PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag, TextStyle,
-  ToolbarItemPlacement, Ui, Weight, alpha, grow, px, t,
+  Align, Answer, App, Binding, ButtonRole, Command, Config, ContentMode, Cx, Dialog, Event, Icon,
+  Id, Picker, PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag,
+  TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px, t,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -607,48 +608,43 @@ impl App for Wavo {
 
 // MARK: Sidebar
 
-/// The app's icon in the sidebar's bar: its tile, [LOGO_SIDE] points.
-const LOGO: Png = Png::new(crate::ICON).tile().side(68);
-const LOGO_SIDE: f32 = 34.0;
+/// wavo's wordmark in the sidebar's bar, at twice its widest ([LOGO_H] high).
+const LOGO: Png = Png::new(include_bytes!("../../assets/logo.png")).side(280);
 const LOGO_ID: &str = "logo";
 const LOGO_BAR: &str = "logo-bar";
 
-/// The sidebar's column, for its width.
-const SIDEBAR: &str = "sidebar";
+/// The wordmark's height where the bar has room: lower, in proportion, where it hasn't.
+const LOGO_H: f32 = 30.0;
 
-/// The app's name beside its icon: bold, 21 where there is room, smaller in a narrow sidebar.
-const NAME_SIZES: [f32; 4] = [21.0, 19.0, 17.0, 15.0];
-
-/// The app's icon and name in the sidebar's bar, `bar` high: centred between the window's
-/// buttons and the gear, at its start where there are none (off macOS, in full screen). Short of
-/// room, the name gets smaller, then goes; the icon stays, never under them. Wavo, as released:
-/// Wavo Dev's icon tells it apart.
+/// wavo's wordmark in the sidebar's bar, `bar` high: centred between the window's buttons and
+/// the gear, at its start where there are none (off macOS, in full screen); smaller where they
+/// leave less room, never under them. The same in Wavo Dev.
 fn logo(ui: &mut Ui, bar: f32) {
   let t = ui.theme();
   // The gear: its tile, 8 from the divider as a sidebar's toolbar puts it, and a gap.
-  let right = 8.0 + t.sizes().control_h() + 8.0 + 12.0;
+  let gap = 8.0;
+  let right = 8.0 + t.sizes().control_h() + 8.0 + gap;
   let buttons = ui.titlebar().and_then(|b| b.buttons);
   let (left, align) = match buttons {
-    Some(b) => (b.x + b.w + 12.0, Align::Center),
+    Some(b) => (b.x + b.w + gap, Align::Center),
     None => (INSET, Align::Start),
   };
 
-  // The room between them as this frame lays the bar out.
-  let (id, gap, name) = (Id::of(LOGO_BAR), 8.0, crate::RELEASE.name());
+  // As high as the room between them lets it be, in its own proportions.
+  let (w, h, _) = LOGO.rgba();
+  let ratio = w as f32 / h as f32;
+  let id = Id::of(LOGO_BAR);
   ui.settle(id);
-  let room = ui.rect(id).map_or(f32::INFINITY, |r| r.w - left - right);
-  let fits = |ui: &mut Ui, s: &TextStyle| LOGO_SIDE + gap + ui.measure(name, *s) <= room;
-  let styles = NAME_SIZES.map(|z| TextStyle::new(t.font().size(z).weight(Weight::Bold), t.text()));
-  let style = styles.into_iter().find(|s| fits(ui, s));
+  let room = ui.rect(id).map_or(LOGO_H * ratio, |r| r.w - left - right).max(0.0);
+  let h = LOGO_H.min((room / ratio).floor());
+  // Clipped so that the sidebar's least width isn't the wordmark's: sized to the room, it shows
+  // whole.
   let row = Style::new().w(grow()).h(px(bar)).pads([0.0, right, 0.0, left]).clip();
   ui.with_id(id).row(row.align(align, Align::Center), |ui| {
-    let s = Style::new().gap(gap).align(Align::Start, Align::Center);
-    ui.id(LOGO_ID).row(s, |ui| {
-      ui.image(LOGO, Style::new().w(px(LOGO_SIDE)).h(px(LOGO_SIDE)));
-      if let Some(style) = style {
-        ui.text(name, style.line_limit(1));
-      }
-    });
+    ui.a11y_label(crate::RELEASE.name()).a11y(Id::of(LOGO_ID), Role::StaticText);
+    // Whole in its box, whichever pixels the box's edges snap to.
+    let ui = ui.aspect_ratio(ContentMode::Fit).id(LOGO_ID);
+    ui.image(LOGO, Style::new().w(px(h * ratio)).h(px(h)));
   });
 }
 
@@ -674,7 +670,7 @@ impl Wavo {
     }
 
     let t = ui.theme();
-    ui.id(SIDEBAR).col(Style::new().grow().bg(t.panel()), |ui| {
+    ui.col(Style::new().grow().bg(t.panel()), |ui| {
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
           let on = self.tab.is_some();
