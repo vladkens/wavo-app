@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -1917,17 +1917,18 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"通話のアプリが20秒間マイクを使わなければ、Wavoは「録音を停止」を押します。自"
-"分で始めた録音も同じです。\n"
+"通話のアプリが20秒間マイクを使わず音も再生しなければ、Wavoは「録音を停止」を"
+"押します。自分で始めた録音も同じです。\n"
 "\n"
-"ミュート中にマイクを手放すアプリもあるため、20秒のミュートでも通話は終わりま"
-"す。"
+"ミュートしても通話は終わりません。アプリが音を再生し続けるためです。同じブラ"
+"ウザの動画など、そのアプリの別の音でも通話は続きます。"
 
 #: src/window/general.rs
 msgid ""
@@ -2104,11 +2105,6 @@ msgstr "確認中…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "最新の状態です"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "{name}について"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2853,3 +2849,7 @@ msgstr "ここで音声入力"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "モデルのダウンロード後に使えます"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "{name}について"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -1931,17 +1931,18 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Quando o app da chamada fica 20 s sem usar o microfone, o Wavo aperta “Parar "
-"Gravação”, mesmo se a gravação foi iniciada por você.\n"
+"Quando o app da chamada fica 20 s sem usar o microfone nem tocar som, o Wavo "
+"aperta “Parar Gravação”, mesmo se a gravação foi iniciada por você.\n"
 "\n"
-"Alguns apps liberam o microfone enquanto você está no mudo: 20 s no mudo "
-"também encerram a chamada."
+"O mudo não encerra a chamada, porque o app dela continua tocando som. Outro "
+"som do app, como um vídeo no mesmo navegador, também mantém a chamada."
 
 #: src/window/general.rs
 msgid ""
@@ -2120,11 +2121,6 @@ msgstr "Verificando…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "Tudo atualizado"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "Sobre {name}"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2877,3 +2873,7 @@ msgstr "Dite aqui"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "Pronto quando o modelo for baixado"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "Sobre {name}"

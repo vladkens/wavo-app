@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1894,16 +1894,18 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"通话的应用 20 秒不使用麦克风后，Wavo 会按下“停止录制”，你自己开始的录制也一"
-"样。\n"
+"通话的应用 20 秒既不使用麦克风也不播放声音后，Wavo 会按下“停止录制”，你自己开"
+"始的录制也一样。\n"
 "\n"
-"有些应用在你静音时会释放麦克风：静音 20 秒也会结束通话。"
+"静音不会结束通话，因为它的应用仍在播放声音。该应用的其他声音（比如同一浏览器"
+"里的视频）也会让通话继续。"
 
 #: src/window/general.rs
 msgid ""
@@ -2078,11 +2080,6 @@ msgstr "正在检查…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "已是最新版本"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "关于{name}"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2816,3 +2813,7 @@ msgstr "在此听写"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "模型下载完成后即可使用"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "关于{name}"

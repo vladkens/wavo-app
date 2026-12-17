@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 16:37+0200\n"
+"POT-Creation-Date: 2026-12-17 17:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -1909,16 +1909,18 @@ msgstr ""
 
 #: src/window/general.rs
 msgid ""
-"Once the call’s app hasn’t used the microphone for 20 s, Wavo presses Stop "
-"Recording, also when you started the recording yourself.\n"
+"Once the call’s app has neither used the microphone nor played sound for 20 "
+"s, Wavo presses Stop Recording, also when you started the recording "
+"yourself.\n"
 "\n"
-"Some apps let the microphone go while you’re muted: a mute of 20 s ends the "
-"call too."
+"A mute doesn’t end the call, as its app still plays sound. Other sound from "
+"it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"통화 앱이 20초 동안 마이크를 사용하지 않으면 Wavo가 ‘녹음 중지’를 누릅니다. "
-"직접 시작한 녹음도 마찬가지입니다.\n"
+"통화 앱이 20초 동안 마이크를 사용하지 않고 소리도 재생하지 않으면 Wavo가 ‘녹"
+"음 중지’를 누릅니다. 직접 시작한 녹음도 마찬가지입니다.\n"
 "\n"
-"음소거 중에 마이크를 놓는 앱도 있어서, 20초 동안 음소거해도 통화가 끝납니다."
+"음소거해도 통화는 끝나지 않습니다. 앱이 계속 소리를 재생하기 때문입니다. 같"
+"은 브라우저의 동영상처럼 그 앱의 다른 소리도 통화를 이어지게 합니다."
 
 #: src/window/general.rs
 msgid ""
@@ -2096,11 +2098,6 @@ msgstr "확인 중…"
 #: src/window/general.rs
 msgid "Up to date"
 msgstr "최신 상태"
-
-#: src/window/general.rs
-#, rust-format
-msgid "About {name}"
-msgstr "{name}에 관하여"
 
 #: src/window/general.rs src/window/tests.rs
 msgid "Check for Updates"
@@ -2840,3 +2837,7 @@ msgstr "여기에 받아쓰기"
 #: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "모델을 다운로드하면 사용 가능"
+
+#, rust-format
+#~ msgid "About {name}"
+#~ msgstr "{name}에 관하여"
