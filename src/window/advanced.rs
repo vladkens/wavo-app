@@ -12,29 +12,30 @@ use super::{Mark, PAGE_X, Tab, Wavo, marked};
 use crate::settings::{Activation, HudPosition, HudStyle};
 
 const ACTIVATION_HELP: Localized = t!(
-  "How the hotkey records: while you hold it, from one press to the \
-  next, or both (a short tap latches the recording on)."
+  "How the shortcut records.\n\nHold to talk: while you hold it.\n\nTap to start and stop: from \
+  one press to the next.\n\nHold to talk, or tap to start and stop: a long press records while \
+  you hold it, a short tap until the next press."
 );
 // What [crate::session]'s delivery does: the paste goes where the dictation started, with the
 // clipboard put back after it ([crate::settings::Settings::restores_clipboard]); a text not pasted
 // is copied. On macOS the paste needs Accessibility.
 const PASTE_HELP: Localized = if cfg!(target_os = "macos") {
   t!(
-    "On: the text is pasted where you were typing when you started to speak, and the clipboard \
-    gets back what it held. If the focus moved meanwhile, the text is only copied. Off: the text \
-    is only copied; paste it with ⌘V. Pasting needs the Accessibility permission, under \
-    Permissions."
+    "On: the text is pasted where you were typing when you started to speak. What was on the \
+    clipboard comes back.\n\nIf you switched to another place meanwhile, the text is only \
+    copied.\n\nOff: the text is only copied; paste it with ⌘V.\n\nPasting needs the \
+    Accessibility permission, under Permissions."
   )
 } else {
   t!(
-    "On: the text is pasted where you were typing when you started to speak, and the clipboard \
-    gets back what it held. If the focus moved meanwhile, the text is only copied. Off: the text \
-    is only copied; paste it with Ctrl+V."
+    "On: the text is pasted where you were typing when you started to speak. What was on the \
+    clipboard comes back.\n\nIf you switched to another place meanwhile, the text is only \
+    copied.\n\nOff: the text is only copied; paste it with Ctrl+V."
   )
 };
 const UNLOAD_HELP: Localized = t!(
-  "Frees the model's memory after Wavo has been idle this long. The next \
-  dictation loads it again, which takes a moment."
+  "Frees the model’s memory after Wavo has been idle this long.\n\nThe next dictation loads it \
+  again, which takes a moment."
 );
 
 fn activations() -> [Tag<'static, Activation>; 3] {

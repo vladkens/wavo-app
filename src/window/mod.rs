@@ -227,6 +227,9 @@ pub struct Wavo {
   devices: Vec<audio::Device>,
   /// A laptop's lid is closed: its built-in microphone hears nothing ([audio::automatic]).
   lid_closed: bool,
+  /// Calls are told here ([crate::call_detect], macOS): Record calls automatically works;
+  /// elsewhere it shows, disabled.
+  calls: bool,
   /// [Shell::keyboard_layouts].
   layouts: Vec<(String, String)>,
   found: Vec<Found>,
@@ -271,6 +274,7 @@ impl Wavo {
       home: home.to_owned(),
       devices: Vec::new(),
       lid_closed: false,
+      calls: cfg!(target_os = "macos"),
       layouts: Vec::new(),
       found: Vec::new(),
       pick: Pick::default(),

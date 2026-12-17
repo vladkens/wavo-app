@@ -664,12 +664,16 @@ fn general_has_seven_settings() {
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
   let tree = h.a11y();
-  let mut names = vec!["Microphone", "Language", "Model", "Dictation shortcut"];
-  if cfg!(target_os = "macos") {
-    names.push("Record calls automatically");
-  }
-
-  names.extend(["Open at login", "Keep dictations"]);
+  let names = [
+    "Microphone",
+    "Language",
+    "Model",
+    "Dictation shortcut",
+    "Record calls automatically",
+    "Beta",
+    "Open at login",
+    "Keep dictations",
+  ];
   let at: Vec<usize> =
     names.iter().map(|n| tree.find(&format!("\"{n}\"")).unwrap_or(usize::MAX)).collect();
   assert!(at.iter().all(|&i| i != usize::MAX), "{names:?} in\n{tree}");
@@ -681,6 +685,33 @@ fn general_has_seven_settings() {
     click(&mut h, Id::of("record-calls"));
     assert!(fake.log().settings.meetings_record_calls);
   }
+}
+
+/// Where calls aren't told (Windows, Linux), Record calls automatically shows, a beta still: its
+/// switch disabled at the stored value, its caption and its ⓘ saying it isn't built there yet.
+#[test]
+fn record_calls_shows_disabled_where_calls_arent_told() {
+  let home = Home::new("window-no-calls", &["parakeet-v3"]);
+  let fake = Fake::default();
+  fake.log().settings.meetings_record_calls = true;
+  let settings = Settings { meetings_record_calls: true, ..Settings::default() };
+  let mut h = home.harness(&fake, settings);
+  h.app_mut().calls = false;
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let tree = h.a11y();
+  for shown in [
+    "switch \"Record calls automatically\" on disabled",
+    "\"Beta\"",
+    "\"Only on macOS for now.\"",
+    "Pull requests are welcome.",
+  ] {
+    assert!(tree.contains(shown), "{shown} in\n{tree}");
+  }
+
+  assert!(!tree.contains("Starts with a call"), "{tree}");
+  click(&mut h, Id::of("record-calls"));
+  assert!(fake.log().settings.meetings_record_calls, "disabled: no edit");
 }
 
 /// The models listed top to bottom, folds as `›`.
@@ -718,8 +749,8 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
   h.frame();
 }
 
-/// The footer says when this copy doesn't update itself and offers the check in every other state
-/// but a check running; GitHub opens the source.
+/// The footer has the version alone when this copy doesn't update itself, and offers the check in
+/// every other state but a check running; GitHub opens the source.
 #[test]
 fn the_footer_says_what_the_updater_does() {
   let home = Home::new("window-footer", &["parakeet-v3"]);
@@ -727,9 +758,8 @@ fn the_footer_says_what_the_updater_does() {
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
-  let said = h.text(Id::of("update-state"));
-  assert_eq!(said, Some("This copy of Wavo doesn’t update itself."));
-  assert!(h.rect(Id::of("updates")).is_none(), "nothing to check");
+  // A copy that doesn't update itself: the version alone.
+  assert!(h.rect(Id::of("update-state")).is_none() && h.rect(Id::of("updates")).is_none());
 
   for (state, check) in [
     (updater::State::Idle, true),
