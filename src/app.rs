@@ -374,16 +374,25 @@ fn start(
   Ok(())
 }
 
-/// Each look at the apps' sound goes through the call rule, which presses what the menu has.
+/// Each look at the apps' sound goes through the call rule, which presses what the menu has; the
+/// reader hears back whether a call was on at the look before, as the main thread steps it later.
 #[cfg(target_os = "macos")]
 fn watch_calls() {
-  let watched = crate::call_detect::macos::watch(|now, samples| {
+  let on = Arc::new(AtomicBool::new(false));
+  let watched = crate::call_detect::macos::watch(move |now, samples| {
+    let seen = on.clone();
     proxy().post(move |main| {
-      if let Some(Some(action)) = with_app(|app| app.call(now, &samples)) {
+      let action = with_app(|app| {
+        let action = app.call(now, &samples);
+        seen.store(app.calls.on, Ordering::Relaxed);
+        action
+      });
+      if let Some(Some(action)) = action {
         info!("calls: {action:?}");
         chosen(main, action);
       }
-    })
+    });
+    on.load(Ordering::Relaxed)
   });
   if let Err(e) = watched {
     warn!("calls: {e}");

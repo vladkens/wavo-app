@@ -3,8 +3,9 @@
 //! macOS: Core Audio's process objects, each with its pid, bundle id and whether it records and
 //! plays, read with no permission and no microphone opened. A listener on a process's own
 //! properties doesn't fire on macOS 26–27, so each input's "running somewhere" wakes the reader,
-//! which then reads the list every [POLL] while an input runs, and [END] after the last stopped:
-//! the call's app let go of it. Nothing is read while no app records.
+//! which then reads the list every [POLL] while an input runs and [END] after, or while a call is
+//! on: its app may play with the microphone let go, muted. Nothing is read while no app records and
+//! no call is on.
 
 use std::ffi::{OsString, c_void};
 use std::os::unix::ffi::OsStringExt;
@@ -38,8 +39,8 @@ const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
 const RUNNING: AudioObjectPropertySelector = kAudioDevicePropertyDeviceIsRunningSomewhere;
 
 /// On a thread of its own for the app's life: `send` gets the apps that record or play, at each
-/// look.
-pub fn watch(send: impl Fn(Instant, Vec<Sample>) + Send + 'static) -> Result<()> {
+/// look, and tells whether a call is on.
+pub fn watch(send: impl Fn(Instant, Vec<Sample>) -> bool + Send + 'static) -> Result<()> {
   // The process objects and their properties came with the 14.2 SDK, as the process tap.
   if !available!(macos = 14.2) {
     bail!("needs macOS 14.2");
@@ -50,11 +51,11 @@ pub fn watch(send: impl Fn(Instant, Vec<Sample>) + Send + 'static) -> Result<()>
   Ok(())
 }
 
-fn run(send: &impl Fn(Instant, Vec<Sample>), wake: Sender<()>, woken: &Receiver<()>) {
+fn run(send: &impl Fn(Instant, Vec<Sample>) -> bool, wake: Sender<()>, woken: &Receiver<()>) {
   // The listeners' data for the app's life.
   let wake: *mut c_void = Box::into_raw(Box::new(wake)).cast();
   listen(SYSTEM, kAudioHardwarePropertyDevices, wake, true);
-  let (mut devices, mut ran) = (Vec::new(), None);
+  let (mut devices, mut ran, mut call) = (Vec::new(), None, false);
   loop {
     // An app may record from any input, not only the default one.
     let now_devices = inputs();
@@ -72,8 +73,8 @@ fn run(send: &impl Fn(Instant, Vec<Sample>), wake: Sender<()>, woken: &Receiver<
       ran = Some(now);
     }
 
-    if ran.is_some_and(|t| now.duration_since(t) <= END + POLL) {
-      send(now, processes());
+    if call || ran.is_some_and(|t| now.duration_since(t) <= END + POLL) {
+      call = send(now, processes());
       thread::sleep(POLL);
       while woken.try_recv().is_ok() {}
     } else {
@@ -275,8 +276,10 @@ mod tests {
     let calls = Arc::new(Mutex::new(Calls::default()));
     let seen = calls.clone();
     watch(move |now, samples| {
-      let press = seen.lock().unwrap().step(now, &samples, false, (true, true));
+      let mut calls = seen.lock().unwrap();
+      let press = calls.step(now, &samples, false, (true, true));
       println!("look: {samples:?} → {press:?}");
+      calls.on
     })
     .unwrap();
     thread::sleep(Duration::from_secs(10));
