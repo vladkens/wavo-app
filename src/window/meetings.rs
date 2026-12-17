@@ -16,15 +16,15 @@ use std::time::Duration;
 use nimbo::a11y::Role;
 use nimbo::{
   Align, AttributedString, Attributes, BorderedProminentButtonStyle, Button, ButtonRole, CMD,
-  Cursor, Font, Icon, Id, Item, Key, List, Menu, NamedKey, Point, Rect, Selection, Style,
-  TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
+  Cursor, Font, Icon, Id, Item, Key, List, Menu, NamedKey, Rect, Selection, Style, TextStyle,
+  ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
 
 use super::dictations::{
-  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon,
-  date_of, day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks,
-  item_error, list_foot, list_frames, meta_style, nothing_found, quiet_page, row_h, row_line,
+  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, ROWS, STACK, body, compact, copy_icon, date_of,
+  day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks, item_error,
+  list_foot, list_frames, meta_style, more_button, nothing_found, quiet_page, row_h, row_line,
   search_field, show_in, size_since, thousands, title_block, to_second,
 };
 use super::models::{Download, size_text};
@@ -676,10 +676,8 @@ impl Wavo {
           act = Some(Act::Copy(vec![l.dir.clone()]));
         }
 
-        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
-        let at =
-          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || meeting_menu(l, live, true)) {
+        let at = more_button(ui, Id::of("more"));
+        if let Some(item) = ui.context_menu_at(Id::of("more"), at, || meeting_menu(l, live, true)) {
           act = item_act(item, vec![l.dir.clone()]);
         }
       });

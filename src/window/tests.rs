@@ -552,8 +552,9 @@ fn every_state_renders_the_logo() {
   }
 }
 
-/// A big history's foot in the narrowest sidebar and a wide one, in both appearances. With
-/// `WAVO_SHOTS` set (`make shots`), written there as `window-foot-big-*.png`.
+/// A big history's foot in the narrowest sidebar and a wide one, in both appearances, the wide
+/// one at 1× too: the ⋯ crisp at both. With `WAVO_SHOTS` set (`make shots`), written there as
+/// `window-foot-big-*.png`.
 #[test]
 fn every_state_renders_a_big_foot() {
   let home = Home::new("window-foot-shots", &["parakeet-v3"]);
@@ -572,6 +573,12 @@ fn every_state_renders_a_big_foot() {
         std::fs::create_dir_all(dir).unwrap();
         h.shot(&dir.join(format!("window-foot-big-{name}-{look}.png"))).unwrap();
       }
+    }
+
+    h.resize(h.size(), 1.0);
+    h.frame();
+    if let Some(dir) = &dir {
+      h.shot(&dir.join(format!("window-foot-big-400-1x-{look}.png"))).unwrap();
     }
   }
 }
@@ -2020,7 +2027,7 @@ fn the_foot_sits_under_the_list_its_text_centred() {
     h.frame();
     let foot = h.rect(dictations::foot_id("dictations-more")).unwrap();
     let more = h.rect(Id::of("dictations-more")).unwrap();
-    let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
+    let room = foot.w - 2.0 * (dictations::FOOT_X + more.w + dictations::FOOT_GAP);
     let lines: Vec<_> =
       (0..3).map_while(|i| h.rect(Id::of(("dictations-more", "line", i)))).collect();
     assert!(lines.len() == 2 && lines.iter().all(|r| r.w < room), "{w}: {room} {lines:?}");

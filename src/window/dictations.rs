@@ -39,9 +39,6 @@ pub(super) const COPIED_TIME: Duration = Duration::from_millis(1500);
 pub(super) const LIST: &str = "dictations";
 pub(super) const SEARCH: &str = "dictation-search";
 const TEXT: &str = "dictation-text";
-pub(super) const MORE: Icon =
-  Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
-    .symbol("ellipsis.circle");
 /// Pages over pages: several selected.
 pub(super) const STACK: Icon = Icon::new(
   "M7 4.5h10M5.5 7.5h13M5 10.5h14a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1",
@@ -581,9 +578,10 @@ pub(super) fn size_since(size: Option<String>, first: Option<Local>) -> [String;
   })
 }
 
-/// The foot's padding at each end, its ⋯ at the right, and the gap either side of its text.
-const FOOT_X: f32 = 8.0;
-const FOOT_GAP: f32 = 6.0;
+/// The foot's padding at each end, its ⋯ at the right under the gear, and the gap either side of
+/// its text: the ⋯'s tile has room enough around its glyph.
+pub(super) const FOOT_X: f32 = 8.0;
+pub(super) const FOOT_GAP: f32 = 0.0;
 /// The foot's height, whatever it says: two lines of its text.
 pub(super) const FOOT_H: f32 = 44.0;
 
@@ -640,10 +638,17 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
         ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
       }
     });
-    let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
-    at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+    at = more_button(ui, Id::of(more));
   });
   (at, link)
+}
+
+/// A ⋯ that opens a menu: nimbo's, as large as the page bar's icons wherever it is. Where its
+/// menu opens, under it, when it was clicked.
+pub(super) fn more_button(ui: &mut Ui, id: Id) -> Option<Point> {
+  let ui = ui.control_size(ControlSize::Large).help(t!("More").as_str());
+  let r = ui.with_id(id).icon_button(Icon::MORE.stroke(1.5));
+  r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0))
 }
 
 /// A Copy button's icon: a check for [COPIED_TIME] after a copy.
@@ -1161,10 +1166,8 @@ impl Wavo {
           act = Some(Act::Copy(vec![e.id]));
         }
 
-        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
-        let at =
-          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || entry_menu(&e, &st, true)) {
+        let at = more_button(ui, Id::of("more"));
+        if let Some(item) = ui.context_menu_at(Id::of("more"), at, || entry_menu(&e, &st, true)) {
           act = row_act(item, &[&e]);
         }
       });
