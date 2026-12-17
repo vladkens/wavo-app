@@ -512,8 +512,9 @@ pub struct Handle(Sender<Msg>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-  /// Transcribe an entry's recording again; new text replaces the text.
-  Retranscribe(i64),
+  /// Transcribe an entry's recording again with a model (wavo's name, or a file's path), else
+  /// the dictations'; new text replaces the text.
+  Retranscribe(i64, Option<String>),
   /// Put back the text an entry had before it was transcribed again in this run.
   Restore(i64),
   /// Delete entries with their recordings, none of them while one is being transcribed.
@@ -615,6 +616,7 @@ impl Session {
       meeting_next: false,
       waits_for: None,
       meeting_engine: None,
+      again_engine: None,
       failed: Vec::new(),
       last_meeting: None,
       tick: Instant::now(),
@@ -854,6 +856,9 @@ struct Controller<O: TextOutput> {
   waits_for: Option<&'static ModelInfo>,
   /// The engine of the meetings' model when it is another than the dictation's.
   meeting_engine: Option<Loaded>,
+  /// The engine of a model picked to transcribe entries again, another than the dictations':
+  /// until it has none left ([Controller::again_engine]).
+  again_engine: Option<Loaded>,
   failed: Vec<Failed>,
   /// The last meeting's transcript.
   last_meeting: Option<PathBuf>,
@@ -1038,10 +1043,10 @@ impl<O: TextOutput> Controller<O> {
 
   fn on_request(&mut self, request: Request) -> Result<()> {
     match request {
-      Request::Retranscribe(id) => {
+      Request::Retranscribe(id, model) => {
         let entry =
           self.history.db.get_entry(id)?.ok_or_else(|| anyhow!("no history entry {id}"))?;
-        self.retranscribe(entry, false)
+        self.retranscribe(entry, model.as_deref(), false)
       }
       Request::Restore(id) => {
         if self.is_busy(id) {
@@ -2080,9 +2085,10 @@ impl<O: TextOutput> Controller<O> {
     current || self.retranscribing.iter().any(|r| r.entry == id)
   }
 
-  /// `entry`'s recording through the engine again, behind dictations. One without text whose
+  /// `entry`'s recording through the engine again, behind dictations: of `model` (wavo's name,
+  /// or a file's path) when one is picked, else of the dictations' model. One without text whose
   /// recording has no speech (or is gone) is deleted: there is nothing to keep.
-  fn retranscribe(&mut self, entry: Entry, auto: bool) -> Result<()> {
+  fn retranscribe(&mut self, entry: Entry, model: Option<&str>, auto: bool) -> Result<()> {
     let id = entry.id;
     if entry.busy || self.is_busy(id) {
       bail!("entry {id} is being transcribed");
@@ -2103,15 +2109,38 @@ impl<O: TextOutput> Controller<O> {
       return self.delete(&[id]);
     };
 
+    // The language as a dictation's: one the model can't be told, it goes by the speech.
     let language = self.route().1;
-    let model = self.engine()?.name.clone();
+    let loaded = self.again_engine(model)?;
+    let (model, info, engine) = (loaded.name.clone(), loaded.info, loaded.engine.clone());
     // Marked tried before it runs: a crash or a failure is not tried again by the same model.
     self.history.db.mark_busy(id, &model)?;
     info!("entry {id}: transcribing {:.1} s again with {model}", input.seconds());
-    let job = self.next_job(model, language.clone());
+    self.next_job += 1;
+    let job = Job { id: self.next_job, model, info, language: language.clone(), engine };
     job.engine.transcribe(job.id, input.pcm, language, true);
     self.retranscribing.push(Retranscription { job, entry: id, auto });
     Ok(())
+  }
+
+  /// The engine to transcribe an entry again with: the dictations' for their model, or with none
+  /// picked; else one of `model`'s own, kept while it has entries to transcribe, as the one
+  /// picked before it is.
+  fn again_engine(&mut self, model: Option<&str>) -> Result<&Loaded> {
+    let Some(choice) = model else { return Ok(self.engine()?) };
+    let Ok(path) = self.config.hub.resolve(choice) else {
+      bail!("{} is not on disk", label(choice));
+    };
+
+    if self.check_model().is_ok_and(|(dictations, _)| dictations == path) {
+      return Ok(self.engine()?);
+    }
+
+    if self.again_engine.as_ref().is_none_or(|l| l.path != path) {
+      self.again_engine = Some(self.start_engine(path, hub::lookup(choice).ok()));
+    }
+
+    Ok(self.again_engine.as_ref().unwrap())
   }
 
   /// One entry without text at a time, when no dictation runs, by a model that has not tried it;
@@ -2130,7 +2159,7 @@ impl<O: TextOutput> Controller<O> {
       };
 
       let id = entry.id;
-      if let Err(e) = self.retranscribe(entry, true) {
+      if let Err(e) = self.retranscribe(entry, None, true) {
         warn!("entry {id}: {e:#}");
         self.untried = false;
       }
@@ -2138,6 +2167,12 @@ impl<O: TextOutput> Controller<O> {
   }
 
   fn on_retranscribed(&mut self, r: Retranscription, result: Result<String, EngineError>) {
+    // A model picked goes with its last entry: its thread drops it once done.
+    let picked = self.again_engine.as_ref().map(|l| &l.engine);
+    if picked.is_some_and(|e| !self.retranscribing.iter().any(|x| x.job.engine.same(e))) {
+      self.again_engine = None;
+    }
+
     let (outcome, text, error) = self.outcome(result);
     info!("entry {}: transcribed again: {outcome:?}", r.entry);
     match outcome {
@@ -2805,8 +2840,9 @@ mod tests {
       entry
     }
 
-    fn retranscribed(&self, id: i64) -> Entry {
-      self.handle.request(Request::Retranscribe(id)).unwrap();
+    /// Entry `id` transcribed again with `model`, else the dictations'.
+    fn retranscribed(&self, id: i64, model: Option<&str>) -> Entry {
+      self.handle.request(Request::Retranscribe(id, model.map(str::to_owned))).unwrap();
       poll("transcribed again", Duration::from_secs(10), || self.entry(id).filter(|e| !e.busy))
     }
 
@@ -3210,7 +3246,7 @@ mod tests {
     );
     let entry = s.kept(&last);
     assert_eq!((entry.text.as_str(), entry.tried_model, entry.busy), ("", None, false));
-    let refused = s.handle.request(Request::Retranscribe(entry.id)).unwrap_err();
+    let refused = s.handle.request(Request::Retranscribe(entry.id, None)).unwrap_err();
     assert!(refused.contains("no model"), "{refused}");
 
     let older = s.add_entry(2_000, "", &loud(1.0));
@@ -3267,6 +3303,28 @@ mod tests {
     }
   }
 
+  /// An entry transcribed again by a model picked, not the dictations': its text is that model's,
+  /// which it keeps; that model's engine goes once done, the dictations' not loaded for it. Then
+  /// by the dictations' model, picked too; one not on disk is refused.
+  #[test]
+  fn a_retranscription_goes_by_the_model_picked() {
+    let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+    let models = ["parakeet-v3", "gigaam-v3"];
+    let s = InProcess::start("session-again-picked", &settings, None, "hello there", &models);
+    let id = s.add_entry(1_000, "текст", &loud(1.0));
+    let entry = s.retranscribed(id, Some("gigaam-v3"));
+    let model = entry.model.as_deref().map(label);
+    assert_eq!((entry.text.as_str(), model.as_deref()), ("hello there", Some("gigaam-v3")));
+    poll("its model gone", Duration::from_secs(10), || (s.models.live() == 0).then_some(()));
+    assert_eq!(s.models.loads(), 1, "the dictations' model not loaded for it");
+
+    let entry = s.retranscribed(id, Some("parakeet-v3"));
+    assert_eq!(entry.model.as_deref().map(label).as_deref(), Some("parakeet-v3"));
+    let gone = Request::Retranscribe(id, Some("whisper-tiny".into()));
+    let refused = s.handle.request(gone).unwrap_err();
+    assert!(refused.contains("whisper-tiny is not on disk"), "{refused}");
+  }
+
   /// A failed retranscription keeps the text and says why; new text replaces it, and a restore
   /// puts back the first text, once.
   #[test]
@@ -3280,7 +3338,7 @@ mod tests {
     );
     let id = s.add_entry(1_000, "текст", &loud(1.0));
     s.models.panic_next();
-    assert_eq!(s.retranscribed(id).text, "текст");
+    assert_eq!(s.retranscribed(id, None).text, "текст");
     let error = s.update_where("the error", |u| u.status.error.is_some()).status.error.unwrap();
     assert!(
       error.starts_with(&format!("entry {id} could not")) && error.contains("panicked"),
@@ -3289,8 +3347,12 @@ mod tests {
 
     let restore = || s.handle.request(Request::Restore(id));
     assert!(restore().unwrap_err().contains("no text before"));
-    assert_eq!(s.retranscribed(id).text, "hello there");
-    assert_eq!(s.retranscribed(id).text, "hello there", "twice: the first text stays the one");
+    assert_eq!(s.retranscribed(id, None).text, "hello there");
+    assert_eq!(
+      s.retranscribed(id, None).text,
+      "hello there",
+      "twice: the first text stays the one"
+    );
     s.update_where("restorable", |u| u.status.restorable == [id]);
     restore().unwrap();
     assert_eq!(s.entry(id).unwrap().text, "текст");
@@ -3303,7 +3365,7 @@ mod tests {
     let s = InProcess::start("session-delete", &Settings::default(), None, "hi", &["parakeet-v3"]);
     let ids: Vec<i64> = (0..3).map(|i| s.add_entry(1_000 * i, "текст", &loud(1.0))).collect();
     let gate = s.models.hold();
-    s.handle.request(Request::Retranscribe(ids[2])).unwrap();
+    s.handle.request(Request::Retranscribe(ids[2], None)).unwrap();
     let refused = s.handle.request(Request::Delete(vec![ids[0], ids[2]])).unwrap_err();
     assert!(refused.contains("being transcribed"), "{refused}");
     assert_eq!(s.recordings(), 3);
@@ -3559,7 +3621,7 @@ mod tests {
     let s = hello("session-heal-replaced");
     let id = s.add_entry(1_000, "текст", &loud(1.0));
     let gate = s.models.hold();
-    s.handle.request(Request::Retranscribe(id)).unwrap();
+    s.handle.request(Request::Retranscribe(id, None)).unwrap();
     s.update_where("a run", |u| u.status.engine.phase == engine::Phase::Running);
     // Another unload time replaces the engine; its job goes on.
     s.handle.edit_settings(|s| s.unload_after_minutes = Some(30));
@@ -3760,7 +3822,7 @@ mod tests {
     let s = cleaning("session-fillers-again", &clean(), raw);
     let last = s.dictate(1);
     assert_eq!(last.text, "Мы пошли.");
-    assert_eq!(s.retranscribed(last.entry.unwrap()).text, raw);
+    assert_eq!(s.retranscribed(last.entry.unwrap(), None).text, raw);
   }
 
   #[test]

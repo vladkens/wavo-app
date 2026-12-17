@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:35+0200\n"
+"POT-Creation-Date: 2026-12-17 06:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -1538,7 +1538,12 @@ msgstr "読み込めませんでした：{e}"
 msgid "Exported {size}"
 msgstr "{size}を書き出しました"
 
-#: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "{since}以降"
+
+#: src/window/dictations.rs src/window/models.rs
 msgid "More"
 msgstr "その他"
 
@@ -1553,6 +1558,10 @@ msgstr "コピー"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "録音は保存されていません"
+
+#: src/window/dictations.rs src/window/meetings.rs
+msgid "Transcribe Again"
+msgstr "再度文字起こし"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1574,10 +1583,6 @@ msgstr "テキストをコピー"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "録音のパスをコピー"
-
-#: src/window/dictations.rs src/window/meetings.rs
-msgid "Transcribe Again"
-msgstr "再度文字起こし"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1725,11 +1730,6 @@ msgstr[0] "{count}件の音声入力 · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "Wavoの終了まで保持"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "{since}以降"
 
 #: src/window/dictations.rs
 msgid "None found"

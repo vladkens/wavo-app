@@ -457,7 +457,7 @@ impl Wavo {
     let what = match &req {
       Request::Delete(ids) if ids.len() > 1 => t!("Could not delete the dictations"),
       Request::Delete(_) => t!("Could not delete the dictation"),
-      Request::Retranscribe(_) => t!("Could not transcribe it again"),
+      Request::Retranscribe(..) => t!("Could not transcribe it again"),
       Request::Restore(_) => t!("Could not put the previous text back"),
       Request::DeleteSaved => t!("Could not delete the dictations"),
       Request::StartMeeting => t!("Could not start recording"),
@@ -471,7 +471,7 @@ impl Wavo {
     };
     let said = format!("{what}: {error}");
     match req {
-      Request::Retranscribe(id) | Request::Restore(id) => self.dictations.failed(id, said),
+      Request::Retranscribe(id, _) | Request::Restore(id) => self.dictations.failed(id, said),
       Request::Delete(ids) if ids.len() == 1 => self.dictations.failed(ids[0], said),
       Request::StopMeeting | Request::PauseMic(_) => match self.status.meeting.as_ref() {
         Some(m) => self.meetings.failed(m.dir.clone(), said),
@@ -605,12 +605,13 @@ impl App for Wavo {
 // MARK: Sidebar
 
 /// wavo's wordmark in the sidebar's bar, at twice its widest ([LOGO_H] high).
-const LOGO: Png = Png::new(include_bytes!("../../assets/logo.png")).side(280);
+const LOGO: Png = Png::new(include_bytes!("../../assets/logo.png")).side(190);
 const LOGO_ID: &str = "logo";
 const LOGO_BAR: &str = "logo-bar";
 
-/// The wordmark's height where the bar has room: lower, in proportion, where it hasn't.
-const LOGO_H: f32 = 30.0;
+/// The wordmark's height where the bar has room, in line with the window's buttons and the gear
+/// as Zoom's is: lower, in proportion, where it hasn't.
+const LOGO_H: f32 = 20.0;
 
 /// wavo's wordmark in the sidebar's bar, `bar` high: centred between the window's buttons and
 /// the gear, at its start where there are none (off macOS, in full screen); smaller where they

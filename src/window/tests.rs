@@ -441,6 +441,39 @@ fn the_settings_stay_over_either_topic() {
   assert_eq!(h.app().tab, None, "the gear");
 }
 
+/// An item's bar, the dictation's and the meeting's: its title over the line under it, apart,
+/// the two in the bar's middle; a hairline under the bar across the item's pane. None over the
+/// settings.
+#[test]
+fn an_items_bar_has_a_hairline_under_it() {
+  let home = Home::new("window-bar", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  for topic in ["dictation", "meeting"] {
+    if topic == "meeting" {
+      h.app_mut().show(Page::Meetings);
+      h.frame();
+      h.frame();
+    }
+
+    let line = |h: &Harness<Wavo>, n: u8| h.rect(Id::of((dictations::BAR_TITLE, n))).unwrap();
+    let (title, sub) = (line(&h, 0), line(&h, 1));
+    assert!(sub.y - (title.y + title.h) >= 2.0, "{topic}: apart: {title:?} {sub:?}");
+    let mid = (title.y + sub.y + sub.h) / 2.0;
+    assert!((mid - 26.0).abs() <= 1.0, "{topic}: in the bar's middle: {title:?} {sub:?}");
+    let rule = h.rect(Id::of(dictations::BAR_RULE)).unwrap();
+    let side = h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET;
+    let across = rule.x >= side && rule.x - side < 2.0 && rule.x + rule.w == h.size().w;
+    assert!(rule.y == 52.0 && rule.h == 1.0 && across, "{topic}: under the bar: {rule:?}");
+  }
+
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  assert!(h.rect(Id::of(dictations::BAR_RULE)).is_none(), "the settings");
+}
+
 /// The window `w` wide, its sidebar `side` of it, from the start: the sidebar's width as laid
 /// out.
 fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {
@@ -453,7 +486,7 @@ fn sidebar_at(h: &mut Harness<Wavo>, w: f32, side: f32) -> f32 {
 }
 
 /// wavo's wordmark in the sidebar's bar: centred between the window's buttons and the gear,
-/// clear of both, 30 high where there is room and lower in proportion where there isn't, never
+/// clear of both, 20 high where there is room and lower in proportion where there isn't, never
 /// squashed; at the bar's start without the buttons (off macOS); read as "Wavo".
 #[test]
 fn the_logo_sits_between_the_buttons_and_the_gear() {
@@ -482,14 +515,14 @@ fn the_logo_sits_between_the_buttons_and_the_gear() {
   }
 
   let [h400, h300, h240, narrower] = heights[..] else { unreachable!() };
-  assert_eq!((h400, h300), (30.0, 30.0), "{heights:?}");
-  assert!((21.0..24.0).contains(&h240) && 0.0 < narrower && narrower < h240, "{heights:?}");
+  assert_eq!((h400, h300, h240), (20.0, 20.0, 20.0), "{heights:?}");
+  assert!(0.0 < narrower && narrower < h240, "{heights:?}");
   let mut h = home.harness(&fake, Settings::default());
   assert!(h.a11y().contains("\"Wavo\""), "{}", h.a11y());
   h.set_titlebar(None);
   sidebar_at(&mut h, 1000.0, 300.0);
   let logo = h.rect(Id::of(LOGO_ID)).unwrap();
-  assert_eq!((logo.x, logo.h), (INSET, 30.0), "at the start");
+  assert_eq!((logo.x, logo.h), (INSET, 20.0), "at the start");
 }
 
 /// The wordmark in sidebars of 240, 300 and 400, and off macOS, in both appearances. With
@@ -515,6 +548,37 @@ fn every_state_renders_the_logo() {
         std::fs::create_dir_all(dir).unwrap();
         h.shot(&dir.join(format!("window-logo-{name}-{look}.png"))).unwrap();
       }
+    }
+  }
+}
+
+/// A big history's foot in the narrowest sidebar and a wide one, in both appearances, the wide
+/// one at 1× too: the ⋯ crisp at both. With `WAVO_SHOTS` set (`make shots`), written there as
+/// `window-foot-big-*.png`.
+#[test]
+fn every_state_renders_a_big_foot() {
+  let home = Home::new("window-foot-shots", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    let fake = Fake::default();
+    let mut h = home.harness(&fake, Settings::default());
+    h.event(Event::Appearance(appearance));
+    sized(&mut h);
+    // November 2, 2026, at noon UTC.
+    h.app_mut().set_totals(18_323, (45 * 60 + 29) * 60_000, 1_793_620_800_000, 5_300_000_000);
+    for (w, side, name) in [(SIDE_MIN + DETAIL_MIN, SIDE_MIN, "240"), (1000.0, 400.0, "400")] {
+      sidebar_at(&mut h, w, side);
+      if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+        h.shot(&dir.join(format!("window-foot-big-{name}-{look}.png"))).unwrap();
+      }
+    }
+
+    h.resize(h.size(), 1.0);
+    h.frame();
+    if let Some(dir) = &dir {
+      h.shot(&dir.join(format!("window-foot-big-400-1x-{look}.png"))).unwrap();
     }
   }
 }
@@ -1759,7 +1823,8 @@ fn a_dictation_menu_holds_its_actions() {
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let show = format!("Show in {}", nimbo::open::file_manager());
-  let bar = ["Copy Recording Path", show.as_str(), "Transcribe Again", "Delete…"];
+  // Transcribe Again's submenu: its items under its name.
+  let bar = ["Copy Recording Path", show.as_str(), "Parakeet v3", "Delete…"];
   let items = [&["Copy Text", "Play the Recording"], &bar[..]].concat();
   click(&mut h, Id::of("more"));
   assert_eq!(menu_items(&h), bar);
@@ -1858,11 +1923,11 @@ fn several_dictations_are_selected_and_acted_on() {
   click(&mut h, Id::of("copy-several"));
   assert_eq!(h.clipboard().read().as_deref(), Some("Two.\n\nThree.\n\nFour."));
   click_with(&mut h, dictation_row(ids[2]), Modifiers::empty(), true);
-  assert_eq!(menu_items(&h), ["Copy Text", "Transcribe Again", "Delete…"]);
-  h.click_menu_item("Transcribe Again");
+  assert_eq!(menu_items(&h), ["Copy Text", "Parakeet v3", "Delete…"]);
+  h.click_menu_item("Parakeet v3");
   h.frame();
   let newest_first = [ids[3], ids[2], ids[1]];
-  let again = newest_first.map(Request::Retranscribe);
+  let again = newest_first.map(|id| Request::Retranscribe(id, Some("parakeet-v3".into())));
   assert_eq!(fake.log().requests, again);
   fake.log().requests.clear();
   h.key(NamedKey::Backspace, Modifiers::empty());
@@ -1904,6 +1969,60 @@ fn the_list_keys_copy_play_and_read() {
   h.key(',', CMD);
   h.frame();
   assert_eq!(h.app().tab, Some(Tab::General));
+}
+
+/// Transcribe Again, in a dictation's ⋯ and its row's menu, is a submenu of the models on disk,
+/// as Models lists them, a ✓ by the one that transcribed it; the one picked transcribes it, and
+/// its page says so after. Several selected, their page's pull-down has the same, no ✓.
+#[test]
+fn transcribe_again_picks_its_model() {
+  let home = Home::new("window-again", &["parakeet-v3", "gigaam-v3"]);
+  let ids = home.dictations(&[("One.", 3), ("Two.", 1)]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  let names = ["GigaAM v3", "Parakeet v3"];
+  let order: Vec<String> = h.app().again_models().iter().map(|m| models::pretty(m)).collect();
+  assert_eq!(order, names, "as Models lists them");
+  click(&mut h, Id::of("more"));
+  let items = menu_items(&h);
+  assert_eq!(items[2..4], names, "{items:?}");
+  let tree = h.a11y();
+  let on =
+    |name: &str| tree.lines().any(|l| l.contains(&format!("\"{name}\"")) && l.contains("selected"));
+  assert!(on("Parakeet v3") && !on("GigaAM v3"), "the ✓ by the one it was: {tree}");
+  h.click_menu_item("GigaAM v3");
+  h.frame();
+  assert_eq!(fake.log().requests, [Request::Retranscribe(ids[1], Some("gigaam-v3".into()))]);
+
+  // The session transcribed it so: its page says by which.
+  let file = hub::lookup("gigaam-v3").unwrap().file().trim_end_matches(".gguf").to_owned();
+  let db = History::open(home.dir.path()).unwrap();
+  db.db.update_text(ids[1], "Two.", Some(&file), None).unwrap();
+  h.app_mut().update(&Settings::default(), &Status::default(), 1);
+  h.frame();
+  assert!(h.a11y().contains("\"GigaAM v3 · 1.8s\""), "{}", h.a11y());
+  click_with(&mut h, dictation_row(ids[1]), Modifiers::empty(), true);
+  let tree = h.a11y();
+  let on =
+    |name: &str| tree.lines().any(|l| l.contains(&format!("\"{name}\"")) && l.contains("selected"));
+  assert!(on("GigaAM v3") && !on("Parakeet v3"), "its row's menu: {tree}");
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+
+  // Both selected: the page's pull-down, no ✓.
+  fake.log().requests.clear();
+  click_with(&mut h, dictation_row(ids[0]), Modifiers::SHIFT, false);
+  click(&mut h, Id::of("retranscribe-several"));
+  assert_eq!(menu_items(&h), names);
+  assert!(
+    !h.a11y().lines().any(|l| l.contains("menu item") && l.contains("selected")),
+    "{}",
+    h.a11y()
+  );
+  h.click_menu_item("Parakeet v3");
+  h.frame();
+  let again = [ids[1], ids[0]].map(|id| Request::Retranscribe(id, Some("parakeet-v3".into())));
+  assert_eq!(fake.log().requests, again);
 }
 
 /// Play and Transcribe Again of a dictation without its recording say why they are off.
@@ -1956,7 +2075,7 @@ fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
 }
 
 /// The lists' foot: across the sidebar at its bottom, under the list, its text centred in the
-/// sidebar; the last row scrolls whole above it. Wide enough, the totals are one line.
+/// sidebar; the last row scrolls whole above it. The totals are two lines however wide.
 #[test]
 fn the_foot_sits_under_the_list_its_text_centred() {
   let home = Home::new("window-foot-flat", &["parakeet-v3"]);
@@ -1988,24 +2107,31 @@ fn the_foot_sits_under_the_list_its_text_centred() {
     assert!(row.y + row.h <= foot.y, "{more}: the last row above it: {row:?} {foot:?}");
   }
 
-  // As narrow as the sidebar gets: each line whole, none cut short by the ⋯'s room.
-  h.app_mut().side = 0.0;
-  h.resize(nimbo::Size::new(680.0, 360.0), 2.0);
-  sized(&mut h);
-  let foot = h.rect(dictations::foot_id("meetings-more")).unwrap();
-  let more = h.rect(Id::of("meetings-more")).unwrap();
-  let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
-  let lines = (0..).map_while(|i| h.rect(Id::of(("meetings-more", "line", i))));
-  let lines: Vec<_> = lines.collect();
-  assert!(lines.len() >= 2 && lines.iter().all(|r| r.w < room), "{room} {lines:?}");
-
-  // As wide as the sidebar gets: the totals on one line.
-  h.app_mut().side = 1.0;
-  h.resize(nimbo::Size::new(1400.0, 360.0), 2.0);
-  sized(&mut h);
-  let tree = h.a11y();
-  let one = |s: &str| s.contains(" meetings · ") && s.contains(" KB · since ");
-  assert!(tree.split('"').any(one), "{tree}");
+  // A big history in the narrowest sidebar and the widest: two lines, as high, the second with
+  // the date short where it doesn't fit whole; neither cut short.
+  click(&mut h, segment(TOPICS, 0));
+  // November 2, 2026, at noon UTC.
+  let first = 1_793_620_800_000;
+  h.app_mut().set_totals(18_323, (45 * 60 + 29) * 60_000, first, 5_300_000_000);
+  let narrow = [(680.0, 0.0, "5.3 GB · since Nov 2, 2026")];
+  for (w, side, under) in
+    narrow.into_iter().chain([(1000.0, 400.0, "5.3 GB · since November 2, 2026")])
+  {
+    h.app_mut().side = side / w;
+    h.resize(nimbo::Size::new(w, 360.0), 2.0);
+    h.frame();
+    h.frame();
+    let foot = h.rect(dictations::foot_id("dictations-more")).unwrap();
+    let more = h.rect(Id::of("dictations-more")).unwrap();
+    let room = foot.w - 2.0 * (dictations::FOOT_X + more.w + dictations::FOOT_GAP);
+    let lines: Vec<_> =
+      (0..3).map_while(|i| h.rect(Id::of(("dictations-more", "line", i)))).collect();
+    assert!(lines.len() == 2 && lines.iter().all(|r| r.w < room), "{w}: {room} {lines:?}");
+    assert_eq!(foot.h, dictations::FOOT_H, "{w}: {foot:?}");
+    let tree = h.a11y();
+    let said = |s: &str| tree.contains(&format!("\"{s}\""));
+    assert!(said("18,323 dictations · 45h 29m") && said(under), "{w}: {tree}");
+  }
 }
 
 /// Under the list: how many, how long, their size and since when; its ⋯ has Export, Import and
@@ -2402,7 +2528,7 @@ fn no_dictations_show_the_hotkey_as_keys() {
 /// and one recording. With `WAVO_SHOTS` set (`make shots`), written there as `window-*.png`.
 #[test]
 fn every_state_renders_in_the_lists() {
-  let home = Home::new("window-list-shots", &["parakeet-v3"]);
+  let home = Home::new("window-list-shots", &["parakeet-v3", "gigaam-v3", "whisper-turbo"]);
   let ids = home.dictations(SPOKEN);
   let older = home.meeting(26 * 60, &CALL[..3]);
   let done = home.meeting(45, CALL);
@@ -2465,6 +2591,9 @@ fn every_state_renders_in_the_lists() {
     shot(&mut h, &format!("dictations-several-{look}"));
     click_with(&mut h, dictation_row(ids[3]), Modifiers::empty(), true);
     shot(&mut h, &format!("dictations-several-menu-{look}"));
+    escape(&mut h);
+    click(&mut h, Id::of("retranscribe-several"));
+    shot(&mut h, &format!("dictations-several-again-{look}"));
     escape(&mut h);
     click(&mut h, Id::of("dictations-more"));
     shot(&mut h, &format!("dictations-list-menu-{look}"));

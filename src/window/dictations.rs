@@ -19,7 +19,7 @@ use nimbo::{
   TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
-use wavo::hub;
+use wavo::hub::{self, ModelInfo};
 
 use super::models::{self, Export, Import, Transfer, size_text};
 use super::{Ask, Delete, INSET, PAGE_X, ROW_X, Wavo};
@@ -39,9 +39,6 @@ pub(super) const COPIED_TIME: Duration = Duration::from_millis(1500);
 pub(super) const LIST: &str = "dictations";
 pub(super) const SEARCH: &str = "dictation-search";
 const TEXT: &str = "dictation-text";
-pub(super) const MORE: Icon =
-  Icon::new(concat!("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M7.6 12h.1M12 12h.1M16.4 12h.1"))
-    .symbol("ellipsis.circle");
 /// Pages over pages: several selected.
 pub(super) const STACK: Icon = Icon::new(
   "M7 4.5h10M5.5 7.5h13M5 10.5h14a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1",
@@ -553,7 +550,9 @@ pub(super) fn day_note(n: usize, ms: i64) -> String {
 
 /// What the line under a list says: two lines of totals, how a transfer goes, a note.
 pub(super) enum Foot {
-  Lines(String, String),
+  /// How many and how long over the second line: as said, and with a shorter date for where
+  /// that doesn't fit ([size_since]).
+  Lines(String, [String; 2]),
   /// A note, red when it failed, with a link that does something about it.
   Note {
     text: String,
@@ -563,19 +562,38 @@ pub(super) enum Foot {
   Progress(String, Option<f32>),
 }
 
-/// The foot's padding at each end, its ⋯ at the right, and the gap either side of its text.
-const FOOT_X: f32 = 8.0;
-const FOOT_GAP: f32 = 6.0;
+impl Foot {
+  /// Totals of one line, or two that read the same however narrow.
+  pub(super) fn lines(top: String, under: String) -> Self {
+    Foot::Lines(top, [under.clone(), under])
+  }
+}
+
+/// `4.9 GB · since November 2, 2025` under a list's totals, and the same with the date short,
+/// `since Nov 2, 2025`, for a sidebar the first doesn't fit.
+pub(super) fn size_since(size: Option<String>, first: Option<Local>) -> [String; 2] {
+  [Local::day_month_year, Local::short_day_month_year].map(|date| {
+    let since = first.map(|l| t!("since {since}", since = date(l)));
+    size.iter().cloned().chain(since).collect::<Vec<_>>().join(" · ")
+  })
+}
+
+/// The foot's padding at each end, its ⋯ at the right under the gear, and the gap either side of
+/// its text: the ⋯'s tile has room enough around its glyph.
+pub(super) const FOOT_X: f32 = 8.0;
+pub(super) const FOOT_GAP: f32 = 0.0;
+/// The foot's height, whatever it says: two lines of its text.
+pub(super) const FOOT_H: f32 = 44.0;
 
 /// The foot's id under the list whose ⋯ is `more`.
 pub(super) fn foot_id(more: &str) -> Id {
   Id::of((more, "foot-bar"))
 }
 
-/// Under a list, across the sidebar under a hairline: its `foot` centred in the sidebar, the
-/// totals on one line where they fit; the list's own ⋯ (`more`, its id) at the right, as much
-/// room at the left. Where the ⋯'s menu opens when it was clicked, and whether the note's link
-/// was.
+/// Under a list, across the sidebar under a hairline, [FOOT_H] high: its `foot` centred in the
+/// sidebar, two lines at most, the totals' second one with a shorter date where it doesn't fit,
+/// then cut short; the list's own ⋯ (`more`, its id) at the right, as much room at the left.
+/// Where the ⋯'s menu opens when it was clicked, and whether the note's link was.
 pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
   let t = ui.theme();
   let small = TextStyle::new(t.font().size(11.0), t.secondary()).alignment(TextAlignment::Center);
@@ -585,21 +603,19 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
   let id = foot_id(more);
   ui.settle(id);
   let button = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
-  let room = ui.rect(id).map_or(0.0, |r| r.w - 2.0 * (FOOT_X + button + FOOT_GAP));
-  let totals = match foot {
-    Foot::Lines(a, b) => totals(ui, [a.as_str(), b.as_str()], room, small),
-    _ => vec![],
-  };
+  let room = ui.rect(id).map_or(f32::INFINITY, |r| r.w - 2.0 * (FOOT_X + button + FOOT_GAP));
 
-  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
-  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, FOOT_X, 6.0, FOOT_X]).gap(FOOT_GAP);
+  hairline(ui);
+  let s = Style::new().w(grow()).h(px(FOOT_H)).pads([0.0, FOOT_X, 0.0, FOOT_X]).gap(FOOT_GAP);
   ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
     ui.el(Style::new().w(px(button)));
     let lines = Style::new().w(grow()).min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
     ui.id((more, "foot")).col(lines, |ui| match foot {
-      Foot::Lines(..) => {
-        for (i, line) in totals.iter().enumerate() {
-          ui.id((more, "line", i)).text(line, small.line_limit(1));
+      Foot::Lines(top, [under, short]) => {
+        ui.id((more, "line", 0)).text(top, small.line_limit(1));
+        let under = if ui.measure(under, small) <= room { under } else { short };
+        if !under.is_empty() {
+          ui.id((more, "line", 1)).text(under, small.line_limit(1));
         }
       }
       Foot::Note { text, failed, link: l } => {
@@ -607,7 +623,9 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
           ui.help(text);
         }
 
-        ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
+        // Two lines in all, the link's one of them.
+        let style = if *failed { small.color(t.danger()) } else { small };
+        ui.text(text, style.line_limit(if l.is_some() { 1 } else { 2 }));
         if let Some(l) = l {
           let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
           ui.col(s, |ui| {
@@ -620,33 +638,29 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
         ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
       }
     });
-    let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
-    at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+    at = more_button(ui, Id::of(more));
   });
   (at, link)
 }
 
-/// The totals' lines in `room`: all on one where they fit, else each of `lines` on its own, else
-/// their ` · `-parts as few to a line as fit.
-fn totals(ui: &mut Ui, lines: [&str; 2], room: f32, style: TextStyle) -> Vec<String> {
-  let lines = lines.into_iter().filter(|l| !l.is_empty());
-  let one = lines.clone().collect::<Vec<_>>().join(" · ");
-  if ui.measure(&one, style) <= room {
-    return vec![one];
+/// A ⋯ that opens a menu: nimbo's, as large as the page bar's icons wherever it is. Where its
+/// menu opens, under it, when it was clicked.
+pub(super) fn more_button(ui: &mut Ui, id: Id) -> Option<Point> {
+  let ui = ui.control_size(ControlSize::Large).help(t!("More").as_str());
+  let r = ui.with_id(id).icon_button(Icon::MORE.stroke(1.5));
+  r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0))
+}
+
+/// A pull-down button's label: its name `label`, a chevron after it in its colour.
+pub(super) fn pull_down(label: &str) -> impl Fn(&mut Ui, TextStyle) + '_ {
+  move |ui: &mut Ui, s: TextStyle| {
+    let (chevron, color) = (models::CHEVRON_DOWN.default_stroke(2.0), s.get_color());
+    let row = Style::new().gap(5.0).align(Align::Start, Align::Center);
+    ui.row(row, |ui| {
+      ui.text(label, s);
+      ui.canvas(Style::new().w(px(10.0)).h(px(10.0)), move |f, r| chevron.draw(f, r, color));
+    });
   }
-  if lines.clone().all(|l| ui.measure(l, style) <= room) {
-    return lines.map(str::to_string).collect();
-  }
-  let mut packed: Vec<String> = vec![];
-  for part in lines.flat_map(|l| l.split(" · ")) {
-    match packed.last_mut() {
-      Some(last) if ui.measure(&format!("{last} · {part}"), style) <= room => {
-        *last = format!("{last} · {part}")
-      }
-      _ => packed.push(part.to_string()),
-    }
-  }
-  packed
 }
 
 /// A Copy button's icon: a check for [COPIED_TIME] after a copy.
@@ -664,15 +678,31 @@ pub(super) fn copy_icon(ui: &mut Ui, copied: Option<Duration>) -> (Icon, String)
 /// Where the bar's leading items start in the page: nimbo's toolbar inset.
 const BAR_LEAD: f32 = 10.0;
 
+/// Between a page's title and the line under it in the bar.
+const TITLE_GAP: f32 = 3.0;
+
+/// The title in an item's bar, `(BAR_TITLE, 0)`, and the line under it, `1`; the hairline under
+/// the bar.
+pub(super) const BAR_TITLE: &str = "bar-title";
+pub(super) const BAR_RULE: &str = "bar-rule";
+
+/// A hairline across its column: under an item's bar, the bar apart from the item; over a list's
+/// foot.
+pub(super) fn hairline(ui: &mut Ui) {
+  let t = ui.theme();
+  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
+}
+
 /// A page's title in the bar, at the page's inset as its text: bold over a line in secondary
-/// text.
+/// text, [TITLE_GAP] apart, the two in the bar's middle.
 pub(super) fn title_block(ui: &mut Ui, title: &str, sub: &str) {
   let t = ui.theme();
-  let s = Style::new().pads([0.0, 0.0, 0.0, PAGE_X - BAR_LEAD]);
+  let s = Style::new().pads([0.0, 0.0, 0.0, PAGE_X - BAR_LEAD]).gap(TITLE_GAP);
   ui.col(s.align(Align::Start, Align::Center), |ui| {
-    ui.text(title, TextStyle::new(t.bold(), t.text()).line_limit(1));
+    ui.id((BAR_TITLE, 0)).text(title, TextStyle::new(t.bold(), t.text()).line_limit(1));
     if !sub.is_empty() {
-      ui.text(sub, TextStyle::new(t.font().size(11.0), t.secondary()).line_limit(1));
+      let style = TextStyle::new(t.font().size(11.0), t.secondary());
+      ui.id((BAR_TITLE, 1)).text(sub, style.line_limit(1));
     }
   });
 }
@@ -752,8 +782,8 @@ enum Act {
   Stop,
   CopyPath(i64),
   Reveal(i64),
-  /// Transcribes these again, each one.
-  Retranscribe(Vec<i64>),
+  /// Transcribes these again, each one, with this model (wavo's name).
+  Retranscribe(Vec<i64>, &'static str),
   Request(Request),
   /// Deleting these, asked first.
   Delete(Vec<i64>),
@@ -773,7 +803,8 @@ enum RowItem {
   Stop,
   CopyPath,
   Reveal,
-  Retranscribe,
+  /// Transcribe Again with this model (wavo's name).
+  Retranscribe(&'static str),
   Restore,
   Delete,
 }
@@ -793,22 +824,48 @@ fn no_recording() -> String {
   t!("Its recording isn’t kept").to_string()
 }
 
-/// A dictation as its menu and its page show it: playing; the model `transcribes`; `busy`, being
-/// transcribed again, when it can't change; its previous text `restorable`; its recording
-/// `on_disk`.
+/// A dictation as its menu and its page show it: playing; the `models` it can be transcribed
+/// again with ([Wavo::again_models]); `busy`, being transcribed again, when it can't change; its
+/// previous text `restorable`; its recording `on_disk`.
 struct RowState {
   playing: bool,
-  transcribes: bool,
+  models: Vec<&'static ModelInfo>,
   busy: bool,
   restorable: bool,
   on_disk: bool,
 }
 
 impl RowState {
-  /// Transcribe Again is on: the model transcribes, the recording is there, and it isn't busy.
+  /// Transcribe Again is on: a model is on disk, the recording is there, and it isn't busy.
   fn retranscribes(&self, e: &Entry) -> bool {
-    self.transcribes && !self.busy && e.audio_path.is_some()
+    !self.models.is_empty() && !self.busy && e.audio_path.is_some()
   }
+}
+
+/// The downloaded `models` to transcribe an item again with, by their names, in the order of
+/// [Wavo::again_models]: a ✓ by the one that transcribed it where `check` names it (wavo's name;
+/// `Some` for one item, `None` for several, none checked); each runs `pick` of its wavo name. In a
+/// submenu, "Transcribe Again"; alone, its pull-down's.
+pub(super) fn models_menu<A>(
+  models: &[&'static ModelInfo],
+  check: Option<&str>,
+  pick: impl Fn(&'static str) -> A,
+) -> Menu<A> {
+  let item = |m: &&'static ModelInfo| match check {
+    Some(used) => Item::toggle(pick(m.name), &models::pretty(m), m.name == used),
+    None => Item::button(pick(m.name), &models::pretty(m)),
+  };
+  Menu::new(models.iter().map(item).collect())
+}
+
+/// Transcribe Again's submenu of [models_menu].
+fn again_submenu<A>(menu: Menu<A>) -> Item<A> {
+  Item::submenu(t!("Transcribe Again").as_str(), menu)
+}
+
+/// Transcribe Again's ✓: the model that transcribed `e`, by wavo's name; none without text.
+fn used_model(e: &Entry) -> String {
+  e.model.as_deref().map(label).unwrap_or_default()
 }
 
 /// A dictation's menu: what its page's buttons do (in its row's, not beside them in the bar's:
@@ -831,7 +888,7 @@ fn entry_menu(e: &Entry, st: &RowState, bar: bool) -> Menu<RowItem> {
     Item::button(RowItem::CopyPath, t!("Copy Recording Path").as_str()).enabled(st.on_disk),
     Item::button(RowItem::Reveal, &show).enabled(st.on_disk),
     Item::Divider,
-    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str())
+    again_submenu(models_menu(&st.models, Some(&used_model(e)), RowItem::Retranscribe))
       .enabled(st.retranscribes(e)),
   ]);
   if st.restorable {
@@ -846,14 +903,14 @@ fn entry_menu(e: &Entry, st: &RowState, bar: bool) -> Menu<RowItem> {
 
 /// The menu of a row among several selected: what is done to all of them; none while one of them
 /// is transcribed again but Copy.
-fn several_menu(chosen: &[&Entry], transcribes: bool, busy: bool) -> Menu<RowItem> {
+fn several_menu(chosen: &[&Entry], models: &[&'static ModelInfo], busy: bool) -> Menu<RowItem> {
   let text = chosen.iter().any(|e| !e.text.is_empty());
-  let again = transcribes && !busy && chosen.iter().any(|e| e.audio_path.is_some());
+  let again = !models.is_empty() && !busy && chosen.iter().any(|e| e.audio_path.is_some());
   let delete = Item::button(RowItem::Delete, t!("Delete…").as_str()).role(ButtonRole::Destructive);
   Menu::new(vec![
     Item::button(RowItem::Copy, t!("Copy Text").as_str()).enabled(text),
     Item::Divider,
-    Item::button(RowItem::Retranscribe, t!("Transcribe Again").as_str()).enabled(again),
+    again_submenu(models_menu(models, None, RowItem::Retranscribe)).enabled(again),
     Item::Divider,
     delete.enabled(!busy),
   ])
@@ -908,7 +965,7 @@ fn row_act(item: RowItem, chosen: &[&Entry]) -> Option<Act> {
     RowItem::Stop => Act::Stop,
     RowItem::CopyPath => Act::CopyPath(one),
     RowItem::Reveal => Act::Reveal(one),
-    RowItem::Retranscribe => Act::Retranscribe(ids()),
+    RowItem::Retranscribe(model) => Act::Retranscribe(ids(), model),
     RowItem::Restore => Act::Request(Request::Restore(one)),
     RowItem::Delete => Act::Delete(ids()),
   })
@@ -935,11 +992,21 @@ impl Wavo {
     let (d, status) = (&self.dictations, &self.status);
     RowState {
       playing: d.playing.as_ref().is_some_and(|(id, _)| *id == e.id),
-      transcribes: self.transcribes(),
+      models: self.again_models(),
       busy: status.retranscribing.contains(&e.id),
       restorable: status.restorable.contains(&e.id),
       on_disk: d.db.as_deref().and_then(|db| db.audio_file(e)).is_some(),
     }
+  }
+
+  /// The downloaded models to transcribe a dictation again with, in the order Models lists them
+  /// in its language ([models::rank]).
+  pub(super) fn again_models(&self) -> Vec<&'static ModelInfo> {
+    let lang = self.model_lang();
+    let best = models::best_for(lang).map(|b| b.0);
+    let mut found: Vec<&'static ModelInfo> = self.found.iter().map(|f| f.0).collect();
+    found.sort_by_key(|m| models::rank(lang, best, m));
+    found
   }
 
   /// One of `ids` is being transcribed again: it can't be deleted.
@@ -1051,10 +1118,9 @@ impl Wavo {
     if let [e, ..] = target[..] {
       let ids: Vec<i64> = target.iter().map(|e| e.id).collect();
       let (st, busy) = (self.row_state(e), self.busy_among(&ids));
-      let transcribes = self.transcribes();
       let menu = || match target.len() {
         1 => entry_menu(e, &st, false),
-        _ => several_menu(&target, transcribes, busy),
+        _ => several_menu(&target, &st.models, busy),
       };
       if let Some(item) = ui.context_menu(r.id, menu) {
         act = row_act(item, &target);
@@ -1112,14 +1178,13 @@ impl Wavo {
           act = Some(Act::Copy(vec![e.id]));
         }
 
-        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
-        let at =
-          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        if let Some(item) = ui.context_menu_at(r.id, at, || entry_menu(&e, &st, true)) {
+        let at = more_button(ui, Id::of("more"));
+        if let Some(item) = ui.context_menu_at(Id::of("more"), at, || entry_menu(&e, &st, true)) {
           act = row_act(item, &[&e]);
         }
       });
     });
+    hairline(ui.id(BAR_RULE));
 
     if let Some((_, error)) = self.dictations.error.as_ref().filter(|(id, _)| *id == e.id) {
       item_error(ui, "dictation-error", error);
@@ -1155,7 +1220,8 @@ impl Wavo {
     let ids: Vec<i64> = chosen.iter().map(|e| e.id).collect();
     let busy = self.busy_among(&ids);
     let recorded = chosen.iter().any(|e| e.audio_path.is_some());
-    let again = self.transcribes() && !busy && recorded;
+    let models = self.again_models();
+    let again = !models.is_empty() && !busy && recorded;
     let title = tn!("{count} dictation", "{count} dictations", n, count = thousands(n));
     let (copy, copied) = copy_icon(ui, self.dictations.copied);
     let mut act = None;
@@ -1169,8 +1235,13 @@ impl Wavo {
         true => ui.disabled(!again),
         false => ui.help(&no_recording()).disabled(true),
       };
-      if ui2.id("retranscribe-several").button(t!("Transcribe Again").as_str()).clicked {
-        act = Some(Act::Retranscribe(ids.clone()));
+      let label = t!("Transcribe Again");
+      let r =
+        Button::new(pull_down(&label)).show(ui2.a11y_label(&label).id("retranscribe-several"));
+      let at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+      let menu = || models_menu(&models, None, |m| m);
+      if let Some(model) = ui.context_menu_at(r.id, at, menu) {
+        act = Some(Act::Retranscribe(ids.clone(), model));
       }
 
       let delete = Button::new(t!("Delete…").as_str()).role(ButtonRole::Destructive);
@@ -1319,14 +1390,14 @@ impl Wavo {
         }
       }
       Act::Stop => d.playing = None,
-      Act::Retranscribe(ids) => {
+      Act::Retranscribe(ids, model) => {
         let busy = &self.status.retranscribing;
         let recorded = |id: &i64| d.entries.iter().any(|e| e.id == *id && e.audio_path.is_some());
         let ids: Vec<i64> =
           ids.into_iter().filter(|id| !busy.contains(id) && recorded(id)).collect();
         d.error = d.error.take().filter(|(id, _)| !ids.contains(id));
         for id in ids {
-          self.shell.history(Request::Retranscribe(id));
+          self.shell.history(Request::Retranscribe(id, Some(model.to_owned())));
         }
       }
       Act::Request(req) => {
@@ -1418,25 +1489,29 @@ impl Wavo {
   /// until Wavo quits` under it.
   fn dictation_totals(&mut self, ui: &mut Ui) -> Foot {
     let d = &mut self.dictations;
-    let Some((n, ms, first)) = d.total else { return Foot::Lines(String::new(), String::new()) };
+    let Some((n, ms, first)) = d.total else { return Foot::lines(String::new(), String::new()) };
     if n == 0 {
-      return Foot::Lines(t!("No dictations").to_string(), String::new());
+      return Foot::lines(t!("No dictations").to_string(), String::new());
     }
 
     let (count, spoken) = (thousands(n), compact(ms));
     let total =
       tn!("{count} dictation · {spoken}", "{count} dictations · {spoken}", n, count, spoken);
     if d.in_memory {
-      return Foot::Lines(total, t!("Kept until Wavo quits").to_string());
+      return Foot::lines(total, t!("Kept until Wavo quits").to_string());
     }
 
-    let mut under = Vec::new();
     let db = self.home.join(DB_FILE);
     let paths = [self.home.join(RECORDINGS_DIR), db.clone(), db.with_extension("db-wal")];
-    under.extend(d.size.get(ui, &paths, d.revision).map(size_text));
-    under
-      .extend(first.and_then(local_time).map(|l| t!("since {since}", since = l.day_month_year())));
-    Foot::Lines(total, under.join(" · "))
+    let size = d.size.get(ui, &paths, d.revision).map(size_text);
+    Foot::Lines(total, size_since(size, first.and_then(local_time)))
+  }
+
+  /// The totals of a history this big: `n` dictations `ms` long since `first`, `bytes` on disk.
+  #[cfg(test)]
+  pub(super) fn set_totals(&mut self, n: usize, ms: i64, first: i64, bytes: u64) {
+    let d = &mut self.dictations;
+    (d.total, d.size.bytes) = (Some((n, ms, Some(first))), Some(bytes));
   }
 }
 

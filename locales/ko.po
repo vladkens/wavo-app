@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:35+0200\n"
+"POT-Creation-Date: 2026-12-17 06:43+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -1531,7 +1531,12 @@ msgstr "가져올 수 없음: {e}"
 msgid "Exported {size}"
 msgstr "{size} 내보냄"
 
-#: src/window/dictations.rs src/window/meetings.rs src/window/models.rs
+#: src/window/dictations.rs
+#, rust-format
+msgid "since {since}"
+msgstr "{since}부터"
+
+#: src/window/dictations.rs src/window/models.rs
 msgid "More"
 msgstr "더 보기"
 
@@ -1546,6 +1551,10 @@ msgstr "복사"
 #: src/window/dictations.rs
 msgid "Its recording isn’t kept"
 msgstr "녹음이 보관되지 않음"
+
+#: src/window/dictations.rs src/window/meetings.rs
+msgid "Transcribe Again"
+msgstr "다시 인식"
 
 #: src/window/dictations.rs
 msgid "Stop"
@@ -1567,10 +1576,6 @@ msgstr "텍스트 복사"
 #: src/window/dictations.rs
 msgid "Copy Recording Path"
 msgstr "녹음 경로 복사"
-
-#: src/window/dictations.rs src/window/meetings.rs
-msgid "Transcribe Again"
-msgstr "다시 인식"
 
 #: src/window/dictations.rs
 msgid "Restore the Previous Text"
@@ -1718,11 +1723,6 @@ msgstr[0] "받아쓰기 {count}개 · {spoken}"
 #: src/window/dictations.rs
 msgid "Kept until Wavo quits"
 msgstr "Wavo 종료 시까지 보관"
-
-#: src/window/dictations.rs src/window/meetings.rs
-#, rust-format
-msgid "since {since}"
-msgstr "{since}부터"
 
 #: src/window/dictations.rs
 msgid "None found"

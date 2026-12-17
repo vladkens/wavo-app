@@ -23,12 +23,13 @@ use tracing::warn;
 use wavo::hub::{self, ModelInfo};
 
 use super::dictations::{
-  DiskSize, Foot, GREY_ROWS, HEAD_H, MORE, ROWS, STACK, body, compact, copy_icon, date_of,
-  day_head, day_note, day_title, empty_page, empty_state, folded, inks, item_error, list_foot,
-  list_frames, meta_style, nothing_found, quiet_page, row_h, row_line, search_field, show_in,
-  thousands, title_block, to_second,
+  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, ROWS, STACK, body, compact, copy_icon, date_of,
+  day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks, item_error,
+  list_foot, list_frames, meta_style, models_menu, more_button, nothing_found, pull_down,
+  quiet_page, row_h, row_line, search_field, show_in, size_since, thousands, title_block,
+  to_second,
 };
-use super::models::{Download, pretty, rank, size_text};
+use super::models::{Download, pretty, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
@@ -403,12 +404,10 @@ fn transcribable(l: &Listed) -> bool {
   matches!(l.manifest.state, State::Done | State::Failed)
 }
 
-/// Transcribe Again's models, each transcribing again by it: the one `used` checked.
+/// Transcribe Again's models, each transcribing again by it: the one `used` checked
+/// ([models_menu]).
 fn again_menu(models: &[&'static ModelInfo], used: Option<&str>) -> Menu<MeetingItem> {
-  let item = |m: &&'static ModelInfo| {
-    Item::toggle(MeetingItem::Again(m.name), &pretty(m), used == Some(m.name))
-  };
-  Menu::new(models.iter().map(item).collect())
+  models_menu(models, used, MeetingItem::Again)
 }
 
 /// Transcribe Again, a submenu of [again_menu].
@@ -717,15 +716,14 @@ impl Wavo {
           act = Some(Act::Copy(vec![l.dir.clone()]));
         }
 
-        let r = ui.help(t!("More").as_str()).id("more").icon_button(MORE);
-        let at =
-          r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+        let at = more_button(ui, Id::of("more"));
         let menu = || meeting_menu(l, live, true, &models);
-        if let Some(item) = ui.context_menu_at(r.id, at, menu) {
+        if let Some(item) = ui.context_menu_at(Id::of("more"), at, menu) {
           act = item_act(item, vec![l.dir.clone()]);
         }
       });
     });
+    hairline(ui.id(BAR_RULE));
     if let Some((_, error)) = self.meetings.error.as_ref().filter(|(d, _)| d == dir) {
       item_error(ui, "meeting-error", error);
     }
@@ -920,7 +918,8 @@ impl Wavo {
 
       // A pull-down of the models, as the menus' submenu.
       let ui2 = ui.disabled(!again || models.is_empty());
-      let r = ui2.id(AGAIN_SEVERAL).button(t!("Transcribe Again").as_str());
+      let label = t!("Transcribe Again");
+      let r = Button::new(pull_down(&label)).show(ui2.a11y_label(&label).id(AGAIN_SEVERAL));
       let at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
       if let Some(item) = ui.context_menu_at(r.id, at, || again_menu(&models, None)) {
         act = item_act(item, dirs.clone());
@@ -987,15 +986,6 @@ impl Wavo {
     }
   }
 
-  /// The models on disk a meeting can be transcribed again by, as the Models tab ranks them for
-  /// the dictation's language.
-  fn again_models(&self) -> Vec<&'static ModelInfo> {
-    let lang = self.settings.engine_language().unwrap_or_default();
-    let mut models: Vec<&'static ModelInfo> = self.found.iter().map(|f| f.0).collect();
-    models.sort_by_key(|m| rank(&lang, None, m));
-    models
-  }
-
   /// Under the list: a note about the meetings for a while, else what they come to; the list's ⋯
   /// with Record Meeting and the meetings' folder.
   fn meeting_foot(&mut self, ui: &mut Ui) {
@@ -1010,19 +1000,16 @@ impl Wavo {
         ui.request_frame_in(*at + NOTE_TIME - now);
         Foot::Note { text: note.clone(), failed: true, link: None }
       }
-      None if m.list.is_empty() => Foot::Lines(t!("No meetings").to_string(), String::new()),
+      None if m.list.is_empty() => Foot::lines(t!("No meetings").to_string(), String::new()),
       None => {
         let n = m.list.len();
         let ms = total(&m.list.iter().collect::<Vec<_>>());
         let (count, total) = (thousands(n), length(ms));
         let line = tn!("{count} meeting · {total}", "{count} meetings · {total}", n, count, total);
         let dirs: Vec<PathBuf> = m.list.iter().map(|l| l.dir.clone()).collect();
-        let mut under = Vec::new();
-        under.extend(m.size.get(ui, &dirs, m.reads).map(size_text));
+        let size = m.size.get(ui, &dirs, m.reads).map(size_text);
         let first = m.list.iter().map(|l| l.manifest.started_at).filter(|&t| t > 0).min();
-        let since = first.and_then(local_time).map(|l| l.day_month_year());
-        under.extend(since.map(|since| t!("since {since}", since)));
-        Foot::Lines(line, under.join(" · "))
+        Foot::Lines(line, size_since(size, first.and_then(local_time)))
       }
     };
     let (at, _) = list_foot(ui, "meetings-more", &foot);
