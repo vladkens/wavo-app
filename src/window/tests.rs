@@ -1737,7 +1737,8 @@ fn every_page_renders_meetings() {
 fn not_translated(dictations: &[(&str, i64)]) -> Vec<String> {
   let mut names: Vec<String> = hub::MODELS.iter().map(|m| m.name.to_owned()).collect();
   names.extend(hub::MODELS.iter().map(models::pretty));
-  names.extend(["MacBook Pro Microphone", "USB Mic", "Slack", "GitHub"].map(Into::into));
+  names.extend(["MacBook Pro Microphone", "USB Mic", "Slack", "GitHub", "Zoom"].map(Into::into));
+  names.extend(wavo::hub::MODELS.iter().map(super::models::pretty));
   names.extend(dictations.iter().map(|d| d.0.to_owned()));
   names.extend(CALL.iter().map(|l| l.2.to_owned()));
   names.extend(crate::LANGUAGES.map(|l| l.1.to_owned()));
