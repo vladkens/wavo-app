@@ -613,6 +613,9 @@ const LOGO_SIDE: f32 = 34.0;
 const LOGO_ID: &str = "logo";
 const LOGO_BAR: &str = "logo-bar";
 
+/// The sidebar's column, for its width.
+const SIDEBAR: &str = "sidebar";
+
 /// The app's name beside its icon: bold, 21 where there is room, smaller in a narrow sidebar.
 const NAME_SIZES: [f32; 4] = [21.0, 19.0, 17.0, 15.0];
 
@@ -671,7 +674,7 @@ impl Wavo {
     }
 
     let t = ui.theme();
-    ui.col(Style::new().grow().bg(t.panel()), |ui| {
+    ui.id(SIDEBAR).col(Style::new().grow().bg(t.panel()), |ui| {
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
           let on = self.tab.is_some();

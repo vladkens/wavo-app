@@ -564,7 +564,7 @@ pub(super) enum Foot {
   Progress(String, Option<f32>),
 }
 
-/// How far a sidebar's floating foot ([list_foot]) is from its sides and bottom.
+/// How far a sidebar's floating foot ([list_foot]) keeps from its sides and bottom.
 const FOOT_INSET: f32 = 10.0;
 
 /// Where a list's room for its foot goes ([foot_room]): around its rows and its scrollbar.
@@ -583,36 +583,58 @@ pub(super) fn foot_room(ui: &mut Ui, more: &str) -> f32 {
   ui.rect(id).map_or(40.0, |r| r.h) + FOOT_INSET
 }
 
+/// The foot's padding round its text and its ⋯: 16 before the text, 10 after the ⋯, whose
+/// button keeps 4 more round its icon; 6 over and under.
+const FOOT_PADS: [f32; 4] = [6.0, 10.0, 6.0, 16.0];
+const FOOT_GAP: f32 = 8.0;
+
+/// A progress bar's width in the foot.
+const FOOT_BAR: f32 = 160.0;
+
 /// A floating capsule over a list, as Telegram's bar: the menus' white, or a step above the dark
-/// sidebar, the rows under it showing faintly; a hairline edge and a soft shadow.
+/// sidebar, opaque; a hairline edge and a soft shadow. It takes clicks; the wheel goes through
+/// to the list under it.
 fn capsule(ui: &Ui) -> Style {
   const INK: nimbo::Color = [0.0, 0.0, 0.0, 1.0];
   let t = ui.theme();
   let (fill, edge, shadow) = match t.scheme().is_dark() {
-    true => (alpha(mix(t.panel(), t.text(), 0.08), 0.95), alpha(t.text(), 0.14), alpha(INK, 0.5)),
-    false => (alpha(t.menu(), 0.95), alpha(INK, 0.1), alpha(INK, 0.12)),
+    true => (mix(t.panel(), t.text(), 0.08), alpha(t.text(), 0.14), alpha(INK, 0.5)),
+    false => (t.menu(), alpha(INK, 0.1), alpha(INK, 0.12)),
   };
   let s = Style::new().bg(fill).radius(20.0).border(0.5, edge);
-  s.shadow(Shadow::new(2.0, 14.0, shadow)).hit()
+  s.shadow(Shadow::new(2.0, 14.0, shadow)).wheel_through()
 }
 
-/// Over the bottom of a sidebar's list, floating in a capsule inset [FOOT_INSET]: its `foot`
-/// centred, the list's own ⋯ (`more`, its id) at its end; the list scrolls under it
-/// ([foot_room]). Where the ⋯'s menu opens when it was clicked, and whether the note's link was.
+/// Over the bottom of a sidebar's list, floating in a capsule as wide as its content, centred,
+/// at most the sidebar less [FOOT_INSET] each side, that far over its bottom: its `foot`, the
+/// totals on one line where they fit, and the list's own ⋯ (`more`, its id) at its end; the
+/// list scrolls under it ([foot_room]). Where the ⋯'s menu opens when it was clicked, and
+/// whether the note's link was.
 pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
   let t = ui.theme();
   let small = TextStyle::new(t.font().size(11.0), t.secondary()).alignment(TextAlignment::Center);
   let (mut at, mut link) = (None, false);
-  // As much room before the lines as the ⋯ takes after them: centred in the capsule.
-  let side = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
+
+  // The room for the text in the capsule at its widest, as this frame lays the sidebar out.
+  let side = Id::of(super::SIDEBAR);
+  ui.settle(side);
+  let button = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
+  let pads = FOOT_PADS[1] + FOOT_PADS[3] + FOOT_GAP + button + 2.0 * FOOT_INSET;
+  let room = ui.rect(side).map_or(0.0, |r| r.w - pads);
+  let one = match foot {
+    Foot::Lines(a, b) if !b.is_empty() => Some(format!("{a} · {b}")),
+    _ => None,
+  };
+  let one = one.filter(|line| ui.measure(line, small) <= room);
+
   let float = Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::BOTTOM);
   let wrap = Style::new().w(grow()).pads([0.0, FOOT_INSET, FOOT_INSET, FOOT_INSET]);
-  let s = capsule(ui).w(grow()).min_h(40.0).pad(6.0).gap(6.0);
-  ui.float(float).col(wrap, |ui| {
+  let s = capsule(ui).min_w(0.0).pads(FOOT_PADS).gap(FOOT_GAP);
+  ui.float(float).row(wrap.align(Align::Center, Align::End), |ui| {
     ui.with_id(capsule_id(more)).row(s.align(Align::Start, Align::Center), |ui| {
-      ui.el(Style::new().w(px(side)));
-      let lines = Style::new().w(grow()).min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
+      let lines = Style::new().min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
       ui.id((more, "foot")).col(lines, |ui| match foot {
+        Foot::Lines(..) if let Some(line) = &one => ui.text(line, small.line_limit(1)),
         Foot::Lines(a, b) => {
           ui.text(a, small.line_limit(1));
           if !b.is_empty() {
@@ -634,7 +656,8 @@ pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>,
         }
         Foot::Progress(text, k) => {
           ui.text(text, small.line_limit(1));
-          ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
+          let bar = Style::new().w(px(FOOT_BAR)).min_w(0.0).pads([3.0, 0.0, 2.0, 0.0]);
+          ui.col(bar, |ui| ui.progress(*k));
         }
       });
       let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
