@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 04:28+0200\n"
+"POT-Creation-Date: 2026-12-17 05:03+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -1245,8 +1245,8 @@ msgstr "업데이트 설치"
 msgid "Close"
 msgstr "닫기"
 
-#: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/setup.rs
+#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "재시도"
 
@@ -1258,6 +1258,105 @@ msgstr "확인"
 msgid "Hide"
 msgstr "가리기"
 
+#: src/window/about.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "이 Wavo는 자동으로 업데이트되지 않습니다."
+
+#: src/window/about.rs
+msgid "The models"
+msgstr "모델"
+
+#: src/window/about.rs
+msgid "Speech recognition on this machine"
+msgstr "이 컴퓨터에서 하는 음성 인식"
+
+#: src/window/about.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Wavo를 그리는 UI 툴킷"
+
+#: src/window/about.rs
+msgid "The app that inspired Wavo"
+msgstr "Wavo에 영감을 준 앱"
+
+#: src/window/about.rs
+msgid "The models’ GGUF conversions"
+msgstr "모델의 GGUF 변환"
+
+#: src/window/about.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "Georgi Gerganov 외 개발자의 텐서 라이브러리 및 모델 형식"
+
+#: src/window/about.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
+#: src/window/about.rs
+msgid "Folders"
+msgstr "폴더"
+
+#: src/window/about.rs
+msgid "Acknowledgements"
+msgstr "감사의 말"
+
+#: src/window/about.rs
+msgid "Check for Updates"
+msgstr "업데이트 확인"
+
+#: src/window/about.rs
+msgid "Checking…"
+msgstr "확인 중…"
+
+#: src/window/about.rs
+msgid "Up to date"
+msgstr "최신 상태"
+
+#: src/window/about.rs
+msgid "Update…"
+msgstr "업데이트…"
+
+#: src/window/about.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version} 사용 가능"
+
+#: src/window/about.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "{version} 다운로드 중… {percent}%"
+
+#: src/window/about.rs
+msgid "Restarts to update"
+msgstr "재시작하면 업데이트됨"
+
+#: src/window/about.rs
+msgid "Update failed"
+msgstr "업데이트 실패"
+
+#: src/window/about.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
+
+#: src/window/about.rs src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}에서 보기"
+
+#: src/window/about.rs
+msgid "Data"
+msgstr "데이터"
+
+#: src/window/about.rs
+msgid "Recordings, meetings and settings"
+msgstr "녹음, 회의 및 설정"
+
+#: src/window/about.rs src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "모델"
+
+#: src/window/about.rs
+msgid "The models downloaded"
+msgstr "다운로드한 모델"
+
 #: src/window/advanced.rs
 msgid ""
 "How the hotkey records: while you hold it, from one press to the next, or "
@@ -1268,57 +1367,25 @@ msgstr ""
 
 #: src/window/advanced.rs
 msgid ""
-"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
-"paste the clipboard gets back what it held, and a text that couldn’t be "
-"pasted stays on it; with pasting off, the text is only in Dictations."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with ⌘V. Pasting "
+"needs the Accessibility permission, under Permissions."
 msgstr ""
-"켬: 받아쓴 텍스트가 붙여넣기 여부와 관계없이 클립보드에 남습니다. 끔: 붙여넣"
-"은 후 클립보드가 이전 내용으로 돌아가고, 붙여넣지 못한 텍스트는 클립보드에 남"
-"으며, 붙여넣기가 꺼져 있으면 텍스트는 받아쓰기 목록에만 남습니다."
+"켬: 말하기 시작할 때 입력하던 곳에 텍스트를 붙여넣고, 클립보드는 이전 내용으"
+"로 돌아갑니다. 그 사이 포커스가 옮겨졌다면 텍스트는 복사만 됩니다. 끔: 텍스트"
+"는 복사만 되므로 ⌘V로 붙여넣으세요. 붙여넣기에는 권한 탭의 손쉬운 사용 권한"
+"이 필요합니다."
 
 #: src/window/advanced.rs
 msgid ""
-"Wavo can’t put the clipboard back after a paste: allow it in System "
-"Settings › Privacy & Security › Paste from Other Apps."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with Ctrl+V."
 msgstr ""
-"Wavo가 붙여넣은 후 클립보드를 복원할 수 없습니다. 시스템 설정 › 개인정보 보"
-"호 및 보안 › 다른 앱에서 붙여넣기에서 허용하세요."
-
-#: src/window/advanced.rs
-msgid ""
-"Adds a space after each paste. A paste into the same window less than 20 s "
-"after one that ended mid-sentence starts in lower case, unless its first "
-"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
-"in Russian and English, when you choose the language or the model has only "
-"one. In Russian, a number of more than one word, or from 11 to 19, is "
-"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
-"“1000”."
-msgstr ""
-"붙여넣을 때마다 뒤에 공백을 추가합니다. 문장 중간에 끝난 붙여넣기 후 20초 이"
-"내에 같은 윈도우에 붙여넣으면, 첫 단어가 라틴 문자가 아닌 한 소문자로 시작합"
-"니다. 언어를 선택했거나 모델이 한 언어만 지원하면 러시아어와 영어에서 ‘э-э’, "
-"‘um’ 같은 머뭇거리는 소리를 뺍니다. 러시아어에서는 두 단어 이상이거나 11부터 "
-"19까지의 수를 숫자로 씁니다. ‘семьдесят шестой’는 ‘76-й’로, ‘1 000’은 "
-"‘1000’으로 바뀝니다."
-
-#: src/window/advanced.rs
-msgid ""
-"The HUD shows the words as you speak, recognized again every half second. "
-"The text pasted is still recognized from the whole recording after the stop. "
-"On by default on a Mac or with a discrete GPU: an integrated one is kept "
-"busy while you speak."
-msgstr ""
-"말하는 동안 표시기에 단어를 보여 주며 0.5초마다 다시 인식합니다. 붙여넣는 텍"
-"스트는 중지 후 전체 녹음에서 다시 인식됩니다. Mac이나 외장 GPU에서는 기본적으"
-"로 켜져 있습니다. 내장 GPU는 말하는 동안 계속 사용되기 때문입니다."
-
-#: src/window/advanced.rs
-msgid ""
-"After each dictation the HUD shows for a second how long the text took after "
-"the stop."
-msgstr ""
-"받아쓰기가 끝날 때마다 중지 후 텍스트가 나오기까지 걸린 시간을 표시기에 1초 "
-"동안 보여 줍니다."
+"켬: 말하기 시작할 때 입력하던 곳에 텍스트를 붙여넣고, 클립보드는 이전 내용으"
+"로 돌아갑니다. 그 사이 포커스가 옮겨졌다면 텍스트는 복사만 됩니다. 끔: 텍스트"
+"는 복사만 되므로 Ctrl+V로 붙여넣으세요."
 
 #: src/window/advanced.rs
 msgid ""
@@ -1327,48 +1394,6 @@ msgid ""
 msgstr ""
 "Wavo를 이 시간 동안 사용하지 않으면 모델의 메모리를 해제합니다. 다음 받아쓰"
 "기 때 다시 불러오므로 잠시 시간이 걸립니다."
-
-#: src/window/advanced.rs
-msgid ""
-"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
-"fraction of the energy. Each new version of Wavo prepares such a model once, "
-"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
-"always run on the GPU."
-msgstr ""
-"ANE 표시가 있는 모델은 Neural Engine에서 실행됩니다. GPU만큼 빠르면서 에너지"
-"는 훨씬 적게 씁니다. Wavo의 새 버전마다 이런 모델을 백그라운드에서 한 번 준비"
-"하며(10~30초), 그동안은 GPU에서 실행됩니다. 다른 모델은 항상 GPU에서 실행됩니"
-"다."
-
-#: src/window/advanced.rs
-msgid ""
-"On: a dictation during a meeting is in its transcript as a line of “Me” with "
-"its time and the app it went to, its text as pasted. Off: what you dictated "
-"is left out of the transcript. The recording keeps it either way."
-msgstr ""
-"켬: 회의 중 받아쓰기는 그 시간과 입력된 앱, 붙여넣은 그대로의 텍스트와 함께 "
-"녹취록에 ‘나’의 줄로 들어갑니다. 끔: 받아쓴 내용은 녹취록에서 빠집니다. 어느 "
-"쪽이든 녹음에는 남습니다."
-
-#: src/window/advanced.rs
-msgid ""
-"Without headphones the microphone also hears the call from the speakers: "
-"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
-"Moonshine doesn’t time words, so with it most of the echo stays and some of "
-"your own words may go."
-msgstr ""
-"헤드폰 없이 사용하면 마이크가 스피커에서 나오는 통화 소리도 듣습니다. 잠시 "
-"후 ‘나’에 다시 들어온 ‘상대방’의 단어는 ‘나’에서 제거됩니다. Moonshine은 단어"
-"의 시간을 표시하지 않으므로 에코 대부분이 남고 내 단어 일부가 사라질 수 있습"
-"니다."
-
-#: src/window/advanced.rs
-msgid ""
-"Wavo looks for a new version at launch and once a day; the menu says when "
-"there is one. Off, it looks only when you choose Check for Updates."
-msgstr ""
-"Wavo는 실행 시와 하루에 한 번 새 버전을 확인하며, 새 버전이 있으면 메뉴에 표"
-"시합니다. 끄면 ‘업데이트 확인’을 선택할 때만 확인합니다."
 
 #: src/window/advanced.rs
 msgid "Hold to talk, or tap to start and stop"
@@ -1459,73 +1484,26 @@ msgid "Activation"
 msgstr "작동 방식"
 
 #: src/window/advanced.rs
-msgid "Paste the text into the app you dictate in"
-msgstr "받아쓰는 앱에 텍스트 붙여넣기"
+msgid "Paste automatically"
+msgstr "자동으로 붙여넣기"
 
+#. Translators: where the HUD shows on the screen.
 #: src/window/advanced.rs
-msgid "Keep the text on the clipboard"
-msgstr "텍스트를 클립보드에 유지"
+msgid "Position"
+msgstr "위치"
 
+#. Translators: how the HUD looks, its background a gradient or one colour.
 #: src/window/advanced.rs
-msgid "Clean up the text"
-msgstr "텍스트 정리"
-
-#: src/window/advanced.rs
-msgid "Show the HUD at"
-msgstr "표시기 위치"
-
-#: src/window/advanced.rs
-msgid "HUD style"
-msgstr "표시기 스타일"
-
-#: src/window/advanced.rs
-msgid "Show the text while speaking"
-msgstr "말하는 동안 텍스트 표시"
-
-#: src/window/advanced.rs
-msgid "Show the transcription time"
-msgstr "인식 시간 표시"
+msgid "Style"
+msgstr "스타일"
 
 #: src/window/advanced.rs
 msgid "Unload the model"
 msgstr "모델 해제"
 
-#: src/window/advanced.rs
-msgid "Use the Neural Engine"
-msgstr "Neural Engine 사용"
-
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "언어"
-
-#: src/window/advanced.rs
-#, rust-format
-msgid ""
-"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
-"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
-"“Me”, your microphone, is never split. Its {size} download comes with the "
-"first meeting, and a transcript waits for it."
-msgstr ""
-"Nemotron Diarization은 ‘상대방’에서 최대 8명의 목소리를 구분합니다. 목소리가 "
-"하나면 ‘상대방’ 그대로, 둘 이상이면 처음 말한 순서대로 ‘상대방 1’, ‘상대방 "
-"2’…가 됩니다. 내 마이크인 ‘나’는 나뉘지 않습니다. 첫 회의 때 다운로드되며"
-"({size}), 녹취록은 이를 기다립니다."
-
-#: src/window/advanced.rs
-msgid "Tell speakers apart"
-msgstr "화자 구분"
-
-#: src/window/advanced.rs
-msgid "Include dictations in the transcript"
-msgstr "녹취록에 받아쓰기 포함"
-
-#: src/window/advanced.rs
-msgid "Remove echo from my track"
-msgstr "내 트랙에서 에코 제거"
-
-#: src/window/advanced.rs
-msgid "Stop recording when the call ends"
-msgstr "통화가 끝나면 녹음 중지"
 
 #: src/window/advanced.rs
 msgid "Same as Dictation"
@@ -1543,10 +1521,6 @@ msgstr "자동 감지"
 #, rust-format
 msgid "{lang} (not one the model is meant for)"
 msgstr "{lang}(이 모델의 대상 언어 아님)"
-
-#: src/window/advanced.rs
-msgid "Check for updates"
-msgstr "업데이트 확인"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1571,7 +1545,7 @@ msgid "Yesterday"
 msgstr "어제"
 
 #. Translators: seconds, short, the unit right after the number: "2.8s".
-#: src/window/dictations.rs src/window/setup.rs
+#: src/window/dictations.rs src/window/permissions.rs
 #, rust-format
 msgid "{n}s"
 msgstr "{n}초"
@@ -1676,11 +1650,6 @@ msgstr "중지"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "녹음 재생"
-
-#: src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "{app}에서 보기"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1861,34 +1830,6 @@ msgid "Nothing found"
 msgstr "결과 없음"
 
 #: src/window/general.rs
-msgid "The models"
-msgstr "모델"
-
-#: src/window/general.rs
-msgid "Speech recognition on this machine"
-msgstr "이 컴퓨터에서 하는 음성 인식"
-
-#: src/window/general.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Wavo를 그리는 UI 툴킷"
-
-#: src/window/general.rs
-msgid "The app that inspired Wavo"
-msgstr "Wavo에 영감을 준 앱"
-
-#: src/window/general.rs
-msgid "The models’ GGUF conversions"
-msgstr "모델의 GGUF 변환"
-
-#: src/window/general.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "Georgi Gerganov 외 개발자의 텐서 라이브러리 및 모델 형식"
-
-#: src/window/general.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/general.rs
 msgid ""
 "Automatic takes a USB microphone first, then the built-in one while the lid "
 "is open, then a wired one, and a Bluetooth headset only when there is no "
@@ -2006,10 +1947,6 @@ msgstr ""
 "직접 시작한 녹음도 마찬가지입니다. 음소거 중에 마이크를 놓는 앱도 있어서, 20"
 "초 동안 음소거해도 통화가 끝납니다."
 
-#: src/window/general.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "이 Wavo는 자동으로 업데이트되지 않습니다."
-
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2064,18 +2001,14 @@ msgid "Tap once to start and again to stop."
 msgstr "한 번 탭하여 시작하고 다시 탭하여 중지합니다."
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "어느 앱에서든 통화가 시작되면 녹음하고 통화가 끝나면 중지합니다."
-
-#: src/window/general.rs
-msgid "Starts with a call in any app."
-msgstr "어느 앱에서든 통화가 시작되면 녹음합니다."
-
-#: src/window/general.rs
 msgid "Record calls automatically"
 msgstr "통화 자동 녹음"
 
-#: src/window/general.rs src/window/setup.rs
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "어느 앱에서든 통화가 시작되면 녹음하고 통화가 끝나면 중지합니다."
+
+#: src/window/general.rs src/window/permissions.rs
 msgid "Microphone"
 msgstr "마이크"
 
@@ -2125,59 +2058,8 @@ msgid "Meetings stay until you delete them."
 msgstr "회의는 삭제할 때까지 남습니다."
 
 #: src/window/general.rs
-#, rust-format
-msgid "Show Recordings in {app}"
-msgstr "{app}에서 녹음 보기"
-
-#: src/window/general.rs
 msgid "Keep dictations"
 msgstr "받아쓰기 보관"
-
-#: src/window/general.rs
-msgid "Check for Updates"
-msgstr "업데이트 확인"
-
-#: src/window/general.rs
-msgid "Checking…"
-msgstr "확인 중…"
-
-#: src/window/general.rs
-msgid "Up to date"
-msgstr "최신 상태"
-
-#: src/window/general.rs
-msgid "Update…"
-msgstr "업데이트…"
-
-#: src/window/general.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version} 사용 가능"
-
-#: src/window/general.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "{version} 다운로드 중… {percent}%"
-
-#: src/window/general.rs
-msgid "Restarts to update"
-msgstr "재시작하면 업데이트됨"
-
-#: src/window/general.rs
-msgid "Update failed"
-msgstr "업데이트 실패"
-
-#: src/window/general.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/general.rs
-msgid "Credits"
-msgstr "크레딧"
-
-#: src/window/general.rs
-msgid "Acknowledgements"
-msgstr "감사의 말"
 
 #: src/window/general.rs
 #, rust-format
@@ -2326,11 +2208,11 @@ msgstr "화자 모델 다운로드 대기 중"
 msgid "The text by speaker appears here when it’s done."
 msgstr "완료되면 화자별 텍스트가 여기에 나타납니다."
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "Neural Engine용으로 준비 중…"
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 #, rust-format
 msgid "Could not download: {e}"
 msgstr "다운로드할 수 없음: {e}"
@@ -2447,17 +2329,18 @@ msgstr "컴퓨터 잠자기"
 msgid "General"
 msgstr "일반"
 
-#: src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "모델"
-
 #: src/window/mod.rs
-msgid "Setup"
-msgstr "시작하기"
+msgid "Permissions"
+msgstr "권한"
 
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "고급"
+
+#. Translators: the settings' tab with the version, the links and the folders.
+#: src/window/mod.rs
+msgid "About"
+msgstr "정보"
 
 #: src/window/mod.rs
 #, rust-format
@@ -2644,7 +2527,7 @@ msgstr "대만 표준중국어와 영어"
 msgid "Ukrainian and English"
 msgstr "우크라이나어와 영어"
 
-#: src/window/models.rs src/window/setup.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Download"
 msgstr "다운로드"
 
@@ -2817,15 +2700,15 @@ msgstr "{models} 및 {last}은(는) 사용 중이므로 유지됩니다."
 msgid "Stop the Download"
 msgstr "다운로드 중지"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."
 msgstr "단축키를 누르고 있는 동안에만 Wavo가 듣습니다."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Your system asks once. Without it, the text is only copied."
 msgstr "시스템이 한 번 묻습니다. 허용하지 않으면 텍스트는 복사만 됩니다."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
@@ -2833,11 +2716,11 @@ msgstr ""
 "이 Mac에서는 관리자만 허용할 수 있습니다. 텍스트는 복사만 되므로 ⌘V로 붙여넣"
 "으세요."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "For meetings. Without it, only your microphone is recorded."
 msgstr "회의용입니다. 허용하지 않으면 내 마이크만 녹음됩니다."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
@@ -2848,12 +2731,12 @@ msgstr ""
 "시할 수 있습니다."
 
 #. Translators: a download's time left: "2m 5s left".
-#: src/window/setup.rs
+#: src/window/permissions.rs
 #, rust-format
 msgid "{time} left"
 msgstr "{time} 남음"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
@@ -2861,48 +2744,48 @@ msgstr ""
 "키를 누른 채 말하고 손을 떼면 입력 중인 곳에 텍스트가 들어갑니다.\n"
 "Wavo가 작동하려면 다음이 필요합니다. 문제가 생기면 여기로 돌아오세요."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Paste into other apps"
 msgstr "다른 앱에 붙여넣기"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Hear the other side of calls"
 msgstr "통화 상대방 소리 듣기"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allowed"
 msgstr "허용됨"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allow…"
 msgstr "허용…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Open Settings…"
 msgstr "설정 열기…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Tray icon"
 msgstr "트레이 아이콘"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Change…"
 msgstr "변경…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Try it"
 msgstr "사용해 보기"
 
-#. Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
-#: src/window/setup.rs
+#. Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
+#: src/window/permissions.rs
 #, rust-format
 msgid "Click the field, hold {key} and speak."
 msgstr "필드를 클릭하고 {key}을(를) 누른 채 말하세요."
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Dictate here"
 msgstr "여기에 받아쓰기"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "모델을 다운로드하면 사용 가능"

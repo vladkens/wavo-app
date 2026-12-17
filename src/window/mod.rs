@@ -1,17 +1,18 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Wavo's one window: a sidebar with Dictations or Meetings, searched and grouped by day, and the
-//! one selected at the right; the gear puts the settings there instead, as tabs (General, Models,
-//! Setup, Advanced). The window shows a copy of the settings and the session's status, which the
-//! shell keeps current ([Wavo::update]), and reaches the app only through [Shell]: tests run it in
-//! nimbo's harness with a fake one.
+//! one selected at the right; the gear puts the settings there instead, as tabs ([Tab]). The
+//! window shows a copy of the settings and the session's status, which the shell keeps current
+//! ([Wavo::update]), and reaches the app only through [Shell]: tests run it in nimbo's harness with
+//! a fake one.
 
+mod about;
 mod advanced;
 mod dictations;
 mod general;
 mod meetings;
 mod models;
-mod setup;
+mod permissions;
 #[cfg(test)]
 mod tests;
 
@@ -70,13 +71,14 @@ pub enum Topic {
   Meetings,
 }
 
-/// The settings' tabs.
+/// The settings' tabs: General, Models, Permissions, Advanced, About.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
   General,
   Models,
-  Setup,
+  Permissions,
   Advanced,
+  About,
 }
 
 /// What the window opens on: a list, or a settings tab.
@@ -94,14 +96,16 @@ fn topics() -> [Tag<'static, Topic>; 2] {
 }
 
 /// The settings' tabs by their names.
-const TAB_NAMES: [(Tab, nimbo::Localized); 4] = [
+const TAB_NAMES: [(Tab, nimbo::Localized); 5] = [
   (Tab::General, t!("General")),
   (Tab::Models, t!("Models")),
-  (Tab::Setup, t!("Setup")),
+  (Tab::Permissions, t!("Permissions")),
   (Tab::Advanced, t!("Advanced")),
+  // Translators: the settings' tab with the version, the links and the folders.
+  (Tab::About, t!("About")),
 ];
 
-fn tabs() -> [Tag<'static, Tab>; 4] {
+fn tabs() -> [Tag<'static, Tab>; 5] {
   TAB_NAMES.map(|(tab, name)| Tag::new(tab, name.as_str()))
 }
 
@@ -242,10 +246,8 @@ pub struct Wavo {
   dictations: Dictations,
   meetings: Meetings,
   models: Models,
-  /// Setup's field to try the shortcut in.
+  /// Permissions' field to try the shortcut in.
   tried: String,
-  /// General's credits shown.
-  credits: bool,
   /// Cmd-F: the search shown takes the focus in the next frame.
   find: bool,
 }
@@ -285,7 +287,6 @@ impl Wavo {
       meetings: Meetings::new(home),
       models: Models::default(),
       tried: String::new(),
-      credits: false,
       find: false,
     };
     w.refresh();
@@ -706,21 +707,21 @@ impl Wavo {
     });
   }
 
-  /// The tabs in the bar's middle over the tab's page, each as wide as the longest name with room
-  /// either side ("Дополнительно" too) while the page leaves room for them.
+  /// The tabs in the bar's middle over the tab's page, each as wide as its name with room either
+  /// side, less room as the page narrows: "Дополнительно" and "Berechtigungen" fit in the
+  /// narrowest window.
   fn settings_page(&mut self, ui: &mut Ui, tab: Tab) {
-    // The names as [Segments] draws them.
     let t = ui.theme();
-    let s = TextStyle::new(t.font().size(12.5).weight(nimbo::Weight::Medium), t.text());
-    let widest = TAB_NAMES.iter().map(|n| ui.measure(n.1.as_str(), s)).fold(0.0, f32::max);
-    let (n, w) = (TAB_NAMES.len() as f32, ui.size().w);
+    let names: f32 = TAB_NAMES.iter().map(|n| ui.measure(n.1.as_str(), tab_text(&t))).sum();
+    let n = TAB_NAMES.len() as f32;
+    let wide = names + 2.0 * n * TAB_PAD + TAB_FRAME * (n + 1.0);
+    let w = ui.size().w;
     let room = w - (self.side * w).clamp(SIDE_MIN, SIDE_MAX) - 2.0 * PAGE_X;
-    let width = ((widest + 20.0) * n + 2.0 * (n + 1.0)).clamp(300.0, room.max(300.0));
     let mut cur = tab;
     ui.toolbar(|ui| {
       ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
-        ui.col(Style::new().w(px(width)), |ui| {
-          ui.picker_style(&Segments).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs())
+        ui.col(Style::new().w(px(wide.min(room))), |ui| {
+          ui.picker_style(&Tabs).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs())
         });
       });
     });
@@ -728,8 +729,9 @@ impl Wavo {
     match cur {
       Tab::General => self.general(ui),
       Tab::Models => self.models(ui),
-      Tab::Setup => self.setup(ui),
+      Tab::Permissions => self.permissions(ui),
       Tab::Advanced => self.advanced(ui),
+      Tab::About => self.about(ui),
     }
   }
 }
@@ -757,6 +759,41 @@ impl PickerStyle for Segments {
       for i in 0..n {
         let on = sel == Some(i);
         let s = Style::new().w(grow()).h(grow()).radius(5.0).center();
+        let s = if on { s.bg(thumb).shadow(shadow).border(0.5, alpha(ink, 0.12)) } else { s };
+        ui.with_id(c.item_id(i)).row(b.pointer(s), |ui| ui.text(c.label(i), text));
+      }
+    });
+  }
+}
+
+/// The settings' tabs: [Segments]' look, each segment as wide as its name with [TAB_PAD] either
+/// side, as a segmented control in a toolbar; narrower, each gives way by its share.
+struct Tabs;
+
+/// The track's inset round the segments, and the gap between them.
+const TAB_FRAME: f32 = 2.0;
+const TAB_PAD: f32 = 14.0;
+
+fn tab_text(t: &nimbo::Theme) -> TextStyle {
+  TextStyle::new(t.font().size(12.5).weight(nimbo::Weight::Medium), t.text()).nowrap()
+}
+
+impl PickerStyle for Tabs {
+  fn make_body(&self, ui: &mut Ui<'_>, mut c: PickerConfiguration<'_>) {
+    let t = ui.theme();
+    let b = c.segments(ui);
+    let dark = t.scheme().is_dark();
+    let ink = if dark { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
+    let track = alpha(ink, if dark { 0.1 } else { 0.06 });
+    let thumb = if dark { [0.39, 0.39, 0.4, 1.0] } else { [1.0; 4] };
+    let shadow = Shadow::new(1.0, 2.0, alpha([0.0, 0.0, 0.0, 1.0], 0.14));
+    let frame = Style::new().w(grow()).h(px(28.0)).pad(TAB_FRAME).gap(TAB_FRAME).radius(7.0);
+    let (n, sel, text) = (c.len(), c.selection(), tab_text(&t));
+    ui.row(frame.bg(track), |ui| {
+      for i in 0..n {
+        let on = sel == Some(i);
+        let share = ui.measure(c.label(i), text) + 2.0 * TAB_PAD;
+        let s = Style::new().w(nimbo::Dim::Grow(share)).h(grow()).radius(5.0).center();
         let s = if on { s.bg(thumb).shadow(shadow).border(0.5, alpha(ink, 0.12)) } else { s };
         ui.with_id(c.item_id(i)).row(b.pointer(s), |ui| ui.text(c.label(i), text));
       }

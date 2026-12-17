@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 04:28+0200\n"
+"POT-Creation-Date: 2026-12-17 05:03+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1240,8 +1240,8 @@ msgstr "安装更新"
 msgid "Close"
 msgstr "关闭"
 
-#: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/setup.rs
+#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "重试"
 
@@ -1253,6 +1253,105 @@ msgstr "好"
 msgid "Hide"
 msgstr "隐藏"
 
+#: src/window/about.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "此 Wavo 副本不会自动更新。"
+
+#: src/window/about.rs
+msgid "The models"
+msgstr "模型"
+
+#: src/window/about.rs
+msgid "Speech recognition on this machine"
+msgstr "在本机上进行语音识别"
+
+#: src/window/about.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "绘制 Wavo 界面的 UI 工具包"
+
+#: src/window/about.rs
+msgid "The app that inspired Wavo"
+msgstr "启发了 Wavo 的 App"
+
+#: src/window/about.rs
+msgid "The models’ GGUF conversions"
+msgstr "模型的 GGUF 转换版本"
+
+#: src/window/about.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "张量库和模型格式，由 Georgi Gerganov 等人开发"
+
+#: src/window/about.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
+#: src/window/about.rs
+msgid "Folders"
+msgstr "文件夹"
+
+#: src/window/about.rs
+msgid "Acknowledgements"
+msgstr "致谢"
+
+#: src/window/about.rs
+msgid "Check for Updates"
+msgstr "检查更新"
+
+#: src/window/about.rs
+msgid "Checking…"
+msgstr "正在检查…"
+
+#: src/window/about.rs
+msgid "Up to date"
+msgstr "已是最新版本"
+
+#: src/window/about.rs
+msgid "Update…"
+msgstr "更新…"
+
+#: src/window/about.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version} 已推出"
+
+#: src/window/about.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "正在下载 {version}… {percent}%"
+
+#: src/window/about.rs
+msgid "Restarts to update"
+msgstr "将重新启动以更新"
+
+#: src/window/about.rs
+msgid "Update failed"
+msgstr "更新失败"
+
+#: src/window/about.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
+
+#: src/window/about.rs src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "在 {app} 中显示"
+
+#: src/window/about.rs
+msgid "Data"
+msgstr "数据"
+
+#: src/window/about.rs
+msgid "Recordings, meetings and settings"
+msgstr "录音、会议和设置"
+
+#: src/window/about.rs src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "模型"
+
+#: src/window/about.rs
+msgid "The models downloaded"
+msgstr "已下载的模型"
+
 #: src/window/advanced.rs
 msgid ""
 "How the hotkey records: while you hold it, from one press to the next, or "
@@ -1263,52 +1362,23 @@ msgstr ""
 
 #: src/window/advanced.rs
 msgid ""
-"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
-"paste the clipboard gets back what it held, and a text that couldn’t be "
-"pasted stays on it; with pasting off, the text is only in Dictations."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with ⌘V. Pasting "
+"needs the Accessibility permission, under Permissions."
 msgstr ""
-"打开：无论是否粘贴，听写的文本都会留在剪贴板中。关闭：粘贴后剪贴板会恢复原有"
-"内容，未能粘贴的文本则留在剪贴板中；若关闭了粘贴，文本只保存在“听写”中。"
+"打开：文本会粘贴到你开始说话时正在输入的位置，剪贴板随后恢复原有内容。如果其"
+"间焦点移到了别处，文本只会被拷贝。关闭：文本只会被拷贝，请用 ⌘V 粘贴。粘贴需"
+"要“权限”中的辅助功能权限。"
 
 #: src/window/advanced.rs
 msgid ""
-"Wavo can’t put the clipboard back after a paste: allow it in System "
-"Settings › Privacy & Security › Paste from Other Apps."
+"On: the text is pasted where you were typing when you started to speak, and "
+"the clipboard gets back what it held. If the focus moved meanwhile, the text "
+"is only copied. Off: the text is only copied; paste it with Ctrl+V."
 msgstr ""
-"Wavo 无法在粘贴后恢复剪贴板：请在系统设置 › 隐私与安全性 › 从其他 App 粘贴中"
-"允许。"
-
-#: src/window/advanced.rs
-msgid ""
-"Adds a space after each paste. A paste into the same window less than 20 s "
-"after one that ended mid-sentence starts in lower case, unless its first "
-"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
-"in Russian and English, when you choose the language or the model has only "
-"one. In Russian, a number of more than one word, or from 11 to 19, is "
-"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
-"“1000”."
-msgstr ""
-"每次粘贴后添加一个空格。若上一次粘贴在句中结束，20 秒内再向同一窗口粘贴时以小"
-"写字母开头，除非第一个词是拉丁字母。选择了语言或模型只支持一种语言时，俄语和"
-"英语中的“э-э”“um”等犹豫声会被去掉。在俄语中，多于一个词或 11 到 19 的数会写成"
-"数字：“семьдесят шестой”变为“76-й”，“1 000”变为“1000”。"
-
-#: src/window/advanced.rs
-msgid ""
-"The HUD shows the words as you speak, recognized again every half second. "
-"The text pasted is still recognized from the whole recording after the stop. "
-"On by default on a Mac or with a discrete GPU: an integrated one is kept "
-"busy while you speak."
-msgstr ""
-"说话时悬浮窗会显示文字，每半秒重新识别一次。粘贴的文本仍会在停止后根据完整录"
-"音识别。在 Mac 或配有独立 GPU 的电脑上默认打开：集成 GPU 会在你说话时一直被占"
-"用。"
-
-#: src/window/advanced.rs
-msgid ""
-"After each dictation the HUD shows for a second how long the text took after "
-"the stop."
-msgstr "每次听写后，悬浮窗会显示 1 秒钟，告诉你停止后生成文本用了多长时间。"
+"打开：文本会粘贴到你开始说话时正在输入的位置，剪贴板随后恢复原有内容。如果其"
+"间焦点移到了别处，文本只会被拷贝。关闭：文本只会被拷贝，请用 Ctrl+V 粘贴。"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1316,46 +1386,6 @@ msgid ""
 "dictation loads it again, which takes a moment."
 msgstr ""
 "Wavo 闲置达到此时长后，释放模型占用的内存。下次听写时会重新加载，需要片刻。"
-
-#: src/window/advanced.rs
-msgid ""
-"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
-"fraction of the energy. Each new version of Wavo prepares such a model once, "
-"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
-"always run on the GPU."
-msgstr ""
-"标有 ANE 的模型在 Neural Engine 上运行：速度与 GPU 相当，能耗却低得多。每个新"
-"版本的 Wavo 会在后台为此类模型准备一次（10–30 秒），在此期间它在 GPU 上运行。"
-"其他模型始终在 GPU 上运行。"
-
-#: src/window/advanced.rs
-msgid ""
-"On: a dictation during a meeting is in its transcript as a line of “Me” with "
-"its time and the app it went to, its text as pasted. Off: what you dictated "
-"is left out of the transcript. The recording keeps it either way."
-msgstr ""
-"打开：会议期间的听写会作为一行“我”写入会议的转写稿，附带时间和它所进入的应"
-"用，文本与粘贴的一致。关闭：你听写的内容不写入转写稿。两种情况下录音都会保留"
-"它。"
-
-#: src/window/advanced.rs
-msgid ""
-"Without headphones the microphone also hears the call from the speakers: "
-"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
-"Moonshine doesn’t time words, so with it most of the echo stays and some of "
-"your own words may go."
-msgstr ""
-"不戴耳机时，麦克风也会听到扬声器里的通话：稍后回到“我”中的“对方”的词语会从"
-"“我”中去掉。Moonshine 不给词标时间，因此用它时大部分回声会留下，你自己的一些"
-"词也可能丢失。"
-
-#: src/window/advanced.rs
-msgid ""
-"Wavo looks for a new version at launch and once a day; the menu says when "
-"there is one. Off, it looks only when you choose Check for Updates."
-msgstr ""
-"Wavo 会在启动时及每天检查一次新版本，有新版本时菜单会提示。关闭后，只在你选择"
-"“检查更新”时检查。"
 
 #: src/window/advanced.rs
 msgid "Hold to talk, or tap to start and stop"
@@ -1446,72 +1476,26 @@ msgid "Activation"
 msgstr "触发方式"
 
 #: src/window/advanced.rs
-msgid "Paste the text into the app you dictate in"
-msgstr "将文本粘贴到听写所在的 App"
+msgid "Paste automatically"
+msgstr "自动粘贴"
 
+#. Translators: where the HUD shows on the screen.
 #: src/window/advanced.rs
-msgid "Keep the text on the clipboard"
-msgstr "将文本保留在剪贴板"
+msgid "Position"
+msgstr "位置"
 
+#. Translators: how the HUD looks, its background a gradient or one colour.
 #: src/window/advanced.rs
-msgid "Clean up the text"
-msgstr "整理文本"
-
-#: src/window/advanced.rs
-msgid "Show the HUD at"
-msgstr "悬浮窗位置"
-
-#: src/window/advanced.rs
-msgid "HUD style"
-msgstr "悬浮窗样式"
-
-#: src/window/advanced.rs
-msgid "Show the text while speaking"
-msgstr "说话时显示文字"
-
-#: src/window/advanced.rs
-msgid "Show the transcription time"
-msgstr "显示识别用时"
+msgid "Style"
+msgstr "样式"
 
 #: src/window/advanced.rs
 msgid "Unload the model"
 msgstr "释放模型"
 
-#: src/window/advanced.rs
-msgid "Use the Neural Engine"
-msgstr "使用 Neural Engine"
-
 #: src/window/advanced.rs src/window/general.rs src/window/models.rs
 msgid "Language"
 msgstr "语言"
-
-#: src/window/advanced.rs
-#, rust-format
-msgid ""
-"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
-"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
-"“Me”, your microphone, is never split. Its {size} download comes with the "
-"first meeting, and a transcript waits for it."
-msgstr ""
-"Nemotron Diarization 会在“对方”中区分最多 8 个声音：只有一个声音时仍为“对"
-"方”，两个或以上时按首次发言的顺序标为“对方 1”“对方 2”…。“我”是你的麦克风，从"
-"不拆分。它（{size}）随第一次会议下载，转写会等待它。"
-
-#: src/window/advanced.rs
-msgid "Tell speakers apart"
-msgstr "区分说话人"
-
-#: src/window/advanced.rs
-msgid "Include dictations in the transcript"
-msgstr "在转写稿中包含听写"
-
-#: src/window/advanced.rs
-msgid "Remove echo from my track"
-msgstr "去除我的音轨中的回声"
-
-#: src/window/advanced.rs
-msgid "Stop recording when the call ends"
-msgstr "通话结束时停止录制"
 
 #: src/window/advanced.rs
 msgid "Same as Dictation"
@@ -1529,10 +1513,6 @@ msgstr "自动检测"
 #, rust-format
 msgid "{lang} (not one the model is meant for)"
 msgstr "{lang}（此模型不适用）"
-
-#: src/window/advanced.rs
-msgid "Check for updates"
-msgstr "检查更新"
 
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
@@ -1557,7 +1537,7 @@ msgid "Yesterday"
 msgstr "昨天"
 
 #. Translators: seconds, short, the unit right after the number: "2.8s".
-#: src/window/dictations.rs src/window/setup.rs
+#: src/window/dictations.rs src/window/permissions.rs
 #, rust-format
 msgid "{n}s"
 msgstr "{n}秒"
@@ -1662,11 +1642,6 @@ msgstr "停止"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "播放录音"
-
-#: src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "在 {app} 中显示"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1847,34 +1822,6 @@ msgid "Nothing found"
 msgstr "未找到"
 
 #: src/window/general.rs
-msgid "The models"
-msgstr "模型"
-
-#: src/window/general.rs
-msgid "Speech recognition on this machine"
-msgstr "在本机上进行语音识别"
-
-#: src/window/general.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "绘制 Wavo 界面的 UI 工具包"
-
-#: src/window/general.rs
-msgid "The app that inspired Wavo"
-msgstr "启发了 Wavo 的 App"
-
-#: src/window/general.rs
-msgid "The models’ GGUF conversions"
-msgstr "模型的 GGUF 转换版本"
-
-#: src/window/general.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "张量库和模型格式，由 Georgi Gerganov 等人开发"
-
-#: src/window/general.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/general.rs
 msgid ""
 "Automatic takes a USB microphone first, then the built-in one while the lid "
 "is open, then a wired one, and a Bluetooth headset only when there is no "
@@ -1983,10 +1930,6 @@ msgstr ""
 "通话的应用 20 秒不使用麦克风后，Wavo 会按下“停止录制”，你自己开始的录制也一"
 "样。有些应用在你静音时会释放麦克风：静音 20 秒也会结束通话。"
 
-#: src/window/general.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "此 Wavo 副本不会自动更新。"
-
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2041,18 +1984,14 @@ msgid "Tap once to start and again to stop."
 msgstr "轻按一次开始，再按一次停止。"
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "任何 App 中开始通话时自动录制，通话结束时停止。"
-
-#: src/window/general.rs
-msgid "Starts with a call in any app."
-msgstr "任何 App 中开始通话时自动录制。"
-
-#: src/window/general.rs
 msgid "Record calls automatically"
 msgstr "自动录制通话"
 
-#: src/window/general.rs src/window/setup.rs
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "任何 App 中开始通话时自动录制，通话结束时停止。"
+
+#: src/window/general.rs src/window/permissions.rs
 msgid "Microphone"
 msgstr "麦克风"
 
@@ -2101,59 +2040,8 @@ msgid "Meetings stay until you delete them."
 msgstr "会议会一直保留，直到你将其删除。"
 
 #: src/window/general.rs
-#, rust-format
-msgid "Show Recordings in {app}"
-msgstr "在 {app} 中显示录音"
-
-#: src/window/general.rs
 msgid "Keep dictations"
 msgstr "保留听写"
-
-#: src/window/general.rs
-msgid "Check for Updates"
-msgstr "检查更新"
-
-#: src/window/general.rs
-msgid "Checking…"
-msgstr "正在检查…"
-
-#: src/window/general.rs
-msgid "Up to date"
-msgstr "已是最新版本"
-
-#: src/window/general.rs
-msgid "Update…"
-msgstr "更新…"
-
-#: src/window/general.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version} 已推出"
-
-#: src/window/general.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "正在下载 {version}… {percent}%"
-
-#: src/window/general.rs
-msgid "Restarts to update"
-msgstr "将重新启动以更新"
-
-#: src/window/general.rs
-msgid "Update failed"
-msgstr "更新失败"
-
-#: src/window/general.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/general.rs
-msgid "Credits"
-msgstr "致谢"
-
-#: src/window/general.rs
-msgid "Acknowledgements"
-msgstr "致谢"
 
 #: src/window/general.rs
 #, rust-format
@@ -2302,11 +2190,11 @@ msgstr "正在等待说话人模型下载"
 msgid "The text by speaker appears here when it’s done."
 msgstr "完成后，按说话人整理的文本会显示在这里。"
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 msgid "Preparing for the Neural Engine…"
 msgstr "正在为 Neural Engine 准备…"
 
-#: src/window/meetings.rs src/window/models.rs src/window/setup.rs
+#: src/window/meetings.rs src/window/models.rs src/window/permissions.rs
 #, rust-format
 msgid "Could not download: {e}"
 msgstr "无法下载：{e}"
@@ -2421,17 +2309,18 @@ msgstr "电脑进入睡眠"
 msgid "General"
 msgstr "通用"
 
-#: src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "模型"
-
 #: src/window/mod.rs
-msgid "Setup"
-msgstr "配置"
+msgid "Permissions"
+msgstr "权限"
 
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "高级"
+
+#. Translators: the settings' tab with the version, the links and the folders.
+#: src/window/mod.rs
+msgid "About"
+msgstr "关于"
 
 #: src/window/mod.rs
 #, rust-format
@@ -2618,7 +2507,7 @@ msgstr "台湾华语和英语"
 msgid "Ukrainian and English"
 msgstr "乌克兰语和英语"
 
-#: src/window/models.rs src/window/setup.rs
+#: src/window/models.rs src/window/permissions.rs
 msgid "Download"
 msgstr "下载"
 
@@ -2790,25 +2679,25 @@ msgstr "{models} 和 {last} 正在使用，将保留。"
 msgid "Stop the Download"
 msgstr "停止下载"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."
 msgstr "只有按住快捷键时，Wavo 才会听你说话。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Your system asks once. Without it, the text is only copied."
 msgstr "系统只会询问一次。未允许时，文本只会被拷贝。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
 msgstr "在这台 Mac 上只有管理员可以允许：文本只会被拷贝，请用 ⌘V 粘贴。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "For meetings. Without it, only your microphone is recorded."
 msgstr "用于会议。未允许时，只录制你的麦克风。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
@@ -2818,12 +2707,12 @@ msgstr ""
 "里。在 GNOME 上，AppIndicator 扩展可以显示托盘图标。"
 
 #. Translators: a download's time left: "2m 5s left".
-#: src/window/setup.rs
+#: src/window/permissions.rs
 #, rust-format
 msgid "{time} left"
 msgstr "剩余 {time}"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
@@ -2831,48 +2720,48 @@ msgstr ""
 "按住按键，说话，松开——文字就会出现在你输入的位置。\n"
 "Wavo 需要以下各项才能工作。如有功能停止，请回到这里。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Paste into other apps"
 msgstr "粘贴到其他 App"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Hear the other side of calls"
 msgstr "听到通话中的对方"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allowed"
 msgstr "已允许"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Allow…"
 msgstr "允许…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Open Settings…"
 msgstr "打开设置…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Tray icon"
 msgstr "托盘图标"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Change…"
 msgstr "更改…"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Try it"
 msgstr "试一试"
 
-#. Translators: Setup's Try it; the key as the platform writes it: "⌥Space".
-#: src/window/setup.rs
+#. Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
+#: src/window/permissions.rs
 #, rust-format
 msgid "Click the field, hold {key} and speak."
 msgstr "点按输入框，按住 {key} 并说话。"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Dictate here"
 msgstr "在此听写"
 
-#: src/window/setup.rs
+#: src/window/permissions.rs
 msgid "Ready when the model is downloaded"
 msgstr "模型下载完成后即可使用"
