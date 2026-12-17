@@ -304,7 +304,8 @@ fn language(code: &str) -> Option<Localized> {
   NAMES.iter().find(|n| n.0 == lower).map(|n| n.1)
 }
 
-/// The names of the languages of wavo's models, in English as isolang names them.
+/// The names of the languages of wavo's models, in English as isolang names them, but the
+/// names in use where isolang's are formal (Modern Greek, Panjabi, Yue Chinese).
 const NAMES: [(&str, Localized); 101] = [
   // Translators: a language, as a list of languages names it.
   ("af", t!("Afrikaans")),
@@ -324,7 +325,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("cy", t!("Welsh")),
   ("da", t!("Danish")),
   ("de", t!("German")),
-  ("el", t!("Modern Greek")),
+  ("el", t!("Greek")),
   ("en", t!("English")),
   ("es", t!("Spanish")),
   ("et", t!("Estonian")),
@@ -340,7 +341,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("he", t!("Hebrew")),
   ("hi", t!("Hindi")),
   ("hr", t!("Croatian")),
-  ("ht", t!("Haitian")),
+  ("ht", t!("Haitian Creole")),
   ("hu", t!("Hungarian")),
   ("hy", t!("Armenian")),
   ("id", t!("Indonesian")),
@@ -353,7 +354,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("km", t!("Khmer")),
   ("kn", t!("Kannada")),
   ("ko", t!("Korean")),
-  ("ky", t!("Kirghiz")),
+  ("ky", t!("Kyrgyz")),
   ("la", t!("Latin")),
   ("lb", t!("Luxembourgish")),
   ("ln", t!("Lingala")),
@@ -374,9 +375,9 @@ const NAMES: [(&str, Localized); 101] = [
   ("nn", t!("Norwegian Nynorsk")),
   ("no", t!("Norwegian")),
   ("oc", t!("Occitan")),
-  ("pa", t!("Panjabi")),
+  ("pa", t!("Punjabi")),
   ("pl", t!("Polish")),
-  ("ps", t!("Pushto")),
+  ("ps", t!("Pashto")),
   ("pt", t!("Portuguese")),
   ("ro", t!("Romanian")),
   ("ru", t!("Russian")),
@@ -406,7 +407,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("vi", t!("Vietnamese")),
   ("yi", t!("Yiddish")),
   ("yo", t!("Yoruba")),
-  ("yue", t!("Yue Chinese")),
+  ("yue", t!("Cantonese")),
   ("zh", t!("Chinese")),
 ];
 
@@ -520,10 +521,20 @@ mod tests {
       assert!(language(code).is_some(), "{code} has no name to translate");
     }
 
-    // The English names are isolang's, which named them before.
+    // The English names are isolang's, which named them before, but the plain ones.
+    let plain = [
+      ("el", "Greek"),
+      ("ht", "Haitian Creole"),
+      ("ky", "Kyrgyz"),
+      ("pa", "Punjabi"),
+      ("ps", "Pashto"),
+      ("yue", "Cantonese"),
+    ];
     for (code, name) in NAMES {
       let language = Language::from_639_1(code).or_else(|| Language::from_639_3(code));
-      assert_eq!(language.map(|l| l.to_name()), Some(name.key()), "{code}");
+      let isolang = language.map(|l| l.to_name());
+      let want = plain.iter().find(|p| p.0 == code).map_or(isolang, |p| Some(p.1));
+      assert_eq!(want, Some(name.key()), "{code}");
     }
 
     // A layout's Javanese is the models' `jw`; the rest as they are.
