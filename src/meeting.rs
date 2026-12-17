@@ -702,11 +702,23 @@ pub fn fail(dir: &Path, error: &str) -> Failed {
 }
 
 /// A failed meeting goes on as one stopped: its transcription from where it stopped. Its manifest
-/// says it is still being transcribed when [fail] could not save it (a full disk).
-pub fn retry(dir: &Path) -> Result<()> {
+/// says it is still being transcribed when [fail] could not save it (a full disk). With `model`, a
+/// failed or transcribed one starts over by it: its words go, its voices' turns and names stay.
+pub fn retry(dir: &Path, model: Option<&str>) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
-  let failed = matches!(manifest.state, State::Failed | State::Stopped | State::Transcribing);
-  ensure!(failed, "{} has not failed", dir.display());
+  match model {
+    None => {
+      let failed = matches!(manifest.state, State::Failed | State::Stopped | State::Transcribing);
+      ensure!(failed, "{} has not failed", dir.display());
+    }
+    Some(model) => {
+      let ended = matches!(manifest.state, State::Done | State::Failed);
+      ensure!(ended, "{} is not transcribed", dir.display());
+      (manifest.tracks.me.done_ms, manifest.tracks.them.done_ms) = (0, 0);
+      (manifest.model, manifest.language) = (Some(model.to_owned()), None);
+    }
+  }
+
   (manifest.state, manifest.error) = (State::Stopped, None);
   manifest.save(dir)
 }
@@ -1334,10 +1346,32 @@ mod tests {
     for (state, ok) in [(State::Failed, true), (State::Transcribing, true), (State::Done, false)] {
       let error = Some("no disk".to_owned());
       Manifest { state, error: error.clone(), ..Manifest::default() }.save(home.path()).unwrap();
-      assert_eq!(retry(home.path()).is_ok(), ok, "{state:?}");
+      assert_eq!(retry(home.path(), None).is_ok(), ok, "{state:?}");
       let saved = Manifest::load(home.path()).unwrap();
       let expected = if ok { (State::Stopped, None) } else { (state, error) };
       assert_eq!((saved.state, saved.error), expected, "{state:?}");
+    }
+  }
+
+  /// Transcribe Again by a model starts a transcribed or failed meeting over by it: its tracks
+  /// from the start, its names kept; not one recording, unfinished or being transcribed.
+  #[test]
+  fn a_meeting_is_transcribed_again_from_the_start() {
+    let home = TempDir::new("meeting-again");
+    let names = BTreeMap::from([(0, "Anna".to_owned())]);
+    let states = [State::Recording, State::Interrupted, State::Stopped, State::Transcribing];
+    for state in states.into_iter().chain([State::Done, State::Failed]) {
+      let mut m = Manifest { state, model: Some("parakeet-v3".into()), ..Manifest::default() };
+      (m.tracks.me.done_ms, m.tracks.them.done_ms, m.names) = (9_000, 7_000, names.clone());
+      m.save(home.path()).unwrap();
+      let ok = matches!(state, State::Done | State::Failed);
+      assert_eq!(retry(home.path(), Some("gigaam-v3")).is_ok(), ok, "{state:?}");
+      let saved = Manifest::load(home.path()).unwrap();
+      let again = (State::Stopped, Some("gigaam-v3".to_owned()), 0, 0);
+      let tracks = &saved.tracks;
+      let got = (saved.state, saved.model, tracks.me.done_ms, tracks.them.done_ms);
+      assert_eq!(got, if ok { again } else { (state, m.model, 9_000, 7_000) }, "{state:?}");
+      assert_eq!(saved.names, names);
     }
   }
 
