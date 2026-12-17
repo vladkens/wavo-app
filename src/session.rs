@@ -1247,7 +1247,8 @@ impl<O: TextOutput> Controller<O> {
       && let Ok(path) = self.config.hub.resolve(chosen)
     {
       (self.model_error, self.model_fallback) = (None, None);
-      return Ok((self.found_model(path), hub::lookup(chosen).ok()));
+      let info = self.config.hub.lookup(chosen).ok();
+      return Ok((self.found_model(path), info));
     }
 
     let error = match (engine::downloaded(&self.config.hub).into_iter().next(), chosen) {
@@ -1256,7 +1257,7 @@ impl<O: TextOutput> Controller<O> {
           t!(
             "{chosen} is not on disk: {model} transcribes instead",
             chosen = label(&c),
-            model = info.name
+            model = label(info.name)
           )
         });
         (self.model_error, self.model_fallback) = (None, note);
@@ -1966,7 +1967,7 @@ impl<O: TextOutput> Controller<O> {
     let hub = &self.config.hub;
     for chosen in [own, self.settings.model.as_deref()].into_iter().flatten() {
       if let Ok(path) = hub.resolve(chosen) {
-        return Some((path, hub::lookup(chosen).ok()));
+        return Some((path, hub.lookup(chosen).ok()));
       }
     }
 
@@ -2277,7 +2278,7 @@ impl<O: TextOutput> Controller<O> {
     }
 
     if self.again_engine.as_ref().is_none_or(|l| l.path != path) {
-      self.again_engine = Some(self.start_engine(path, hub::lookup(choice).ok()));
+      self.again_engine = Some(self.start_engine(path, self.config.hub.lookup(choice).ok()));
     }
 
     Ok(self.again_engine.as_ref().unwrap())
@@ -2557,9 +2558,10 @@ fn file_stem(path: &Path) -> String {
   path.file_stem().map_or_else(|| path.display().to_string(), |s| s.to_string_lossy().into())
 }
 
-/// What a model choice (wavo's name, or a file's path) is called, also once its file is gone:
-/// wavo's short name (`parakeet-v3`), as Models shows it, also for its file's name as History
-/// keeps it (`gigaam-v3-e2e-rnnt-Q8_0`), else the file's name without `.gguf`.
+/// What a model choice (wavo's name, a custom model's included, or a file's path) is called, also
+/// once its file is gone: wavo's short name (`parakeet-v3`), as Models shows it, also for its
+/// file's name as History keeps it (`gigaam-v3-e2e-rnnt-Q8_0`), else the file's name without
+/// `.gguf`, a custom model's too (`GigaAM-Dev-Q8_0`).
 pub fn label(choice: &str) -> String {
   if let Ok(info) = hub::lookup(choice) {
     return info.name.into();
@@ -2571,14 +2573,16 @@ pub fn label(choice: &str) -> String {
   wavo.map_or_else(|| file.to_owned(), |m| m.name.to_owned())
 }
 
+/// The model an engine loaded, as [label] calls it: by wavo's `info`, else its file's `name`.
 fn loaded_label(info: Option<&ModelInfo>, name: &str) -> String {
-  info.map_or_else(|| name.to_owned(), |m| m.name.to_owned())
+  info.map_or_else(|| name.to_owned(), |m| label(m.name))
 }
 
 /// `parakeet-v2 understands English only`, for a model meant for one language.
 fn understands_only(info: &ModelInfo) -> Option<String> {
   let [code] = info.langs else { return None };
-  Some(t!("{model} understands {lang} only", model = info.name, lang = language_name(code)))
+  let model = label(info.name);
+  Some(t!("{model} understands {lang} only", model, lang = language_name(code)))
 }
 
 #[cfg(test)]
@@ -3466,6 +3470,48 @@ mod tests {
     assert!(refused.contains("whisper-tiny is not on disk"), "{refused}");
   }
 
+  /// A model of someone's own, chosen by wavo's name for it, transcribes as a built-in one does:
+  /// wavo reads what it is from its file's header, so its one language is its text's, which
+  /// loses its fillers in it. Once its file is gone, it is missing as a built-in one is.
+  #[test]
+  fn a_custom_model_transcribes_by_its_name() {
+    let gguf = crate::testing::tiny_gguf();
+    custom_model_transcribes("session-custom", &gguf, ("э-э мы пошли", "мы пошли"));
+  }
+
+  /// [a_custom_model_transcribes_by_its_name] with a real model's file, copied from the Hugging
+  /// Face cache.
+  #[test]
+  #[ignore = "needs moonshine-tiny in the Hugging Face cache: make test-models"]
+  fn a_custom_model_transcribes_by_its_name_on_a_real_model() {
+    let real = Hub::new().find("moonshine-tiny").expect("moonshine-tiny in the Hugging Face cache");
+    let gguf = fs::read(real).unwrap();
+    custom_model_transcribes("session-custom-real", &gguf, ("Um, we went.", "We went."));
+  }
+
+  /// A dictation by the custom model in `gguf`, whose model says `text.0`, pastes `text.1`.
+  fn custom_model_transcribes(name: &str, gguf: &[u8], text: (&str, &str)) {
+    const CUSTOM: &str = "someone/Custom-GGUF/custom-Q8_0.gguf";
+    let home = TempDir::new(name);
+    let hub = Hub::at(home.path().join("hub"));
+    let file = crate::testing::custom(&hub, "someone/Custom-GGUF", "custom-Q8_0.gguf", gguf);
+    let (model, language) = (Some(CUSTOM.to_owned()), "auto".to_owned());
+    let settings = Settings { clean_text: true, model, language, ..Settings::default() };
+    let s = InProcess::start_in(home, &settings, Some(&loud(10.0)), FakeModels::new(text.0), &[]);
+    assert_eq!(s.first.status.no_model, None);
+    let last = s.dictate(1);
+    assert_eq!((last.outcome, last.text.as_str()), (Outcome::Done, text.1));
+    let entry = s.kept(&last);
+    assert_eq!(entry.model.as_deref(), Some("custom-Q8_0"));
+    let again = s.retranscribed(entry.id, Some(CUSTOM));
+    assert_eq!((again.text.as_str(), again.model), (text.0, entry.model));
+
+    fs::remove_file(file).unwrap();
+    s.handle.check_model();
+    let gone = Some(NoModel::Gone { model: "custom-Q8_0".into() });
+    s.update_where("the model gone", |u| u.status.no_model == gone);
+  }
+
   /// A failed retranscription keeps the text and says why; new text replaces it, and a restore
   /// puts back the first text, once.
   #[test]
@@ -3972,6 +4018,7 @@ mod tests {
     assert_eq!(label("/models/broken.gguf"), "broken");
     assert_eq!(label("gigaam-v3-e2e-rnnt-Q8_0"), "gigaam-v3");
     assert_eq!(label("/hub/parakeet-tdt-0.6b-v3-uk-Q8_0.gguf"), "parakeet-uk");
+    assert_eq!(label("alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf"), "GigaAM-Dev-Q8_0");
     let note = |name| understands_only(hub::lookup(name).unwrap());
     let v2 = "parakeet-v2 understands English only";
     assert_eq!(note("parakeet-v2").as_deref(), Some(v2));

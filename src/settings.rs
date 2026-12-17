@@ -306,7 +306,7 @@ fn language(code: &str) -> Option<Localized> {
 
 /// The names of the languages of wavo's models, in English as isolang names them, but the
 /// names in use where isolang's are formal (Modern Greek, Panjabi, Yue Chinese).
-const NAMES: [(&str, Localized); 101] = [
+const NAMES: [(&str, Localized); 102] = [
   // Translators: a language, as a list of languages names it.
   ("af", t!("Afrikaans")),
   ("am", t!("Amharic")),
@@ -332,6 +332,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("eu", t!("Basque")),
   ("fa", t!("Persian")),
   ("fi", t!("Finnish")),
+  ("fil", t!("Filipino")),
   ("fo", t!("Faroese")),
   ("fr", t!("French")),
   ("gl", t!("Galician")),

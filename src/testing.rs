@@ -1,7 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Test helpers: temp dirs, polling, audio and history files, speech fixtures, real models and
-//! fake ones in a cache, a fake engine, WER, and the language a harness draws in.
+//! fake ones in a cache, custom ones too, a fake engine, WER, and the language a harness draws in.
 
 use std::f32::consts::TAU;
 use std::ops::{ControlFlow, Range};
@@ -179,6 +179,202 @@ pub fn download(hub: &wavo::hub::Hub, name: &str) -> PathBuf {
   fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(&file, b"GGUF").unwrap();
   file
+}
+
+/// The commit a [custom] model's snapshot is at.
+pub const CUSTOM_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// A model of someone's own in the Hugging Face cache at `hub`: `file` in `repo`
+/// (`<owner>/<name>`) at [CUSTOM_COMMIT], as `hf` lays it out, the bytes of `gguf` ([tiny_gguf],
+/// or a real model's); its path. wavo reads its header to make it a custom model.
+pub fn custom(hub: &wavo::hub::Hub, repo: &str, file: &str, gguf: &[u8]) -> PathBuf {
+  let dir = hub.root().join(format!("models--{}", repo.replace('/', "--")));
+  let path = dir.join("snapshots").join(CUSTOM_COMMIT).join(file);
+  fs::create_dir_all(path.parent().unwrap()).unwrap();
+  fs::write(&path, gguf).unwrap();
+  path
+}
+
+/// The smallest GGUF wavo's checks pass: a GigaAM CTC model of one block of 32 channels, for
+/// Russian, a version of `gigaam-v3-ctc`, its tensors zeros. wavo's own test model.
+pub fn tiny_gguf() -> Vec<u8> {
+  let tokens = [" ", "а", "б", "в", "<blank>"];
+  let mut b = Gguf::default()
+    .str("general.architecture", "gigaam")
+    .str("general.name", "GigaAM v3 CTC")
+    .strs("general.languages", &["ru"])
+    .str("stt.variant", "gigaam-v3-ctc")
+    .str("stt.gigaam.head_kind", "ctc")
+    .str("tokenizer.ggml.model", "char")
+    .u32("tokenizer.ggml.blank_token_id", 4)
+    .u32("stt.gigaam.encoder.n_layers", 1)
+    .u32("stt.gigaam.encoder.d_model", 32)
+    .u32("stt.gigaam.encoder.n_heads", 2)
+    .u32("stt.gigaam.encoder.d_ff", 64)
+    .u32("stt.gigaam.encoder.conv_kernel", 5)
+    .u32("stt.gigaam.encoder.subsampling_factor", 4)
+    .u32("stt.gigaam.encoder.subs_kernel_size", 5)
+    .u32("stt.gigaam.encoder.pos_emb_max_len", 5000)
+    .u32("stt.gigaam.encoder.feat_in", 64)
+    .str("stt.gigaam.encoder.self_attention_model", "rotary")
+    .str("stt.gigaam.encoder.conv_norm_type", "layer_norm")
+    .u32("stt.gigaam.head.feat_in", 32)
+    .u32("stt.gigaam.head.num_classes", 5)
+    .str("stt.frontend.type", "mel")
+    .u32("stt.frontend.num_mels", 64)
+    .u32("stt.frontend.sample_rate", 16000)
+    .u32("stt.frontend.n_fft", 320)
+    .u32("stt.frontend.win_length", 320)
+    .u32("stt.frontend.hop_length", 160)
+    .str("stt.frontend.window", "hann_periodic")
+    .str("stt.frontend.normalize", "none")
+    .f32("stt.frontend.dither", 0.0)
+    .f32("stt.frontend.pre_emphasis", 0.0)
+    .f32("stt.frontend.f_min", 0.0)
+    .f32("stt.frontend.f_max", 8000.0)
+    .bool("stt.frontend.center", false)
+    .str("stt.frontend.mel_norm", "htk")
+    .f32("stt.frontend.log_clamp_min", 1e-9)
+    .f32("stt.frontend.log_clamp_max", 1e9)
+    .strs("tokenizer.ggml.tokens", &tokens)
+    .i32s("tokenizer.ggml.token_type", &[1, 1, 1, 1, 3])
+    .tensor("frontend.mel_filterbank", &[161, 64])
+    .tensor("frontend.window", &[320])
+    .tensor("enc.pre_encode.conv.0.weight", &[5, 64, 32])
+    .tensor("enc.pre_encode.conv.0.bias", &[32])
+    .tensor("enc.pre_encode.conv.2.weight", &[5, 32, 32])
+    .tensor("enc.pre_encode.conv.2.bias", &[32]);
+  let (d, ff) = (32, 64);
+  let block: &[(&str, &[usize])] = &[
+    ("norm_ff1.weight", &[d]),
+    ("norm_ff1.bias", &[d]),
+    ("ff1.linear1.weight", &[d, ff]),
+    ("ff1.linear1.bias", &[ff]),
+    ("ff1.linear2.weight", &[ff, d]),
+    ("ff1.linear2.bias", &[d]),
+    ("norm_conv.weight", &[d]),
+    ("norm_conv.bias", &[d]),
+    ("conv.pointwise1.weight", &[1, d, 2 * d]),
+    ("conv.pointwise1.bias", &[2 * d]),
+    ("conv.depthwise.weight", &[5, 1, d]),
+    ("conv.depthwise.bias", &[d]),
+    ("conv.ln.weight", &[d]),
+    ("conv.ln.bias", &[d]),
+    ("conv.pointwise2.weight", &[1, d, d]),
+    ("conv.pointwise2.bias", &[d]),
+    ("norm_attn.weight", &[d]),
+    ("norm_attn.bias", &[d]),
+    ("attn.linear_q.weight", &[d, d]),
+    ("attn.linear_q.bias", &[d]),
+    ("attn.linear_k.weight", &[d, d]),
+    ("attn.linear_k.bias", &[d]),
+    ("attn.linear_v.weight", &[d, d]),
+    ("attn.linear_v.bias", &[d]),
+    ("attn.linear_out.weight", &[d, d]),
+    ("attn.linear_out.bias", &[d]),
+    ("norm_ff2.weight", &[d]),
+    ("norm_ff2.bias", &[d]),
+    ("ff2.linear1.weight", &[d, ff]),
+    ("ff2.linear1.bias", &[ff]),
+    ("ff2.linear2.weight", &[ff, d]),
+    ("ff2.linear2.bias", &[d]),
+    ("norm_out.weight", &[d]),
+    ("norm_out.bias", &[d]),
+  ];
+  for (name, dims) in block {
+    b = b.tensor(&format!("enc.blocks.0.{name}"), dims);
+  }
+
+  b.tensor("head.ctc.weight", &[1, d, 5]).tensor("head.ctc.bias", &[5]).build()
+}
+
+/// A GGUF file (version 3) built key by key, its tensors F32 zeros.
+#[derive(Default)]
+struct Gguf {
+  meta: Vec<u8>,
+  keys: u64,
+  tensors: Vec<(String, Vec<usize>)>,
+}
+
+impl Gguf {
+  fn key(&mut self, key: &str, ty: u32) -> &mut Vec<u8> {
+    self.keys += 1;
+    gguf_string(&mut self.meta, key);
+    self.meta.extend(ty.to_le_bytes());
+    &mut self.meta
+  }
+
+  fn str(mut self, key: &str, v: &str) -> Self {
+    gguf_string(self.key(key, 8), v);
+    self
+  }
+
+  fn u32(mut self, key: &str, v: u32) -> Self {
+    self.key(key, 4).extend(v.to_le_bytes());
+    self
+  }
+
+  fn f32(mut self, key: &str, v: f32) -> Self {
+    self.key(key, 6).extend(v.to_le_bytes());
+    self
+  }
+
+  fn bool(mut self, key: &str, v: bool) -> Self {
+    self.key(key, 7).push(u8::from(v));
+    self
+  }
+
+  fn strs(mut self, key: &str, v: &[&str]) -> Self {
+    let out = self.key(key, 9);
+    out.extend(8u32.to_le_bytes());
+    out.extend((v.len() as u64).to_le_bytes());
+    v.iter().for_each(|s| gguf_string(out, s));
+    self
+  }
+
+  fn i32s(mut self, key: &str, v: &[i32]) -> Self {
+    let out = self.key(key, 9);
+    out.extend(5u32.to_le_bytes());
+    out.extend((v.len() as u64).to_le_bytes());
+    v.iter().for_each(|x| out.extend(x.to_le_bytes()));
+    self
+  }
+
+  fn tensor(mut self, name: &str, dims: &[usize]) -> Self {
+    self.tensors.push((name.into(), dims.to_vec()));
+    self
+  }
+
+  /// The header, the tensor infos, and each tensor's zeros aligned to 32 bytes.
+  fn build(self) -> Vec<u8> {
+    let mut f = b"GGUF".to_vec();
+    f.extend(3u32.to_le_bytes());
+    f.extend((self.tensors.len() as u64).to_le_bytes());
+    f.extend(self.keys.to_le_bytes());
+    f.extend(&self.meta);
+    let bytes = |dims: &[usize]| dims.iter().product::<usize>() * 4;
+    let mut offset = 0;
+    for (name, dims) in &self.tensors {
+      gguf_string(&mut f, name);
+      f.extend((dims.len() as u32).to_le_bytes());
+      dims.iter().for_each(|d| f.extend((*d as u64).to_le_bytes()));
+      f.extend(0u32.to_le_bytes());
+      f.extend((offset as u64).to_le_bytes());
+      offset += bytes(dims).next_multiple_of(32);
+    }
+
+    for (_, dims) in &self.tensors {
+      f.resize(f.len().next_multiple_of(32), 0);
+      f.resize(f.len() + bytes(dims), 0);
+    }
+
+    f
+  }
+}
+
+fn gguf_string(out: &mut Vec<u8>, s: &str) {
+  out.extend((s.len() as u64).to_le_bytes());
+  out.extend(s.as_bytes());
 }
 
 /// A stand-in for wavo: it loads any file but one that is gone or starts with `BROKEN`, cuts the

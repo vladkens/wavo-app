@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 18:16+0200\n"
+"POT-Creation-Date: 2026-12-18 00:57+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -823,6 +823,10 @@ msgid "Finnish"
 msgstr "フィンランド語"
 
 #: src/settings.rs
+msgid "Filipino"
+msgstr "フィリピン語"
+
+#: src/settings.rs
 msgid "Faroese"
 msgstr "フェロー語"
 
@@ -1272,7 +1276,8 @@ msgstr "インストール"
 msgid "Close"
 msgstr "閉じる"
 
-#: src/updater.rs src/window/meetings.rs src/window/permissions.rs
+#: src/updater.rs src/window/meetings.rs src/window/models.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "再試行"
 
@@ -1582,7 +1587,7 @@ msgstr "録音は保存されていません"
 msgid "Transcribe Again"
 msgstr "再度文字起こし"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/models.rs
 msgid "Stop"
 msgstr "停止"
 
@@ -2098,7 +2103,7 @@ msgstr "アップデートのため {name} を再起動します"
 msgid "When nothing is recording."
 msgstr "録音中でないときに行います。"
 
-#: src/window/general.rs
+#: src/window/general.rs src/window/models.rs
 msgid "Checking…"
 msgstr "確認中…"
 
@@ -2522,6 +2527,10 @@ msgid "All languages"
 msgstr "すべての言語"
 
 #: src/window/models.rs
+msgid "Custom"
+msgstr "カスタム"
+
+#: src/window/models.rs
 msgid "The default model"
 msgstr "デフォルトのモデル"
 
@@ -2579,12 +2588,20 @@ msgid "100 languages"
 msgstr "100言語"
 
 #: src/window/models.rs
+msgid "14 languages"
+msgstr "14言語"
+
+#: src/window/models.rs
 msgid "21 languages"
 msgstr "21言語"
 
 #: src/window/models.rs
 msgid "25 European languages"
 msgstr "ヨーロッパの25言語"
+
+#: src/window/models.rs
+msgid "30 languages"
+msgstr "30言語"
 
 #: src/window/models.rs
 msgid "99 languages"
@@ -2605,6 +2622,23 @@ msgstr "台湾華語と英語"
 #: src/window/models.rs
 msgid "Ukrainian and English"
 msgstr "ウクライナ語と英語"
+
+#. Translators: a custom model's file names no language.
+#: src/window/models.rs
+msgid "Languages not listed"
+msgstr "言語の記載なし"
+
+#: src/window/models.rs
+#, rust-format
+msgid "{n} language"
+msgid_plural "{n} languages"
+msgstr[0] "{n}言語"
+
+#. Translators: a custom model, a fine-tune or another quantization of wavo's model.
+#: src/window/models.rs
+#, rust-format
+msgid "Based on {model}"
+msgstr "{model}ベース"
 
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
@@ -2628,6 +2662,11 @@ msgstr "モデルを検索"
 #: src/window/models.rs
 msgid "Recommended"
 msgstr "おすすめ"
+
+#: src/window/models.rs
+#, rust-format
+msgid "From {repo} on Hugging Face"
+msgstr "Hugging Faceの{repo}から"
 
 #: src/window/models.rs
 #, rust-format
@@ -2698,6 +2737,51 @@ msgid_plural "{n} models on disk"
 msgstr[0] "ディスク上のモデル{n}個"
 
 #: src/window/models.rs
+msgid "Add Model…"
+msgstr "モデルを追加…"
+
+#: src/window/models.rs
+msgid "Add a Model from Hugging Face"
+msgstr "Hugging Faceからモデルを追加"
+
+#: src/window/models.rs
+msgid "Check"
+msgstr "確認"
+
+#: src/window/models.rs
+msgid ""
+"Paste a link to a model on Hugging Face, or to one of its files: a fine-tune "
+"of a model Wavo runs, for one."
+msgstr ""
+"Hugging Face上のモデル、またはそのファイルへのリンクをペーストしてください。"
+"たとえば、Wavoで動くモデルをファインチューニングしたものです。"
+
+#: src/window/models.rs
+msgid ""
+"Wavo reads each file’s header first, and downloads only the one you pick."
+msgstr ""
+"Wavoは各ファイルのヘッダを先に読み、選んだファイルだけをダウンロードします。"
+
+#: src/window/models.rs
+#, rust-format
+msgid "Wavo can’t run it: {e}"
+msgstr "Wavoでは実行できません：{e}"
+
+#: src/window/models.rs
+msgid "lowercase, no punctuation"
+msgstr "小文字のみ、句読点なし"
+
+#. Translators: what a speech model does beyond text: a time for each word.
+#: src/window/models.rs
+msgid "word times"
+msgstr "単語ごとの時刻"
+
+#. Translators: what a speech model does beyond text: words it is told to listen for.
+#: src/window/models.rs
+msgid "hotwords"
+msgstr "ホットワード"
+
+#: src/window/models.rs
 msgid "In use: choose another model first"
 msgstr "使用中：先に別のモデルを選んでください"
 
@@ -2708,6 +2792,10 @@ msgstr "音声入力が終わるまで使用中"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "モデルのページ"
+
+#: src/window/models.rs
+msgid "Show on Hugging Face"
+msgstr "Hugging Faceで表示"
 
 #: src/window/models.rs
 #, rust-format
@@ -2765,6 +2853,18 @@ msgstr "小文字のみ、句読点なしで書き起こします"
 #: src/window/models.rs
 msgid "Stop the Download"
 msgstr "ダウンロードを停止"
+
+#: src/window/models.rs
+msgid ""
+"This is not a link to Hugging Face: paste one as huggingface.co/owner/repo."
+msgstr ""
+"Hugging Faceへのリンクではありません。huggingface.co/owner/repo の形式でペー"
+"ストしてください。"
+
+#: src/window/models.rs
+#, rust-format
+msgid "Could not check the link: {e}"
+msgstr "リンクを確認できませんでした：{e}"
 
 #: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."

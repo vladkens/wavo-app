@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 18:16+0200\n"
+"POT-Creation-Date: 2026-12-18 00:57+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -819,6 +819,10 @@ msgid "Finnish"
 msgstr "핀란드어"
 
 #: src/settings.rs
+msgid "Filipino"
+msgstr "필리핀어"
+
+#: src/settings.rs
 msgid "Faroese"
 msgstr "페로어"
 
@@ -1266,7 +1270,8 @@ msgstr "업데이트 설치"
 msgid "Close"
 msgstr "닫기"
 
-#: src/updater.rs src/window/meetings.rs src/window/permissions.rs
+#: src/updater.rs src/window/meetings.rs src/window/models.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "재시도"
 
@@ -1576,7 +1581,7 @@ msgstr "녹음이 보관되지 않음"
 msgid "Transcribe Again"
 msgstr "다시 인식"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/models.rs
 msgid "Stop"
 msgstr "중지"
 
@@ -2091,7 +2096,7 @@ msgstr "{name} 업데이트를 위해 다시 시작합니다"
 msgid "When nothing is recording."
 msgstr "녹음 중이 아닐 때 진행합니다."
 
-#: src/window/general.rs
+#: src/window/general.rs src/window/models.rs
 msgid "Checking…"
 msgstr "확인 중…"
 
@@ -2513,6 +2518,10 @@ msgid "All languages"
 msgstr "모든 언어"
 
 #: src/window/models.rs
+msgid "Custom"
+msgstr "사용자 지정"
+
+#: src/window/models.rs
 msgid "The default model"
 msgstr "기본 모델"
 
@@ -2570,12 +2579,20 @@ msgid "100 languages"
 msgstr "100개 언어"
 
 #: src/window/models.rs
+msgid "14 languages"
+msgstr "14개 언어"
+
+#: src/window/models.rs
 msgid "21 languages"
 msgstr "21개 언어"
 
 #: src/window/models.rs
 msgid "25 European languages"
 msgstr "유럽 언어 25개"
+
+#: src/window/models.rs
+msgid "30 languages"
+msgstr "30개 언어"
 
 #: src/window/models.rs
 msgid "99 languages"
@@ -2596,6 +2613,23 @@ msgstr "대만 표준중국어와 영어"
 #: src/window/models.rs
 msgid "Ukrainian and English"
 msgstr "우크라이나어와 영어"
+
+#. Translators: a custom model's file names no language.
+#: src/window/models.rs
+msgid "Languages not listed"
+msgstr "언어 정보 없음"
+
+#: src/window/models.rs
+#, rust-format
+msgid "{n} language"
+msgid_plural "{n} languages"
+msgstr[0] "{n}개 언어"
+
+#. Translators: a custom model, a fine-tune or another quantization of wavo's model.
+#: src/window/models.rs
+#, rust-format
+msgid "Based on {model}"
+msgstr "{model} 기반"
 
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
@@ -2618,6 +2652,11 @@ msgstr "모델 검색"
 #: src/window/models.rs
 msgid "Recommended"
 msgstr "추천"
+
+#: src/window/models.rs
+#, rust-format
+msgid "From {repo} on Hugging Face"
+msgstr "Hugging Face의 {repo}에서 가져옴"
 
 #: src/window/models.rs
 #, rust-format
@@ -2688,6 +2727,50 @@ msgid_plural "{n} models on disk"
 msgstr[0] "디스크에 모델 {n}개"
 
 #: src/window/models.rs
+msgid "Add Model…"
+msgstr "모델 추가…"
+
+#: src/window/models.rs
+msgid "Add a Model from Hugging Face"
+msgstr "Hugging Face에서 모델 추가"
+
+#: src/window/models.rs
+msgid "Check"
+msgstr "확인"
+
+#: src/window/models.rs
+msgid ""
+"Paste a link to a model on Hugging Face, or to one of its files: a fine-tune "
+"of a model Wavo runs, for one."
+msgstr ""
+"Hugging Face의 모델이나 그 파일 중 하나의 링크를 붙여넣으세요. 예를 들어 Wavo"
+"가 실행하는 모델을 파인튜닝한 모델이 있습니다."
+
+#: src/window/models.rs
+msgid ""
+"Wavo reads each file’s header first, and downloads only the one you pick."
+msgstr "Wavo는 먼저 각 파일의 헤더를 읽고, 선택한 파일만 다운로드합니다."
+
+#: src/window/models.rs
+#, rust-format
+msgid "Wavo can’t run it: {e}"
+msgstr "Wavo에서 실행할 수 없음: {e}"
+
+#: src/window/models.rs
+msgid "lowercase, no punctuation"
+msgstr "소문자로만, 문장 부호 없음"
+
+#. Translators: what a speech model does beyond text: a time for each word.
+#: src/window/models.rs
+msgid "word times"
+msgstr "단어별 시간"
+
+#. Translators: what a speech model does beyond text: words it is told to listen for.
+#: src/window/models.rs
+msgid "hotwords"
+msgstr "핫워드"
+
+#: src/window/models.rs
 msgid "In use: choose another model first"
 msgstr "사용 중: 먼저 다른 모델을 선택하세요"
 
@@ -2698,6 +2781,10 @@ msgstr "받아쓰기가 끝날 때까지 사용 중"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "모델 페이지"
+
+#: src/window/models.rs
+msgid "Show on Hugging Face"
+msgstr "Hugging Face에서 보기"
 
 #: src/window/models.rs
 #, rust-format
@@ -2755,6 +2842,18 @@ msgstr "소문자로만, 문장 부호 없이 받아씁니다"
 #: src/window/models.rs
 msgid "Stop the Download"
 msgstr "다운로드 중지"
+
+#: src/window/models.rs
+msgid ""
+"This is not a link to Hugging Face: paste one as huggingface.co/owner/repo."
+msgstr ""
+"Hugging Face 링크가 아닙니다. huggingface.co/owner/repo 형식으로 붙여넣으세"
+"요."
+
+#: src/window/models.rs
+#, rust-format
+msgid "Could not check the link: {e}"
+msgstr "링크를 확인할 수 없음: {e}"
 
 #: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."

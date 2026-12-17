@@ -40,6 +40,13 @@ const BASELINE: &str = "whisper-turbo";
 pub(super) const LIST: &str = "models";
 pub(super) const SEARCH: &str = "model-search";
 const LANG: &str = "model-lang";
+/// Add Model's link in the foot, its popover's anchor; the popover's field and Check.
+pub(super) const ADD: &str = "add-model";
+pub(super) const LINK: &str = "model-link";
+pub(super) const CHECK: &str = "model-check";
+/// Add Model's width, and its room under the field: two files of three lines, more scroll.
+const ADD_W: f32 = 380.0;
+const FOUND_H: f32 = 136.0;
 /// A fold's key in the list, past every model's ([model_key]).
 const FOLD: u64 = 1 << 32;
 /// The plate's room around its rows, where a selected row's corners round as the sidebar's; a
@@ -56,22 +63,38 @@ pub(super) const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.
 /// A downloaded model: wavo's, and its file.
 pub type Found = (&'static ModelInfo, PathBuf);
 
-/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`: a model's name to read,
-/// its family's first unless the name starts with another.
+/// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`, `Qwen3-ASR 1.7B`: a
+/// model's name to read, its family's as the family spells it unless the name starts with
+/// another; a custom model's file, `GigaAM-Dev-Q8_0`.
 pub fn pretty(m: &ModelInfo) -> String {
-  let mut words = m.name.split('-');
-  let first = words.next().unwrap_or_default();
-  let first = match first.eq_ignore_ascii_case(m.family) {
-    true => m.family.to_owned(),
-    false => capital(first),
+  if m.custom() {
+    return file_title(&m.file());
+  }
+
+  let words: Vec<&str> = m.name.split('-').collect();
+  let family: Vec<&str> = m.family.split('-').collect();
+  let theirs =
+    words.len() > family.len() && words.iter().zip(&family).all(|(w, f)| w.eq_ignore_ascii_case(f));
+  let (first, rest) = match theirs {
+    true => (m.family.to_owned(), &words[family.len()..]),
+    false => (capital(words[0]), &words[1..]),
   };
-  let rest = words.map(|w| match w {
+  let rest = rest.iter().map(|&w| match w {
     "ctc" | "rnnt" | "e2e" | "he" | "uk" | "en" | "asr" => w.to_uppercase(),
+    // A size in billions: `0.6B`.
+    w if w.starts_with(|c: char| c.is_ascii_digit()) && w.ends_with('b') => w.to_uppercase(),
     w if w.starts_with(|c: char| c.is_alphabetic()) && !w.starts_with('v') => capital(w),
     w => w.to_owned(),
   });
   let words: Vec<String> = std::iter::once(first).chain(rest).collect();
   words.join(" ")
+}
+
+/// A file's name without its folder and `.gguf`: `GigaAM-Dev-Q8_0`.
+fn file_title(file: &str) -> String {
+  let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+  let gguf = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(".gguf");
+  if gguf { name[..name.len() - 5].to_owned() } else { name.to_owned() }
 }
 
 /// `word` with its first letter in capitals: `Tiny.en`.
@@ -80,9 +103,16 @@ fn capital(word: &str) -> String {
   c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-/// A chosen model's name to read: [pretty] where wavo knows it, else as it is (a file).
+/// A chosen model's name to read: [pretty] where wavo knows it, else its file's ([label]), a
+/// custom model's as [pretty] says it.
 pub(super) fn shown(name: &str) -> String {
-  hub::lookup(name).map_or_else(|_| name.to_owned(), pretty)
+  hub::lookup(name).map_or_else(|_| label(name), pretty)
+}
+
+/// Whether `choice`, a name the settings keep, names `m`: its name, or any name wavo has for it.
+/// Never reads the cache: a custom model is chosen by its own name.
+pub(super) fn names(choice: &str, m: &ModelInfo) -> bool {
+  choice == m.name || hub::lookup(choice).is_ok_and(|x| x.name == m.name)
 }
 
 /// `740 MB`, `16.0 GB`; `48 KB` under a megabyte (an empty history's archive).
@@ -175,7 +205,11 @@ fn finds(search: &str, m: &ModelInfo) -> bool {
 
   // In the app's language and in English, as the models' own descriptions are.
   let names = |c: &&str| [language_name(c), english_name(c)];
-  let langs: Vec<String> = m.langs.iter().flat_map(names).collect();
+  let mut langs: Vec<String> = m.langs.iter().flat_map(names).collect();
+  if m.custom() {
+    langs.extend([t!("Custom").to_string(), "custom".into()]);
+  }
+
   let text = [&pretty(m), m.full_name, m.name, m.family, m.maker, m.languages].join(" ");
   let text = fold(&(text + " " + &langs.join(" ")));
   search.split_whitespace().all(|w| text.contains(w))
@@ -311,11 +345,13 @@ fn speed_text(m: &ModelInfo) -> Option<String> {
 }
 
 /// What wavo says of the languages of its models, to translate: [model_languages].
-const MODEL_LANGUAGES: [Localized; 11] = [
+const MODEL_LANGUAGES: [Localized; 13] = [
   // Translators: the languages a speech model knows.
   t!("100 languages"),
+  t!("14 languages"),
   t!("21 languages"),
   t!("25 European languages"),
+  t!("30 languages"),
   t!("99 languages"),
   t!("English"),
   t!("Hebrew"),
@@ -326,15 +362,46 @@ const MODEL_LANGUAGES: [Localized; 11] = [
   t!("Ukrainian and English"),
 ];
 
-/// The languages `m` knows as wavo says them, in the app's language.
-pub(super) fn model_languages(m: &ModelInfo) -> &'static str {
-  let known = MODEL_LANGUAGES.iter().find(|l| l.key() == m.languages);
-  known.map_or(m.languages, |l| l.as_str())
+/// The languages `m` knows as wavo says them, in the app's language; a custom model's that are
+/// none of those, by their names up to three, else how many.
+pub(super) fn model_languages(m: &ModelInfo) -> String {
+  if let Some(l) = MODEL_LANGUAGES.iter().find(|l| l.key() == m.languages) {
+    return l.as_str().to_owned();
+  }
+
+  match m.langs.len() {
+    _ if !m.custom() => m.languages.to_owned(),
+    // Translators: a custom model's file names no language.
+    0 => t!("Languages not listed").to_string(),
+    1..=3 => m.langs.iter().map(|c| language_name(c)).collect::<Vec<_>>().join(", "),
+    n => tn!("{n} language", "{n} languages", n),
+  }
 }
 
-/// A model's key in the list: its place in wavo's.
+/// A custom model's key in the list: past every model's of wavo and every fold's.
+const CUSTOM: u64 = 1 << 33;
+
+/// A model's key in the list: its place in wavo's; a custom model's from its name.
 pub(super) fn model_key(m: &ModelInfo) -> u64 {
+  if m.custom() {
+    // FNV-1a: the same key for the same name in every run.
+    let hash = m
+      .name
+      .bytes()
+      .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    return CUSTOM | hash & 0xffff_ffff;
+  }
+
   hub::MODELS.iter().position(|x| x.name == m.name).unwrap_or_default() as u64
+}
+
+/// What a custom model is: the model of wavo's it is a version of, else its family.
+fn custom_kind(m: &ModelInfo) -> String {
+  match m.base() {
+    // Translators: a custom model, a fine-tune or another quantization of wavo's model.
+    Some(base) => t!("Based on {model}", model = pretty(base)),
+    None => m.family.to_owned(),
+  }
 }
 
 // MARK: Page
@@ -349,6 +416,14 @@ pub(super) struct Models {
   /// Whether a language's fold shows its models: the person's click, else at first whether it
   /// holds one on disk, downloading or chosen.
   open: HashMap<(Fold, &'static str), bool>,
+  /// Add Model's popover shows.
+  pub(super) adding: bool,
+  /// The link typed in it.
+  pub(super) link: String,
+  /// The custom models downloaded from it: listed while the window lives, also once stopped.
+  added: Vec<&'static ModelInfo>,
+  /// The row to scroll into view in the next frame: a custom model just added, at the top.
+  reveal: Option<&'static str>,
 }
 
 impl Models {
@@ -400,6 +475,8 @@ impl Line {
 #[derive(Clone)]
 enum Act {
   Use(&'static ModelInfo),
+  /// Add Model's Check of the link typed.
+  Check,
   Download(Vec<&'static ModelInfo>),
   Stop(Vec<&'static ModelInfo>),
   Reveal(&'static ModelInfo),
@@ -450,6 +527,19 @@ impl Wavo {
     self.found.iter().any(|f| f.0.name == m.name)
   }
 
+  /// The custom models: on disk, downloading, or downloaded from Add Model while the window
+  /// lives; each once, by name.
+  pub(super) fn customs(&self) -> Vec<&'static ModelInfo> {
+    let here = self.found.iter().map(|f| f.0);
+    let mut all: Vec<&'static ModelInfo> = (here.chain(self.shell.downloading()))
+      .chain(self.models.added.iter().copied())
+      .filter(|m| m.custom())
+      .collect();
+    all.sort_by_key(|m| m.name);
+    all.dedup_by_key(|m| m.name);
+    all
+  }
+
   /// The search and the language, the notes, the list and the models on disk under it.
   pub(super) fn models(&mut self, ui: &mut Ui) {
     let t = ui.theme();
@@ -489,7 +579,8 @@ impl Wavo {
         false => act = self.model_list(ui, &fs, lang, pick.as_ref(), &lines),
       }
 
-      self.models_foot(ui);
+      let added = self.models_foot(ui);
+      act = act.take().or(added);
     });
     self.model_act(act, lang);
   }
@@ -521,19 +612,21 @@ impl Wavo {
     }
   }
 
-  /// The models of `lang` that the search finds, by [rank] with `best` first and those without
+  /// The models of `lang` that the search finds: the custom ones first, by name, those that list
+  /// no language with every language; then wavo's by [rank] with `best` first and those without
   /// punctuation after the rest; while it finds all, the ones of a [Fold] under its row. Where a
   /// model goes doesn't hang on whether it is on disk, downloading or used: the list never moves
   /// under the person.
   fn lines(&mut self, lang: &'static str, best: Option<&str>) -> Vec<Line> {
     let search = self.models.search.trim().to_owned();
-    let mut shown: Vec<&'static ModelInfo> = engine::models()
-      .filter(|m| lang.is_empty() || m.langs.contains(&lang))
-      .filter(|m| finds(&search, m))
-      .collect();
+    let of = |m: &&'static ModelInfo| lang.is_empty() || m.langs.contains(&lang);
+    let customs = self.customs().into_iter().filter(|m| of(m) || m.langs.is_empty());
+    let customs: Vec<Line> = customs.filter(|m| finds(&search, m)).map(Line::Model).collect();
+    let mut shown: Vec<&'static ModelInfo> =
+      engine::models().filter(of).filter(|m| finds(&search, m)).collect();
     shown.sort_by_key(|m| (Some(m.name) != best, !m.punctuated, rank(lang, best, m)));
     if !search.is_empty() {
-      return shown.into_iter().map(Line::Model).collect();
+      return customs.into_iter().chain(shown.into_iter().map(Line::Model)).collect();
     }
 
     let measured = shown.iter().any(|m| measure(lang, m).is_some());
@@ -542,8 +635,8 @@ impl Wavo {
       _ if measured && measure(lang, m).is_none() => Some(Fold::Other),
       _ => None,
     };
-    let mut lines: Vec<Line> =
-      shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)).collect();
+    let mut lines = customs;
+    lines.extend(shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)));
     for f in [Fold::Other, Fold::Poor] {
       let them: Vec<&'static ModelInfo> =
         shown.iter().copied().filter(|m| fold(m) == Some(f)).collect();
@@ -589,6 +682,11 @@ impl Wavo {
     let used = self.active().map(|f| f.0.name);
     let at = lines.iter().position(|l| l.model().is_some_and(|m| Some(m.name) == used));
     if let Some(i) = at.filter(|_| ui.scroll(Id::of(LIST)).is_none()) {
+      ui.reveal_row(Id::of(LIST), i, None);
+    }
+
+    let added = self.models.reveal.take();
+    if let Some(i) = lines.iter().position(|l| l.model().is_some_and(|m| Some(m.name) == added)) {
       ui.reveal_row(Id::of(LIST), i, None);
     }
 
@@ -672,6 +770,14 @@ impl Wavo {
               ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
             });
           }
+
+          // Where it comes from on its hover.
+          if m.custom() {
+            let repo = t!("From {repo} on Hugging Face", repo = m.repo());
+            ui.help(&repo).with_id(id.key("custom")).row(Style::new().hit(), |ui| {
+              ui.control_size(ControlSize::Small).badge(t!("Custom"), Tone::Neutral);
+            });
+          }
         });
         self.model_caption(ui, look, id, m, lang, state.as_ref());
       });
@@ -726,6 +832,10 @@ impl Wavo {
 
     let ane = self.shell.has_neural_engine() && m.neural_engine();
     ui.row(Style::new().w(grow()).clip(), |ui| {
+      if m.custom() {
+        ui.text(format!("{} · ", custom_kind(m)), s);
+      }
+
       match wer_text(lang, m) {
         Some(wer) => {
           let ui = ui.with_id(id.key("wer")).help(errors_per(lang).as_str());
@@ -831,8 +941,9 @@ impl Wavo {
     b.clicked.then_some(Act::Fold(fold))
   }
 
-  /// `5 models on disk · 4.2 GB`, and the cache's folder in the file manager.
-  fn models_foot(&mut self, ui: &mut Ui) {
+  /// `5 models on disk · 4.2 GB`, Add Model…, and the cache's folder in the file manager; Add
+  /// Model's popover over its link.
+  fn models_foot(&mut self, ui: &mut Ui) -> Option<Act> {
     let t = ui.theme();
     let small = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1);
     let size: u64 = self.found.iter().map(|f| f.0.size).sum();
@@ -843,13 +954,191 @@ impl Wavo {
     let dir = self.hub.root().to_owned();
     let foot = Style::new().w(grow()).pads([6.0, PAGE_X + 2.0, 22.0, PAGE_X + 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
-      ui.row(Style::new().w(grow()), |ui| ui.id("models-on-disk").text(line, small));
+      // Cut short in a narrow window: whole on hover.
+      let count = Style::new().w(grow()).min_w(0.0);
+      ui.row(count, |ui| ui.help(&line).id("models-on-disk").text(&line, small));
+      if ui.id(ADD).link(t!("Add Model…").as_str()).clicked {
+        self.models.adding = !self.models.adding;
+      }
+
       let show = t!("Show in {app}", app = open::file_manager());
       let ui = ui.help(&paths::display(&dir)).disabled(!dir.is_dir());
       if ui.id("models-folder").link(show.as_str()).clicked {
         self.shell.reveal(&dir);
       }
     });
+    self.add_model(ui)
+  }
+
+  /// Add Model's popover over its link: a field for a Hugging Face link and Check, which says
+  /// "Checking…" while wavo reads the link; under them, in a room of its own height, what to
+  /// paste until the link typed is checked, then each file it holds, or why it could not be
+  /// checked.
+  fn add_model(&mut self, ui: &mut Ui) -> Option<Act> {
+    let t = ui.theme();
+    let typed = self.models.link.trim().to_owned();
+    // The check of the link typed: one of another link isn't its.
+    let check = self.shell.check_state().filter(|c| c.link() == typed);
+    let checking = matches!(check, Some(Check::Running(_)));
+    let (mut open, mut cancelled, mut act) = (self.models.adding, false, None);
+    let mut field = std::mem::take(&mut self.models.link);
+    let this = &*self;
+    ui.popover(Id::of(ADD), &mut open, |ui| {
+      ui.col(Style::new().w(px(ADD_W)).gap(10.0), |ui| {
+        ui.text(t!("Add a Model from Hugging Face"), TextStyle::new(t.bold(), t.text()));
+        let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center);
+        ui.row(row, |ui| {
+          let mut submitted = false;
+          ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
+            let r = ui.autofocus().id(LINK).text_field(&mut field, "huggingface.co/owner/repo");
+            (submitted, cancelled) = (r.submitted, r.cancelled);
+          });
+          // As wide as its longest label: the field stays as it is while it checks.
+          let labels = [t!("Check"), t!("Checking…")];
+          let font = TextStyle::new(t.font(), t.text());
+          let w = labels.iter().map(|l| ui.measure(l.as_str(), font)).fold(0.0, f32::max);
+          let slot = Style::new().w(px((w + 2.0 * t.button_padding(ControlSize::Regular)).ceil()));
+          let off = checking || field.trim().is_empty();
+          ui.row(slot.align(Align::End, Align::Center), |ui| {
+            let label = labels[usize::from(checking)].as_str();
+            let clicked = ui.disabled(off).id(CHECK).button(label).clicked;
+            if (clicked || submitted) && !off {
+              act = Some(Act::Check);
+            }
+          });
+        });
+        let room = Style::new().w(grow()).h(px(FOUND_H));
+        ui.id("found-files").scroll_area(room, |ui| {
+          ui.col(Style::new().w(grow()).gap(10.0), |ui| {
+            act = this.found_files(ui, check.as_ref()).or(act.take());
+          });
+        });
+      });
+    });
+    self.models.link = field;
+    // Escape in the field: the popover leaves it to the field.
+    self.models.adding = open && !cancelled;
+    act
+  }
+
+  /// Add Model's room under the field: what to paste until the link typed is checked; then each
+  /// file the link holds, or why it could not be checked.
+  fn found_files(&self, ui: &mut Ui, check: Option<&Check>) -> Option<Act> {
+    let t = ui.theme();
+    let note = TextStyle::new(t.font().size(12.0), t.secondary());
+    match check {
+      Some(Check::Found(_, files)) => {
+        // The buttons' slot as wide as its longest label: the text beside it never moves.
+        let labels = [t!("Download"), t!("Stop"), t!("Retry"), t!("Use"), t!("In Use")];
+        let font = TextStyle::new(t.small(), t.text());
+        let w = labels.iter().map(|l| ui.measure(l.as_str(), font)).fold(0.0, f32::max);
+        let slot = (w + 2.0 * t.button_padding(ControlSize::Small)).ceil();
+        let mut act = None;
+        for c in files {
+          act = self.found_file(ui, c, slot).or(act);
+        }
+
+        act
+      }
+      Some(Check::Failed(_, why)) => {
+        let s = note.color(t.danger()).line_limit(5);
+        ui.help(why).id("model-check-error").text(why, s);
+        None
+      }
+      _ => {
+        let tip = t!(
+          "Paste a link to a model on Hugging Face, or to one of its files: a fine-tune of a model \
+           Wavo runs, for one."
+        );
+        ui.id("add-model-tip").text(tip, note);
+        ui.text(
+          t!("Wavo reads each file’s header first, and downloads only the one you pick."),
+          note,
+        );
+        None
+      }
+    }
+  }
+
+  /// A file Add Model found: its name; what it is and its size, or why Wavo can't run it, or how
+  /// its download goes; and its button in a slot `slot` wide: Download, Stop while it downloads,
+  /// Retry after a failure, Use once on disk, In Use.
+  fn found_file(&self, ui: &mut Ui, c: &Candidate, slot: f32) -> Option<Act> {
+    let t = ui.theme();
+    let id = Id::of(("found", c.file.as_str()));
+    let model = c.model.as_ref().ok().copied();
+    let state = model.filter(|m| !self.on_disk(m)).and_then(|m| self.shell.download_state(m.name));
+    let (what, red) = match (&c.model, &state) {
+      (Err(e), _) => (t!("Wavo can’t run it: {e}", e), false),
+      (Ok(_), Some(Download::Running { done, total, rate })) => {
+        (progress_text(*done, *total, *rate), false)
+      }
+      (Ok(_), Some(Download::Preparing)) => {
+        (t!("Preparing for the Neural Engine…").to_string(), false)
+      }
+      (Ok(_), Some(Download::Failed(e))) => (t!("Could not download: {e}", e), true),
+      (Ok(m), None) => (self.found_what(m, c.size), false),
+    };
+    let small = TextStyle::new(t.font().size(12.0), if red { t.danger() } else { t.secondary() });
+    let mut act = None;
+    let row = Style::new().w(grow()).gap(10.0).align(Align::Start, Align::Center);
+    ui.with_id(id).row(row, |ui| {
+      ui.col(Style::new().w(grow()).min_w(0.0).gap(2.0), |ui| {
+        ui.with_id(id.key("file")).text(&c.file, TextStyle::new(t.font(), t.text()).line_limit(1));
+        ui.help(&what).with_id(id.key("what")).text(&what, small.line_limit(3));
+      });
+      let Some(m) = model else { return };
+      let (label, does) = match &state {
+        _ if self.dictates(m) => (t!("In Use"), None),
+        _ if self.on_disk(m) => (t!("Use"), Some(Act::Use(m))),
+        Some(Download::Running { .. } | Download::Preparing) => {
+          (t!("Stop"), Some(Act::Stop(vec![m])))
+        }
+        Some(Download::Failed(_)) => (t!("Retry"), Some(Act::Download(vec![m]))),
+        None => (t!("Download"), Some(Act::Download(vec![m]))),
+      };
+      let s = Style::new().w(px(slot)).align(Align::End, Align::Center);
+      ui.row(s, |ui| {
+        let ui = ui.control_size(ControlSize::Small).disabled(does.is_none());
+        if ui.with_id(id.key("act")).button(label.as_str()).clicked {
+          act = does;
+        }
+      });
+    });
+    act
+  }
+
+  /// What a model Add Model found is, and its `size`: the model of Wavo's it is based on (a
+  /// custom one's), its languages, and what it does beyond text: `Based on GigaAM v4 · Russian
+  /// and English · 255 MB · word times, hotwords, ANE`.
+  fn found_what(&self, m: &ModelInfo, size: u64) -> String {
+    let kind = if m.custom() { custom_kind(m) } else { pretty(m) };
+    let mut does = Vec::new();
+    if !m.punctuated {
+      does.push(t!("lowercase, no punctuation").to_string());
+    }
+
+    if m.word_times() {
+      // Translators: what a speech model does beyond text: a time for each word.
+      does.push(t!("word times").to_string());
+    }
+
+    if m.hotwords() {
+      // Translators: what a speech model does beyond text: words it is told to listen for.
+      does.push(t!("hotwords").to_string());
+    }
+
+    if self.shell.has_neural_engine() && m.neural_engine() {
+      does.push("ANE".into());
+    }
+
+    let mut parts = vec![kind, model_languages(m), size_text(size)];
+    if !does.is_empty() {
+      parts.push(does.join(", "));
+    }
+
+    // A wrapped line ends with the dot rather than starting with it.
+    parts.join("\u{a0}· ")
   }
 
   /// Why the model on disk can't go: it dictates, or a dictation still runs on it.
@@ -862,9 +1151,11 @@ impl Wavo {
   }
 
   /// A model's menu, its ⋯'s and its row's: what its icon doesn't do. Show in Finder, Model
-  /// Page; Delete…, off with the reason over it while in use; not on disk, Model Page alone.
+  /// Page (a custom model's Show on Hugging Face, its repository); Delete…, off with the reason
+  /// over it while in use; not on disk, Model Page alone.
   fn model_menu(&self, m: &'static ModelInfo) -> Menu<Act> {
-    let card = Item::button(Act::Card(m), t!("Model Page").as_str());
+    let page = if m.custom() { t!("Show on Hugging Face") } else { t!("Model Page") };
+    let card = Item::button(Act::Card(m), page.as_str());
     if !self.on_disk(m) {
       return Menu::new(vec![card]);
     }
@@ -923,10 +1214,19 @@ impl Wavo {
   fn model_act(&mut self, act: Option<Act>, lang: &'static str) {
     match act {
       Some(Act::Use(m)) => self.use_model(m.name),
+      Some(Act::Check) => {
+        let link = self.models.link.trim().to_owned();
+        info!("settings: check {link}");
+        self.shell.check(link);
+      }
       Some(Act::Download(them)) => {
         for m in them {
           info!("settings: download {}", m.name);
           self.shell.download(m);
+          if m.custom() && !self.models.added.iter().any(|x| x.name == m.name) {
+            self.models.added.push(m);
+            self.models.reveal = Some(m.name);
+          }
         }
       }
       Some(Act::Stop(them)) => {
@@ -1103,18 +1403,24 @@ pub enum Download {
 }
 
 struct Job {
+  model: &'static ModelInfo,
   state: Download,
   cancel: Arc<AtomicBool>,
 }
 
-/// The app's downloads by model name, each on a thread of its own through [Hub::pull], which
-/// resumes a broken download; they outlive the window.
+/// The app's downloads by model name, each on a thread of its own through [Hub::pull_model],
+/// which resumes a broken download; they outlive the window.
 #[derive(Clone, Default)]
 pub struct Downloads(Arc<Mutex<HashMap<&'static str, Job>>>);
 
 impl Downloads {
   pub fn get(&self, name: &str) -> Option<Download> {
     self.0.lock().unwrap().get(name).map(|j| j.state.clone())
+  }
+
+  /// The models downloading, or whose download failed.
+  pub fn models(&self) -> Vec<&'static ModelInfo> {
+    self.0.lock().unwrap().values().map(|j| j.model).collect()
   }
 
   /// The download whose cancel is `cancel` goes on as `state` (`None` ends it), unless a cancel
@@ -1150,7 +1456,7 @@ impl Downloads {
       }
 
       let state = Download::Running { done: 0, total: model.size, rate: None };
-      jobs.insert(model.name, Job { state, cancel: cancel.clone() });
+      jobs.insert(model.name, Job { model, state, cancel: cancel.clone() });
     }
 
     let downloads = self.clone();
@@ -1181,7 +1487,8 @@ impl Downloads {
         }
       };
 
-      match hub.pull(model.name, progress) {
+      // The model as it is, a custom one at the commit Add Model checked.
+      match hub.pull_model(model, progress) {
         Ok(path) => {
           info!("model {} downloaded: {}", model.name, path.display());
           downloads.set(model.name, &cancel, None);
@@ -1196,6 +1503,71 @@ impl Downloads {
       changed(true);
     };
     std::thread::Builder::new().name("download".into()).spawn(work).expect("spawn a download");
+  }
+}
+
+// MARK: Add Model
+
+/// A file of a link Add Model checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+  /// Its path in the repository: `GigaAM-Dev-Q8_0.gguf`.
+  pub file: String,
+  pub size: u64,
+  /// The model wavo makes of it, or why wavo doesn't run it.
+  pub model: Result<&'static ModelInfo, String>,
+}
+
+/// How Add Model's check of a link goes, by the link checked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Check {
+  Running(String),
+  /// The link's GGUF files.
+  Found(String, Vec<Candidate>),
+  /// Why the link could not be checked, to show.
+  Failed(String, String),
+}
+
+impl Check {
+  pub fn link(&self) -> &str {
+    match self {
+      Check::Running(link) | Check::Found(link, _) | Check::Failed(link, _) => link,
+    }
+  }
+
+  /// [Hub::inspect]'s answer for `link`.
+  pub fn of(link: String, found: wavo::Result<Vec<hub::Found>>) -> Self {
+    match found {
+      Ok(found) => {
+        let file =
+          |f: hub::Found| Candidate { file: f.file, size: f.size, model: f.model.map_err(why) };
+        Check::Found(link, found.into_iter().map(file).collect())
+      }
+      Err(e) => Check::failed(link, e),
+    }
+  }
+
+  fn failed(link: String, e: wavo::Error) -> Self {
+    let why = match e {
+      // Not a link, which wavo answers with every model it knows.
+      wavo::Error::UnknownModel { .. } => {
+        t!("This is not a link to Hugging Face: paste one as huggingface.co/owner/repo.")
+          .to_string()
+      }
+      e => {
+        let e = why(e);
+        t!("Could not check the link: {e}", e)
+      }
+    };
+    Check::Failed(link, why)
+  }
+}
+
+/// wavo's message without its kind: `invalid model: ` says less than the line it's on.
+pub(super) fn why(e: wavo::Error) -> String {
+  match e {
+    wavo::Error::Model(why) | wavo::Error::Hub(why) => why,
+    e => e.to_string(),
   }
 }
 
@@ -1230,6 +1602,12 @@ mod tests {
     assert_eq!(name("breeze-asr-25"), "Breeze ASR 25");
     assert_eq!(name("whisper-tiny.en"), "Whisper Tiny.en");
     assert_eq!(name("whisper-large-v3"), "Whisper Large v3");
+    assert_eq!(name("qwen3-asr-0.6b"), "Qwen3-ASR 0.6B");
+    assert_eq!(name("cohere-v2-nano"), "Cohere v2 Nano");
+    assert_eq!(
+      ["Dev-Q8_0.gguf", "sub/Dev.GGUF", "Dev"].map(file_title),
+      ["Dev-Q8_0", "Dev", "Dev"]
+    );
   }
 
   /// The recommended model first, the measured ones by their errors, then the rest, those made
@@ -1244,8 +1622,8 @@ mod tests {
       models.into_iter().map(|m| m.name).collect::<Vec<_>>()
     };
     assert_eq!(order("he")[..3], ["parakeet-he", "whisper-turbo-he", "whisper-turbo"]);
-    let en = ["parakeet-v2", RECOMMENDED, "whisper-large-v3", "breeze-asr-25", "parakeet-uk"];
-    assert_eq!(order("en")[..6], [&en[..], &["whisper-turbo"]].concat());
+    let en = ["parakeet-v2", "qwen3-asr-1.7b", "cohere-v2", "cohere-v2-nano", RECOMMENDED];
+    assert_eq!(order("en")[..6], [&en[..], &["whisper-large-v3"]].concat());
     let ru =
       ["gigaam-v4", "gigaam-multilingual-v2", "whisper-large-v3", "gigaam-v3", "whisper-turbo"];
     assert_eq!(order("ru")[..5], ru);
@@ -1267,7 +1645,7 @@ mod tests {
       ("ru", "gigaam-v4"),
       ("en", "parakeet-v2"),
       ("sv", "parakeet-ultra"),
-      ("el", "whisper-turbo"),
+      ("el", "cohere-v2"),
       ("he", "parakeet-he"),
     ];
     for (lang, name) in cases {

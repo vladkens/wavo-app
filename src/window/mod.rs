@@ -23,7 +23,7 @@ use std::rc::Rc;
 use dictations::{Dictations, Panel};
 use meetings::Meetings;
 use models::Models;
-pub use models::{Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
+pub use models::{Check, Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
 use nimbo::a11y::Role;
 use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
@@ -153,6 +153,17 @@ pub trait Shell {
   fn download(&self, _model: &'static ModelInfo) {}
   fn cancel_download(&self, _name: &str) {}
   fn download_state(&self, name: &str) -> Option<Download>;
+  /// The models downloading, or whose download failed: a custom one is listed meanwhile.
+  fn downloading(&self) -> Vec<&'static ModelInfo> {
+    Vec::new()
+  }
+
+  /// Checks a Hugging Face link for Add Model, off the main thread: [Shell::check_state].
+  fn check(&self, _link: String) {}
+  fn check_state(&self) -> Option<Check> {
+    None
+  }
+
   /// Then [Wavo::models_changed].
   fn delete_model(&self, _model: &'static ModelInfo) {}
   /// A request to the session: a dictation's or a meeting's.
@@ -365,9 +376,16 @@ impl Wavo {
     self.found.get(self.pick.active?)
   }
 
-  /// wavo's model chosen in the settings, on disk or not.
+  /// wavo's model chosen in the settings, on disk or not; a custom one while on disk or
+  /// downloading.
+  fn chosen_model(&self) -> Option<&'static ModelInfo> {
+    let chosen = self.settings.model.as_deref()?;
+    let custom = || self.customs().into_iter().find(|m| m.name == chosen);
+    hub::lookup(chosen).ok().or_else(custom)
+  }
+
   fn chosen(&self) -> Option<&'static str> {
-    hub::lookup(self.settings.model.as_deref()?).ok().map(|m| m.name)
+    self.chosen_model().map(|m| m.name)
   }
 
   /// The model the engine has loaded while a dictation or a transcription again runs: it goes on
@@ -377,8 +395,10 @@ impl Wavo {
     let working = s.state != session::Phase::Idle
       || !s.retranscribing.is_empty()
       || matches!(s.engine.phase, engine::Phase::Loading | engine::Phase::Running);
+    // The engine names it by its file's name: a custom model's may be in a folder.
     let file = m.file();
-    working && s.engine.model.as_deref().is_some_and(|l| file.strip_suffix(".gguf") == Some(l))
+    let stem = Path::new(&file).file_stem().and_then(|f| f.to_str());
+    working && s.engine.model.as_deref().is_some_and(|l| stem == Some(l))
   }
 
   /// The model stays on disk: it transcribes now, or is [busy](Self::busy).
@@ -389,9 +409,7 @@ impl Wavo {
   /// Dictations go to the model: it is the Model, or a keyboard layout's language's.
   fn dictates(&self, m: &ModelInfo) -> bool {
     let keyboard = self.settings.follows_keyboard().then_some(&self.settings.keyboard_models);
-    let row = keyboard.is_some_and(|rows| {
-      rows.values().flatten().any(|v| hub::lookup(v).ok().map(|x| x.name) == Some(m.name))
-    });
+    let row = keyboard.is_some_and(|rows| rows.values().flatten().any(|v| models::names(v, m)));
     self.active().is_some_and(|f| f.0.name == m.name) || row
   }
 

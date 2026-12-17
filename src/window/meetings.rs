@@ -21,7 +21,7 @@ use nimbo::{
   ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
-use wavo::hub::{self, ModelInfo};
+use wavo::hub::ModelInfo;
 
 use super::dictations::{
   BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, MARK, PAGE_MARK, ROWS, STACK, body, compact,
@@ -31,7 +31,7 @@ use super::dictations::{
   size_since, thousands, title_block, to_second,
 };
 use super::icons::{icon_button, more_button};
-use super::models::{Download, pretty, size_text};
+use super::models::{Download, shown, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
@@ -963,7 +963,7 @@ impl Wavo {
     let m = &l.manifest;
     let when = local_time(m.started_at).map(Local::hm).unwrap_or_default();
     let title = format!("{}, {when}", day_title(date_of(m.started_at), now_ms()));
-    let model = m.model.as_ref().map(|id| hub::lookup(id).map_or_else(|_| id.clone(), pretty));
+    let model = m.model.as_deref().map(shown);
     let app = Some(m.tracks.them.device.clone()).filter(|a| !a.is_empty());
     let sub: Vec<String> = app.into_iter().chain(model).chain([length(m.duration_ms)]).collect();
     title_block(ui, &title, &sub.join(" · "));

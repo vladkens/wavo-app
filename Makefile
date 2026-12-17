@@ -123,6 +123,7 @@ $(FIXTURES): scripts/fixtures.py $(wildcard scripts/fixtures/*.txt)
 # (not those that need a microphone); WAVO_TEST_MODEL_RU, WAVO_TEST_MODEL_EN, WAVO_TEST_MODEL_CALL
 # and WAVO_TEST_VAD pick the models by path.
 MODEL_TESTS := engine::tests:: audio::tests::fixtures session::tests::the_tail_after_speech \
+  session::tests::a_custom_model_transcribes_by_its_name_on_a_real_model \
   live::tests::on_a_real_model meeting::tests::on_a_real_model
 
 test-models: fixtures # the ignored tests on real models
