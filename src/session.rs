@@ -303,6 +303,9 @@ pub trait TextOutput: Send + 'static {
   /// `target` is one of this app's own windows (Setup's field to try the key in, a search): a
   /// dictation there is pasted, but kept in no history and counted nowhere.
   fn own(&self, target: &Self::Target) -> bool;
+
+  /// False on a Mac account that isn't an administrator and has no Accessibility.
+  fn can_paste(&self) -> bool;
 }
 
 /// Why a text was not pasted. It is in the history either way.
@@ -563,6 +566,10 @@ impl Session {
     fs::create_dir_all(&config.home)
       .with_context(|| format!("create {}", config.home.display()))?;
     let file = config.home.join(settings::FILE);
+    if !file.exists() && !output.can_paste() {
+      Settings::without_paste().save(&file)?;
+    }
+
     let (settings, warning) = Settings::load(&file);
     if let Some(w) = &warning {
       warn!("{w}");
@@ -2644,6 +2651,10 @@ mod tests {
       self.log().copied.push(text.to_owned());
       Ok(())
     }
+
+    fn can_paste(&self) -> bool {
+      !self.log().no_paste
+    }
   }
 
   /// A session in a temp home recording `mic`, with `models` of wavo's, its voice activity detector
@@ -2727,13 +2738,6 @@ mod tests {
       let now = |u: &Update| (u.settings.auto_paste, u.settings.keep_in_clipboard) == (paste, keep);
       self.handle.edit_settings(move |s| (s.auto_paste, s.keep_in_clipboard) = (paste, keep));
       self.update_where("the switches", now);
-    }
-
-    /// `settings` as the session runs: the fixed ones aren't in the file, the code behind them is.
-    fn set(&self, settings: &Settings) {
-      let (wanted, same) = (settings.clone(), settings.clone());
-      self.handle.edit_settings(move |s| *s = wanted);
-      self.update_where("the settings", move |u| u.settings == same);
     }
 
     fn press(&self) {
@@ -2910,6 +2914,38 @@ mod tests {
     assert_eq!(s.output.went(), Clipboard);
   }
 
+  /// A first launch where pasting can't work saves its own defaults; settings already there stay.
+  #[test]
+  fn a_first_launch_that_cant_paste_takes_its_defaults() {
+    let saved = Settings { hotkey: "f5".into(), ..Settings::default() };
+    for (name, no_paste, before, after) in [
+      ("session-first-no-paste", true, None, Settings::without_paste()),
+      ("session-first", false, None, Settings::default()),
+      ("session-saved-no-paste", true, Some(&saved), saved.clone()),
+    ] {
+      let home = TempDir::new(name);
+      let file = home.path().join(settings::FILE);
+      if let Some(s) = before {
+        s.save(&file).unwrap();
+      }
+
+      let config = Config {
+        home: home.path().to_owned(),
+        hub: Hub::at(home.path().join("hub")),
+        loader: Arc::new(FakeModels::new("")),
+        fake_mic: None,
+        fake_system: None,
+        clock: Arc::new(Instant::now),
+      };
+      let output = FakeOutput::default();
+      output.log().no_paste = no_paste;
+      let (tx, updates) = unbounded();
+      let _session = Session::start(config, output, Box::new(move |u| _ = tx.send(u))).unwrap();
+      let first = updates.recv_timeout(Duration::from_secs(10)).expect("the first update");
+      assert_eq!((first.settings, Settings::load(&file).0), (after.clone(), after), "{name}");
+    }
+  }
+
   #[test]
   fn silence_is_no_speech_and_never_reaches_the_engine() {
     let s = InProcess::start(
@@ -2980,7 +3016,6 @@ mod tests {
     let live = Settings { live_preview: true, ..Settings::default() };
     let s =
       InProcess::start("session-live", &live, Some(&loud(10.0)), "hello there", &["parakeet-v3"]);
-    s.set(&live);
     s.record(0.3);
     let said = |u: &Update| u.status.preview.as_ref().is_some_and(|p| !p.tail.is_empty());
     let shown = s.update_where("the text so far", said).status.preview.unwrap();
@@ -3015,7 +3050,6 @@ mod tests {
     let models = ["gigaam-v3", "parakeet-v3"];
     let s =
       InProcess::start("session-live-switch", &settings, Some(&loud(10.0)), "hi there", &models);
-    s.set(&settings);
     let shown = |fixed: &'static str| {
       move |u: &Update| {
         u.status.preview.as_ref().is_some_and(|p| p.fixed == fixed && !p.tail.is_empty())
@@ -3500,10 +3534,8 @@ mod tests {
     let settings = Settings { neural_engine: false, ..Settings::default() };
     let s =
       InProcess::start("session-heal-off", &settings, Some(&loud(10.0)), "hi", &["parakeet-v3"]);
-    s.set(&settings);
-    let before = s.models.prepares();
     s.dictate(1);
-    assert_eq!(s.models.prepares(), before, "the Neural Engine is off");
+    assert_eq!(s.models.prepares(), 0, "the Neural Engine is off");
   }
 
   /// A job that ends on an engine replaced meanwhile asks for no prepare: the one that transcribes
@@ -3625,7 +3657,6 @@ mod tests {
   fn the_clipboard_keeps_the_text_as_pasted() {
     let settings = Settings { keep_in_clipboard: true, ..clean() };
     let s = cleaning("session-clean-kept", &settings, "Потом домой");
-    s.set(&settings);
     s.dictate(1);
     s.dictate(2);
     let pasted = |text: &str| (text.to_owned(), 1, true);
@@ -3644,7 +3675,6 @@ mod tests {
     {
       let settings = Settings { auto_paste, keep_in_clipboard: true, ..clean() };
       let s = cleaning(name, &settings, "Э-э, потом домой");
-      s.set(&settings);
       s.output.log().no_paste = true;
       s.dictate(1);
       s.dictate(2);
@@ -3658,7 +3688,6 @@ mod tests {
   fn a_paste_with_the_setting_off_is_none_to_go_on_from() {
     let settings = Settings { clean_text: false, ..clean() };
     let s = cleaning("session-open-switched", &settings, "Потом домой");
-    s.set(&settings);
     s.dictate(1);
     s.handle.edit_settings(|s| s.clean_text = true);
     s.update_where("cleaning on", |u| u.settings.clean_text);
@@ -3685,7 +3714,6 @@ mod tests {
     let settings = Settings { clean_text: false, ..clean() };
     let text = "Э-э, мы пошли";
     let s = cleaning("session-clean-off", &settings, text);
-    s.set(&settings);
     assert_eq!(s.dictate(1).text, text);
     assert_eq!(s.dictate(2).text, text);
     assert_eq!(s.pasted(), [text, text]);
@@ -3935,7 +3963,6 @@ mod tests {
     let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
     let models = ["parakeet-v3", "gigaam-v3"];
     let s = InProcess::start_in(home, &settings, Some(&loud(30.0)), fake, &models);
-    s.set(&settings);
     let gate = s.models.hold();
     let dir = record_meeting(&s, 7.0);
     // The first chunk waits in its first piece meanwhile.
@@ -3989,7 +4016,6 @@ mod tests {
     let settings = Settings { meetings_model: Some("gigaam-v3".into()), ..no_preview() };
     let (mic, models) = (bursts(10.0, &[0.5]), ["parakeet-v3", "gigaam-v3"]);
     let s = InProcess::start("session-meeting-own", &settings, Some(&mic), "", &models);
-    s.set(&settings);
     let manifest = transcribed(&record_meeting(&s, 1.5));
     assert_eq!(manifest.model.as_deref(), Some("gigaam-v3"));
     assert_eq!(s.models.loads(), 1);

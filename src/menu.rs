@@ -102,7 +102,8 @@ macro_rules! status_icon {
 
 /// The app icon's wave-"w" (`assets/status-icon/`); a state cuts a disc with a letter out of its
 /// right arm: R recording, T transcribing, ! needs attention; a solid dot while a meeting records.
-/// A template: the OS draws it at every scale.
+/// A template the OS draws at every scale, but a meeting's: red, as macOS's own recording marks,
+/// and still.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
   Idle,
@@ -121,7 +122,11 @@ impl Icon {
       Icon::Warning => status_icon!("warning"),
       Icon::Meeting => status_icon!("meeting"),
     };
-    TrayIcon::from_svg(svg).expect("the status icons are tested")
+    let icon = TrayIcon::from_svg(svg).expect("the status icons are tested");
+    match self {
+      Icon::Meeting => icon.colored(RED),
+      _ => icon,
+    }
   }
 
   /// The tooltip, also what accessibility says.
@@ -136,6 +141,9 @@ impl Icon {
     }
   }
 }
+
+/// macOS's system red, the HUD's recording dot's.
+const RED: [u8; 3] = [255, 59, 48];
 
 /// The phase, else a meeting recording, else a warning with any: a recording always shows.
 pub fn icon(status: &Status, warnings: &[Warning]) -> Icon {
@@ -520,10 +528,16 @@ mod tests {
 
   #[test]
   fn every_icon_is_an_18_point_even_odd_path() {
-    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning, Icon::Meeting] {
+    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning] {
       let TrayIcon::Path { size, d, even_odd } = icon.tray() else { unreachable!() };
       assert!(size == 18.0 && even_odd && !d.is_empty(), "{icon:?}");
     }
+
+    // A meeting's in red, not a template.
+    let TrayIcon::Colored { size, even_odd, rgb, .. } = Icon::Meeting.tray() else {
+      unreachable!()
+    };
+    assert!(size == 18.0 && even_odd && rgb == RED);
 
     // Wavo Dev's too, which only its flavor builds in.
     let dev = [

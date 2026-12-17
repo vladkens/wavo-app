@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 04:15+0200\n"
+"POT-Creation-Date: 2026-12-17 04:28+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Ukrainian\n"
@@ -566,7 +566,7 @@ msgid "{name} isn’t connected"
 msgstr "{name} не під’єднано"
 
 #. Translators: a model in a list of models.
-#: src/menu.rs src/window/general.rs
+#: src/menu.rs src/window/advanced.rs src/window/general.rs
 #, rust-format
 msgid "{name} (not on disk)"
 msgstr "{name} (немає на диску)"
@@ -1265,6 +1265,302 @@ msgstr "OK"
 msgid "Hide"
 msgstr "Сховати"
 
+#: src/window/advanced.rs
+msgid ""
+"How the hotkey records: while you hold it, from one press to the next, or "
+"both (a short tap latches the recording on)."
+msgstr ""
+"Як сполучення клавіш керує записом: поки ви його утримуєте, від одного "
+"натискання до наступного або і так, і так (коротке натискання залишає запис "
+"увімкненим)."
+
+#: src/window/advanced.rs
+msgid ""
+"On: the dictated text stays on the clipboard, pasted or not. Off: after a "
+"paste the clipboard gets back what it held, and a text that couldn’t be "
+"pasted stays on it; with pasting off, the text is only in Dictations."
+msgstr ""
+"Увімкнено: надиктований текст залишається в буфері обміну, вставлено його чи "
+"ні. Вимкнено: після вставлення в буфер повертається те, що в ньому було, а "
+"текст, який не вдалося вставити, залишається в ньому; якщо вставлення "
+"вимкнено, текст є лише в Диктуваннях."
+
+#: src/window/advanced.rs
+msgid ""
+"Wavo can’t put the clipboard back after a paste: allow it in System "
+"Settings › Privacy & Security › Paste from Other Apps."
+msgstr ""
+"Wavo не може повернути вміст буфера обміну після вставлення: дозвольте це в "
+"Системних параметрах › Приватність і безпека › Вставлення з інших програм."
+
+#: src/window/advanced.rs
+msgid ""
+"Adds a space after each paste. A paste into the same window less than 20 s "
+"after one that ended mid-sentence starts in lower case, unless its first "
+"word is in Latin letters. Hesitation sounds like “э-э” and “um” are left out "
+"in Russian and English, when you choose the language or the model has only "
+"one. In Russian, a number of more than one word, or from 11 to 19, is "
+"written in digits: “семьдесят шестой” becomes “76-й”, and “1 000” becomes "
+"“1000”."
+msgstr ""
+"Додає пробіл після кожного вставлення. Вставлення в те саме вікно менш ніж "
+"через 20 с після вставлення, що обірвалося посеред речення, починається з "
+"малої літери, якщо його перше слово не написане латиницею. Звуки вагання на "
+"кшталт «э-э» та «um» прибираються в російській та англійській, якщо ви "
+"вибрали мову або модель знає лише одну. У російській число з кількох слів "
+"або від 11 до 19 записується цифрами: «семьдесят шестой» стає «76-й», а "
+"«1 000» — «1000»."
+
+#: src/window/advanced.rs
+msgid ""
+"The HUD shows the words as you speak, recognized again every half second. "
+"The text pasted is still recognized from the whole recording after the stop. "
+"On by default on a Mac or with a discrete GPU: an integrated one is kept "
+"busy while you speak."
+msgstr ""
+"Індикатор показує слова під час мовлення, розпізнаючи їх наново щопів "
+"секунди. Текст для вставлення все одно розпізнається з усього запису після "
+"зупинки. Типово ввімкнено на Mac і з дискретною відеокартою: вбудована буде "
+"зайнята, поки ви говорите."
+
+#: src/window/advanced.rs
+msgid ""
+"After each dictation the HUD shows for a second how long the text took after "
+"the stop."
+msgstr ""
+"Після кожного диктування індикатор на секунду показує, скільки тривало "
+"розпізнавання після зупинки."
+
+#: src/window/advanced.rs
+msgid ""
+"Frees the model's memory after Wavo has been idle this long. The next "
+"dictation loads it again, which takes a moment."
+msgstr ""
+"Звільняє пам’ять моделі, якщо Wavo стільки часу не використовується. "
+"Наступне диктування завантажить її знову, це займе трохи часу."
+
+#: src/window/advanced.rs
+msgid ""
+"Models marked ANE run on the Neural Engine: as fast as on the GPU at a "
+"fraction of the energy. Each new version of Wavo prepares such a model once, "
+"in the background (10–30 s); meanwhile it runs on the GPU. Other models "
+"always run on the GPU."
+msgstr ""
+"Моделі з позначкою ANE працюють на Neural Engine: так само швидко, як на "
+"відеокарті, але з набагато меншими витратами енергії. Кожна нова версія Wavo "
+"один раз готує таку модель у фоні (10–30 с), а доти вона працює на "
+"відеокарті. Інші моделі завжди працюють на відеокарті."
+
+#: src/window/advanced.rs
+msgid ""
+"On: a dictation during a meeting is in its transcript as a line of “Me” with "
+"its time and the app it went to, its text as pasted. Off: what you dictated "
+"is left out of the transcript. The recording keeps it either way."
+msgstr ""
+"Увімкнено: диктування під час зустрічі потрапляє в її розшифровку рядком «Я» "
+"зі своїм часом і застосунком, куди воно пішло, а текст — таким, яким його "
+"вставлено. Вимкнено: надиктоване до розшифровки не потрапляє. У записі воно "
+"залишається в будь-якому разі."
+
+#: src/window/advanced.rs
+msgid ""
+"Without headphones the microphone also hears the call from the speakers: "
+"words of “Them” that come back in “Me” a moment later are left out of “Me”. "
+"Moonshine doesn’t time words, so with it most of the echo stays and some of "
+"your own words may go."
+msgstr ""
+"Без навушників мікрофон чує й дзвінок із динаміків: слова співрозмовників, "
+"які за мить повертаються в доріжку «Я», з неї прибираються. Moonshine не "
+"знає часу слів, тож із ним більша частина відлуння залишається, а частина "
+"ваших власних слів може зникнути."
+
+#: src/window/advanced.rs
+msgid ""
+"Wavo looks for a new version at launch and once a day; the menu says when "
+"there is one. Off, it looks only when you choose Check for Updates."
+msgstr ""
+"Wavo шукає нову версію під час запуску й раз на день; коли вона вийде, про "
+"це скаже меню. Якщо вимкнено, пошук іде лише за командою «Перевірити "
+"оновлення»."
+
+#: src/window/advanced.rs
+msgid "Hold to talk, or tap to start and stop"
+msgstr "Утримувати або натискати для старту і стопу"
+
+#: src/window/advanced.rs
+msgid "Hold to talk"
+msgstr "Утримувати, щоб говорити"
+
+#: src/window/advanced.rs
+msgid "Tap to start and stop"
+msgstr "Натискати для старту і стопу"
+
+#: src/window/advanced.rs
+msgid "Bottom of the screen"
+msgstr "Унизу екрана"
+
+#: src/window/advanced.rs
+msgid "Top of the screen"
+msgstr "Угорі екрана"
+
+#. Translators: a look of the HUD, its background a gradient.
+#: src/window/advanced.rs
+msgid "Gradient"
+msgstr "Градієнт"
+
+#. Translators: a look of the HUD, its background one colour.
+#: src/window/advanced.rs
+msgid "Plain"
+msgstr "Однотонний"
+
+#. Translators: when to unload the model.
+#: src/window/advanced.rs
+msgid "Never"
+msgstr "Ніколи"
+
+#: src/window/advanced.rs
+msgid "Right after each dictation"
+msgstr "Одразу після кожного диктування"
+
+#: src/window/advanced.rs
+msgid "After 2 minutes"
+msgstr "Через 2 хвилини"
+
+#: src/window/advanced.rs
+msgid "After 5 minutes"
+msgstr "Через 5 хвилин"
+
+#: src/window/advanced.rs
+msgid "After 10 minutes"
+msgstr "Через 10 хвилин"
+
+#: src/window/advanced.rs
+msgid "After 15 minutes"
+msgstr "Через 15 хвилин"
+
+#: src/window/advanced.rs
+msgid "After 60 minutes"
+msgstr "Через 60 хвилин"
+
+#. Translators: the app's language, the system's.
+#: src/window/advanced.rs
+msgid "System"
+msgstr "Як у системі"
+
+#: src/window/advanced.rs
+msgid "Dictation"
+msgstr "Диктування"
+
+#: src/window/advanced.rs
+msgid "HUD"
+msgstr "Індикатор"
+
+#: src/window/advanced.rs src/window/general.rs
+msgid "Model"
+msgstr "Модель"
+
+#: src/window/advanced.rs src/window/meetings.rs src/window/mod.rs
+msgid "Meetings"
+msgstr "Зустрічі"
+
+#: src/window/advanced.rs
+msgid "App"
+msgstr "Програма"
+
+#: src/window/advanced.rs
+msgid "Activation"
+msgstr "Активація"
+
+#: src/window/advanced.rs
+msgid "Paste the text into the app you dictate in"
+msgstr "Вставляти текст у програму, де ви диктуєте"
+
+#: src/window/advanced.rs
+msgid "Keep the text on the clipboard"
+msgstr "Залишати текст у буфері обміну"
+
+#: src/window/advanced.rs
+msgid "Clean up the text"
+msgstr "Очищати текст"
+
+#: src/window/advanced.rs
+msgid "Show the HUD at"
+msgstr "Положення індикатора"
+
+#: src/window/advanced.rs
+msgid "HUD style"
+msgstr "Стиль індикатора"
+
+#: src/window/advanced.rs
+msgid "Show the text while speaking"
+msgstr "Показувати текст під час мовлення"
+
+#: src/window/advanced.rs
+msgid "Show the transcription time"
+msgstr "Показувати час розпізнавання"
+
+#: src/window/advanced.rs
+msgid "Unload the model"
+msgstr "Вивантажувати модель"
+
+#: src/window/advanced.rs
+msgid "Use the Neural Engine"
+msgstr "Використовувати Neural Engine"
+
+#: src/window/advanced.rs src/window/general.rs src/window/models.rs
+msgid "Language"
+msgstr "Мова"
+
+#: src/window/advanced.rs
+#, rust-format
+msgid ""
+"Nemotron Diarization tells up to 8 voices apart in “Them”: one voice stays "
+"“Them”, two or more are “Them 1”, “Them 2”… in the order they first speak. "
+"“Me”, your microphone, is never split. Its {size} download comes with the "
+"first meeting, and a transcript waits for it."
+msgstr ""
+"Nemotron Diarization розрізняє до 8 голосів співрозмовників: один голос "
+"лишається «Співрозмовники», два й більше — «Співрозмовник 1», «Співрозмовник "
+"2»… у порядку першої репліки. «Я», ваш мікрофон, ніколи не ділиться. Модель "
+"завантажується ({size}) з першою зустріччю, і розшифровка чекає на неї."
+
+#: src/window/advanced.rs
+msgid "Tell speakers apart"
+msgstr "Розрізняти співрозмовників"
+
+#: src/window/advanced.rs
+msgid "Include dictations in the transcript"
+msgstr "Додавати диктування до розшифровки"
+
+#: src/window/advanced.rs
+msgid "Remove echo from my track"
+msgstr "Прибирати відлуння з моєї доріжки"
+
+#: src/window/advanced.rs
+msgid "Stop recording when the call ends"
+msgstr "Зупиняти запис наприкінці дзвінка"
+
+#: src/window/advanced.rs
+msgid "Same as Dictation"
+msgstr "Як для диктування"
+
+#: src/window/advanced.rs src/window/general.rs
+msgid "Download More…"
+msgstr "Завантажити ще…"
+
+#: src/window/advanced.rs src/window/general.rs
+msgid "Auto-detect"
+msgstr "Автовизначення"
+
+#: src/window/advanced.rs src/window/general.rs
+#, rust-format
+msgid "{lang} (not one the model is meant for)"
+msgstr "{lang} (модель не розрахована на цю мову)"
+
+#: src/window/advanced.rs
+msgid "Check for updates"
+msgstr "Перевіряти оновлення"
+
 #: src/window/dictations.rs
 msgid "Could not open the history: see the log"
 msgstr "Не вдалося відкрити історію: подробиці в журналі"
@@ -1801,8 +2097,12 @@ msgstr ""
 "зупинити."
 
 #: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "Записувати дзвінки автоматично"
+msgid "Hold to talk."
+msgstr "Утримуйте, щоб говорити."
+
+#: src/window/general.rs
+msgid "Tap once to start and again to stop."
+msgstr "Натисніть раз, щоб почати, і ще раз, щоб зупинити."
 
 #: src/window/general.rs
 msgid "Starts with a call in any app and stops when the call ends."
@@ -1810,26 +2110,21 @@ msgstr ""
 "Запис починається з дзвінком у будь-якому застосунку й зупиняється, коли він "
 "закінчується."
 
+#: src/window/general.rs
+msgid "Starts with a call in any app."
+msgstr "Запис починається з дзвінком у будь-якому застосунку."
+
+#: src/window/general.rs
+msgid "Record calls automatically"
+msgstr "Записувати дзвінки автоматично"
+
 #: src/window/general.rs src/window/setup.rs
 msgid "Microphone"
 msgstr "Мікрофон"
 
 #: src/window/general.rs
-msgid "Auto-detect"
-msgstr "Автовизначення"
-
-#: src/window/general.rs
 msgid "Keyboard layout"
 msgstr "Розкладка клавіатури"
-
-#: src/window/general.rs
-#, rust-format
-msgid "{lang} (not one the model is meant for)"
-msgstr "{lang} (модель не розрахована на цю мову)"
-
-#: src/window/general.rs src/window/models.rs
-msgid "Language"
-msgstr "Мова"
 
 #. Translators: no model, as the default model of a keyboard language.
 #: src/window/general.rs src/window/meetings.rs
@@ -1843,10 +2138,6 @@ msgid "{default} (default)"
 msgstr "{default} (типова)"
 
 #: src/window/general.rs
-msgid "Download More…"
-msgstr "Завантажити ще…"
-
-#: src/window/general.rs
 #, rust-format
 msgid "{model} knows {lang} only, so every dictation is in {lang}."
 msgstr ""
@@ -1855,10 +2146,6 @@ msgstr ""
 #: src/window/general.rs
 msgid "Default model"
 msgstr "Типова модель"
-
-#: src/window/general.rs
-msgid "Model"
-msgstr "Модель"
 
 #: src/window/general.rs
 msgid "Download a Model…"
@@ -1989,10 +2276,6 @@ msgstr "Відкрити розшифровку"
 #: src/window/meetings.rs
 msgid "Search meetings"
 msgstr "Пошук зустрічей"
-
-#: src/window/meetings.rs src/window/mod.rs
-msgid "Meetings"
-msgstr "Зустрічі"
 
 #: src/window/meetings.rs
 msgid "Recording"
@@ -2220,6 +2503,10 @@ msgstr "Моделі"
 #: src/window/mod.rs
 msgid "Setup"
 msgstr "Налаштування"
+
+#: src/window/mod.rs
+msgid "Advanced"
+msgstr "Додатково"
 
 #: src/window/mod.rs
 #, rust-format
