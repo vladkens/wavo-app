@@ -349,6 +349,7 @@ fn sized(h: &mut Harness<Wavo>) {
   h.frame();
 }
 
+#[track_caller]
 fn click(h: &mut Harness<Wavo>, id: Id) {
   assert!(h.rect(id).is_some(), "{id:?} is not shown");
   h.click_id(id);
@@ -1667,6 +1668,41 @@ fn a_turn_names_its_voice_and_a_line_copies() {
   assert!(h.rect(meetings::part_id(key, 3).key("popover")).is_some(), "naming from the line");
 }
 
+/// "Me" isn't named but steps through its lines, from the strip and from a turn, the time before
+/// the name.
+#[test]
+fn me_steps_through_my_lines() {
+  let home = Home::new("window-me-lines", &["parakeet-v3"]);
+  let dir = home.meeting(30, CALL);
+  let key = meetings::key(&dir);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let tree = h.a11y();
+  assert!(tree.contains("\"0:12 ·\""), "the time first: {tree}");
+
+  let chip = Id::of(("voice", "me"));
+  click(&mut h, chip);
+  h.frame();
+  assert!(h.rect(chip.key("popover")).is_some(), "the popover");
+  assert!(h.rect(Id::of(meetings::NAME)).is_none(), "no name to give");
+  let tree = h.a11y();
+  assert!(tree.contains("“Off how much”") && tree.contains("\"1 of 2\""), "{tree}");
+  click(&mut h, Id::of(meetings::NEXT_LINE));
+  h.frame();
+  let tree = h.a11y();
+  assert!(tree.contains("“Can we round once at the end”") && tree.contains("\"2 of 2\""), "{tree}");
+
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  click(&mut h, meetings::who_id(key, 4));
+  h.frame();
+  assert!(h.rect(meetings::part_id(key, 4).key("popover")).is_some(), "under its turn's line");
+  assert!(h.a11y().contains("\"2 of 2\""), "{}", h.a11y());
+}
+
 /// A long call where a third voice speaks twice deep in it, a fourth once: its folder and the
 /// third's lines.
 fn deep_voices(home: &Home) -> (PathBuf, [usize; 2]) {
@@ -2118,12 +2154,12 @@ fn every_page_renders_meetings() {
       h.frame();
     }
 
-    // A turn's name in view: a button in the transcript.
+    // A name of "Them" over a turn in view: a button in the transcript.
     let strip = h.rect(Id::of(meetings::VOICES)).unwrap();
-    let them = h
-      .find_all(nimbo::a11y::Role::Button)
-      .into_iter()
-      .find(|e| h.rect(e.id).is_some_and(|r| r.x > strip.x && r.y > strip.y + strip.h + 40.0));
+    let them = h.find_all(nimbo::a11y::Role::Button).into_iter().find(|e| {
+      let under = h.rect(e.id).is_some_and(|r| r.x > strip.x && r.y > strip.y + strip.h + 40.0);
+      under && e.name != "Me"
+    });
     let them = them.expect("a turn of Them in view").id;
     let r = h.rect(them).unwrap();
     h.move_to(r.x + r.w / 2.0, r.y + r.h / 2.0);

@@ -43,7 +43,7 @@ pub(super) const LIST: &str = "meetings";
 pub(super) const SEARCH: &str = "meeting-search";
 const TRANSCRIPT: &str = "transcript";
 pub(super) const LIVE: &str = "live-transcript";
-const NAME: &str = "voice-name";
+pub(super) const NAME: &str = "voice-name";
 pub(super) const AGAIN_SEVERAL: &str = "again-several";
 pub(super) const VOICES: &str = "voices";
 pub(super) const MORE_VOICES: &str = "more-voices";
@@ -125,8 +125,10 @@ enum Row {
 }
 
 /// The naming popover's: the voices named (one name, one person: all of its voices), what it
-/// points at, and the line of theirs it quotes, marked in the transcript.
+/// points at, and the line of theirs it quotes, marked in the transcript. "Me", and "Them" not
+/// told apart, have no voices: their popover only steps through their lines.
 struct Naming {
+  side: Side,
   voices: Vec<u32>,
   /// A chip in the strip (or "+N more"), a turn's name or a line in the transcript.
   anchor: Id,
@@ -1118,7 +1120,7 @@ impl Wavo {
   }
 
   /// Who speaks, the one speaking longest first, each with how long: on as many lines as
-  /// [LINES], the rest under "+N more". A click on a voice of "Them" names it.
+  /// [LINES], the rest under "+N more". A click on one steps through their lines and names a voice.
   fn voices_bar(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let size = ui.size();
@@ -1160,11 +1162,10 @@ impl Wavo {
         ui.row(Style::new().gap(gap).align(Align::Start, Align::Center), |ui| {
           for (p, &w) in o.people[at..at + n].iter().zip(&widths[at..]) {
             let id = chip_id(p);
-            let named = !p.voices.is_empty();
-            let on = named && (ui.hovered(id) || m.naming.as_ref().is_some_and(|n| n.anchor == id));
+            let on = ui.hovered(id) || m.naming.as_ref().is_some_and(|n| n.anchor == id);
             let s = Style::new().pads([3.0, CHIP_X, 3.0, CHIP_X]).gap(5.0).radius(6.0);
             let s = if on { s.bg(fill) } else { s };
-            let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+            let s = s.hit().cursor(Cursor::Pointer);
             // Only a voice wider than the whole line is cut, at its end.
             let cut = (w > room).then(|| room - (w - ui.measure(&p.name, name)));
             ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
@@ -1181,11 +1182,9 @@ impl Wavo {
               ui.text(compact(p.ms as i64), time);
             });
 
-            if named {
-              ui.a11y_label(&p.name).a11y(id, Role::Button);
-              if ui.clicked(id) {
-                clicked = Some((p.voices.clone(), id));
-              }
+            ui.a11y_label(&p.name).a11y(id, Role::Button);
+            if ui.clicked(id) {
+              clicked = Some((p.side, p.voices.clone(), id));
             }
           }
 
@@ -1219,41 +1218,39 @@ impl Wavo {
       ui.col(Style::new().min_w(200.0).max_w(320.0), |ui| {
         for p in rest {
           let id = chip_id(p).key("more");
-          let named = !p.voices.is_empty();
           let s = Style::new().w(grow()).pads([4.0, 8.0, 4.0, 8.0]).gap(12.0).radius(5.0);
-          let s = if named && ui.hovered(id) { s.bg(fill) } else { s };
-          let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+          let s = if ui.hovered(id) { s.bg(fill) } else { s };
+          let s = s.hit().cursor(Cursor::Pointer);
           ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
             let ink = if p.side == Side::Me { t.accent() } else { t.text() };
             ui.col(Style::new().w(grow()), |ui| ui.text(&p.name, name.color(ink).line_limit(1)));
             ui.text(compact(p.ms as i64), time);
           });
-          if named {
-            ui.a11y_label(&p.name).a11y(id, Role::Button);
-            if ui.clicked(id) {
-              picked = Some(p.voices.clone());
-            }
+          ui.a11y_label(&p.name).a11y(id, Role::Button);
+          if ui.clicked(id) {
+            picked = Some((p.side, p.voices.clone()));
           }
         }
       });
     });
     m.more = open;
-    if let Some(voices) = picked {
+    if let Some((side, voices)) = picked {
       m.more = false;
-      clicked = Some((voices, Id::of(MORE_VOICES).key("frame")));
+      clicked = Some((side, voices, Id::of(MORE_VOICES).key("frame")));
     }
 
-    if let Some((voices, anchor)) = clicked {
-      self.name_voices(voices, anchor, None);
+    if let Some((side, voices, anchor)) = clicked {
+      self.name_voices(side, voices, anchor, None);
     }
   }
 
-  /// Opens the popover that names `voices` at `anchor`, or closes it when it is open there: at
-  /// `line`, one of theirs, where it points into the transcript; from the strip at their first,
-  /// scrolled to.
-  fn name_voices(&mut self, voices: Vec<u32>, anchor: Id, line: Option<usize>) {
+  /// Opens the popover that names `voices` of `side` at `anchor`, or closes it when it is open
+  /// there: at `line`, one of theirs, where it points into the transcript; from the strip at their
+  /// first, scrolled to.
+  fn name_voices(&mut self, side: Side, voices: Vec<u32>, anchor: Id, line: Option<usize>) {
     let m = &mut self.meetings;
-    if m.naming.as_ref().is_some_and(|n| n.voices == voices && n.anchor == anchor) {
+    let same = |n: &Naming| n.side == side && n.voices == voices && n.anchor == anchor;
+    if m.naming.as_ref().is_some_and(same) {
       m.naming = None;
       return;
     }
@@ -1261,20 +1258,22 @@ impl Wavo {
     let Some(o) = &m.open else { return };
     let given = o.manifest.names.iter().find(|(v, _)| voices.contains(v)).map(|(_, n)| n);
     m.name = given.cloned().unwrap_or_default();
-    let person = o.people.iter().position(|p| p.voices == voices);
+    let person = o.people.iter().position(|p| p.side == side && p.voices == voices);
     let first = || o.by.iter().position(|&b| b.is_some() && b == person).unwrap_or(0);
     let inline = line.is_some();
     let line = line.unwrap_or_else(first);
-    let naming = Naming { voices, anchor, line, inline, reveal: !inline, follow: false };
+    let naming = Naming { side, voices, anchor, line, inline, reveal: !inline, follow: false };
     (m.naming, m.more, m.name_error) = (Some(naming), false, None);
   }
 
   /// The popover that names the voices being named: the line of theirs it is at, with ‹ and ›
-  /// to the one before and after where they have more, the name, Return.
+  /// to the one before and after where they have more, the name, Return. Of "Me" (or "Them" not
+  /// told apart), only their lines.
   fn name_popover(&mut self, ui: &mut Ui) {
     let m = &mut self.meetings;
     let (Some(n), Some(o)) = (&mut m.naming, &m.open) else { return };
-    let Some(person) = o.people.iter().position(|p| p.voices == n.voices) else {
+    let Some(person) = o.people.iter().position(|p| p.side == n.side && p.voices == n.voices)
+    else {
       m.naming = None;
       return;
     };
@@ -1293,7 +1292,8 @@ impl Wavo {
     let (field, error) = (&mut m.name, m.name_error.clone());
     ui.popover(anchor, &mut shown, |ui| {
       ui.col(Style::new().w(px(282.0)).gap(6.0), |ui| {
-        ui.text(t!("Who is {name}?", name), TextStyle::new(t.bold(), t.text()));
+        let title = if voices.is_empty() { name.clone() } else { t!("Who is {name}?", name) };
+        ui.text(title, TextStyle::new(t.bold(), t.text()));
         if let Some(q) = &quote {
           let s = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(3);
           if lines.len() < 2 {
@@ -1305,6 +1305,10 @@ impl Wavo {
               step = line_steps(ui, at, lines.len());
             });
           }
+        }
+
+        if voices.is_empty() {
+          return;
         }
 
         ui.el(Style::new().h(px(4.0)));
@@ -1351,11 +1355,11 @@ impl Wavo {
     }
   }
 
-  /// The text by turns: who speaks and when, a name to click to name the voice, over the lines
-  /// they say in a row, each with its menu; a dictation in a box saying where it went; a pause,
-  /// a sleep or no microphone as a line of its own. Only the rows in view are built. A search's
-  /// matches marked, its first line on a yellow ground, scrolled to; the line the naming popover
-  /// quotes on a soft one.
+  /// The text by turns: when and who speaks, a name to click for their lines and to name a voice,
+  /// over the lines they say in a row, each with its menu; a dictation in a box saying where it
+  /// went; a pause, a sleep or no microphone as a line of its own. Only the rows in view are
+  /// built. A search's matches marked, its first line on a yellow ground, scrolled to; the line
+  /// the naming popover quotes on a soft one.
   fn transcript(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let m = &mut self.meetings;
@@ -1412,23 +1416,24 @@ impl Wavo {
             Row::Head { person, part } => {
               let p = &o.people[person];
               let id = who_id(o.key, part);
-              let named = !p.voices.is_empty();
+              // While recording the lines come and go: the names wait for the end.
+              let steps = !o.live;
               let top = if i == 0 { 0.0 } else { TURN_GAP };
-              let line = Style::new().pads([top, BOX_X, 0.0, BOX_X - 4.0]);
+              let line = Style::new().pads([top, BOX_X, 0.0, BOX_X]);
               ui.row(line.align(Align::Start, Align::Center), |ui| {
-                let on = named && (ui.hovered(id) || naming == Some(id));
+                ui.text(format!("{} ·", at(o.parts[part].start_ms())), when);
+                let on = steps && (ui.hovered(id) || naming == Some(id));
                 let s = Style::new().pads([1.0, 4.0, 1.0, 4.0]).radius(4.0);
                 let s = if on { s.bg(fill) } else { s };
-                let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+                let s = if steps { s.hit().cursor(Cursor::Pointer) } else { s };
                 let ink = if p.side == Side::Me { t.accent() } else { t.text() };
                 ui.with_id(id).row(s, |ui| ui.text(&p.name, head.color(ink)));
-                ui.text(format!("· {}", at(o.parts[part].start_ms())), when);
               });
-              if named {
+              if steps {
                 ui.a11y_label(&p.name).a11y(id, Role::Button);
                 // The popover at the turn's first line, under it: the name and the line show.
                 if ui.clicked(id) {
-                  clicked = Some((p.voices.clone(), part_id(o.key, part), part));
+                  clicked = Some((p.side, p.voices.clone(), part_id(o.key, part), part));
                 }
               }
             }
@@ -1477,7 +1482,7 @@ impl Wavo {
                   Menu::new(items)
                 });
                 if let Some(a) = picked {
-                  act = Some((a, part, rename.map(|p| p.voices.clone())));
+                  act = Some((a, part, rename.map(|p| (p.side, p.voices.clone()))));
                 }
               }
               Part::Paused { from_ms, to_ms } => {
@@ -1522,14 +1527,14 @@ impl Wavo {
           ui.clipboard().write(text.as_str().into());
         }
       }
-      Some((LineAct::Name, part, Some(voices))) => {
-        clicked = Some((voices, part_id(o.key, part), part))
+      Some((LineAct::Name, part, Some((side, voices)))) => {
+        clicked = Some((side, voices, part_id(o.key, part), part))
       }
       _ => {}
     }
 
-    if let Some((voices, anchor, line)) = clicked {
-      self.name_voices(voices, anchor, Some(line));
+    if let Some((side, voices, anchor, line)) = clicked {
+      self.name_voices(side, voices, anchor, Some(line));
     }
 
     self.name_popover(ui);
