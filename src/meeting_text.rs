@@ -27,6 +27,10 @@ const PAUSE_MS: u64 = 2000;
 const LONG_MS: u64 = 60_000;
 /// No microphone for longer than this is a line of its own.
 const NO_MIC_MS: u64 = 5000;
+/// A voice that speaks less than this in all, and less than [STRAY_SHARE] of "Them", is the
+/// diarizer's slip, not someone: a word split off another's turn ("Can you hear" / "me? Yup").
+const STRAY_MS: u64 = 5000;
+const STRAY_SHARE: f64 = 0.05;
 
 /// The settings the transcript follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,7 +115,8 @@ pub fn parts(
   }
 
   parts.extend(utterances(Side::Me, own.into_iter().map(|w| (w, None))));
-  parts.extend(utterances(Side::Them, them.iter().map(|w| (w, speaker(turns, w)))));
+  let turns = without_strays(turns);
+  parts.extend(utterances(Side::Them, them.iter().map(|w| (w, speaker(&turns, w)))));
   for (d, words) in manifest.dictations.iter().zip(spans).filter(|_| options.dictations) {
     let own = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
     let text = if d.text.is_empty() { own } else { d.text.clone() };
@@ -173,6 +178,23 @@ fn echo(me: &[Word], them: &[Word], dictation: &dyn Fn(&Word) -> Option<usize>) 
 /// A word as the echo is matched: lowercase letters and digits.
 fn key(word: &str) -> String {
   word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// `turns` without a stray voice's ([STRAY_MS]): its words go to the voices around them.
+fn without_strays(turns: &[Turn]) -> Vec<Turn> {
+  let mut ms: Vec<(u32, u64)> = Vec::new();
+  for t in turns {
+    let len = t.end_ms.saturating_sub(t.start_ms);
+    match ms.iter_mut().find(|v| v.0 == t.speaker) {
+      Some(v) => v.1 += len,
+      None => ms.push((t.speaker, len)),
+    }
+  }
+
+  let all: u64 = ms.iter().map(|v| v.1).sum();
+  let stray = |len: u64| len < STRAY_MS && (len as f64) < all as f64 * STRAY_SHARE;
+  let kept: Vec<u32> = ms.iter().filter(|v| !stray(v.1)).map(|v| v.0).collect();
+  turns.iter().filter(|t| kept.contains(&t.speaker)).copied().collect()
 }
 
 /// The voice whose turns overlap the word most (the lower one on a tie), else the nearest turn's;
@@ -528,6 +550,25 @@ mod tests {
     ];
     assert_eq!(labels(&one), want);
     assert_eq!(labels(&[]), want, "no turns: one \"Them\"");
+  }
+
+  /// A voice of a word or two in a long call is the diarizer's slip: its words go to the voices
+  /// around them, and it isn't one of "Them". One as short in a short call stays.
+  #[test]
+  fn a_stray_voice_is_no_one() {
+    let turn = |speaker, start_ms, end_ms| Turn { speaker, start_ms, end_ms };
+    let them = [said("so we ship it", 1.0, 0.4), said("can you hear me", 61.0, 0.4)].concat();
+    let long = [turn(0, 0, 30_000), turn(1, 30_000, 60_000), turn(2, 60_900, 61_800)];
+    let labels = |turns: &[Turn]| -> Vec<String> {
+      let text = markdown(&manifest(), &parts(&manifest(), &[], &them, turns, ON));
+      text.lines().filter(|l| l.starts_with("**")).map(str::to_owned).collect()
+    };
+    let want = ["**Them 1** [00:00:01] so we ship it", "**Them 2** [00:01:01] can you hear me"];
+    assert_eq!(labels(&long), want, "voice 2's 0.9 s goes to voice 1 beside it");
+
+    let short = [turn(0, 0, 6_000), turn(1, 60_900, 61_800)];
+    let want = ["**Them 1** [00:00:01] so we ship it", "**Them 2** [00:01:01] can you hear me"];
+    assert_eq!(labels(&short), want, "0.9 s of 6.9 s is someone");
   }
 
   /// The people speaking longest come first, each with the time their utterances last; two

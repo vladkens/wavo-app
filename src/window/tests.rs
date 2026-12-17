@@ -1670,9 +1670,14 @@ fn a_turn_names_its_voice_and_a_line_copies() {
 fn deep_voices(home: &Home) -> (PathBuf, [usize; 2]) {
   let mut lines = long_call(600, 2);
   let (first, second) = (400, 520);
-  lines[first] = (Some(2), lines[first].1, "The first thing the third voice says".into());
-  lines[second] = (Some(2), lines[second].1, "The last thing the third voice says".into());
-  lines[460].0 = Some(3);
+  // Long enough to be someone, not a stray voice: 10 words, 3 s each; 23 words.
+  let says = |what: &str| format!("The {what} thing the third voice says about the totals");
+  lines[first] = (Some(2), lines[first].1, says("first"));
+  lines[second] = (Some(2), lines[second].1, says("last"));
+  let fourth = "and the fourth one says a little more than that, about the cents on the mixed \
+    carts we round once at the end";
+  // In a line of 60 words' time, so it ends before the next starts.
+  lines[458] = (Some(3), lines[458].1, fourth.into());
   (home.meeting(30, &borrowed(&lines)), [first, second])
 }
 
@@ -1712,7 +1717,7 @@ fn a_voice_steps_through_its_lines_from_the_strip() {
   assert!(h.rect(chip.key("popover")).is_some(), "the popover");
   assert!(centred(&h, key, first), "the first line in the middle");
   let tree = h.a11y();
-  assert!(tree.contains("“The first thing the third voice says”"), "{tree}");
+  assert!(tree.contains("“The first thing the third voice says about the totals”"), "{tree}");
   assert!(tree.contains("\"1 of 2\""), "{tree}");
   assert!(disabled(&h, "Previous Line") && !disabled(&h, "Next Line"));
 
@@ -1724,7 +1729,7 @@ fn a_voice_steps_through_its_lines_from_the_strip() {
   assert!(h.rect(chip.key("popover")).is_some(), "still at the chip");
   assert!(centred(&h, key, second), "the next line in the middle");
   let tree = h.a11y();
-  assert!(tree.contains("“The last thing the third voice says”"), "{tree}");
+  assert!(tree.contains("“The last thing the third voice says about the totals”"), "{tree}");
   assert!(tree.contains("\"2 of 2\""), "{tree}");
   assert!(!disabled(&h, "Previous Line") && disabled(&h, "Next Line"));
   click(&mut h, Id::of(meetings::NEXT_LINE));
