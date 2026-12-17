@@ -1292,31 +1292,31 @@ msgstr "Gestern"
 #: src/window/dictations.rs src/window/setup.rs
 #, rust-format
 msgid "{n}s"
-msgstr "{n} s"
+msgstr "{n}s"
 
 #. Translators: minutes and seconds, short: "1m 15s".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{m}m {s}s"
-msgstr "{m} min {s} s"
+msgstr "{m}min {s}s"
 
 #. Translators: minutes, short: "12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}m"
-msgstr "{n} min"
+msgstr "{n}min"
 
 #. Translators: hours, short: "312h".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}h"
-msgstr "{n} h"
+msgstr "{n}h"
 
 #. Translators: hours and minutes, short: "1h 12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{h}h {m}m"
-msgstr "{h} h {m} min"
+msgstr "{h}h {m}min"
 
 #. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
 #: src/window/dictations.rs

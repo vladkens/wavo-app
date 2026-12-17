@@ -1279,31 +1279,31 @@ msgstr "昨天"
 #: src/window/dictations.rs src/window/setup.rs
 #, rust-format
 msgid "{n}s"
-msgstr "{n} 秒"
+msgstr "{n}秒"
 
 #. Translators: minutes and seconds, short: "1m 15s".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{m}m {s}s"
-msgstr "{m} 分 {s} 秒"
+msgstr "{m}分 {s}秒"
 
 #. Translators: minutes, short: "12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}m"
-msgstr "{n} 分钟"
+msgstr "{n}分钟"
 
 #. Translators: hours, short: "312h".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}h"
-msgstr "{n} 小时"
+msgstr "{n}小时"
 
 #. Translators: hours and minutes, short: "1h 12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{h}h {m}m"
-msgstr "{h} 小时 {m} 分"
+msgstr "{h}小时 {m}分"
 
 #. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
 #: src/window/dictations.rs

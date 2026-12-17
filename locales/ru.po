@@ -1290,31 +1290,31 @@ msgstr "Вчера"
 #: src/window/dictations.rs src/window/setup.rs
 #, rust-format
 msgid "{n}s"
-msgstr "{n} с"
+msgstr "{n}с"
 
 #. Translators: minutes and seconds, short: "1m 15s".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{m}m {s}s"
-msgstr "{m} мин {s} с"
+msgstr "{m}мин {s}с"
 
 #. Translators: minutes, short: "12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}m"
-msgstr "{n} мин"
+msgstr "{n}мин"
 
 #. Translators: hours, short: "312h".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{n}h"
-msgstr "{n} ч"
+msgstr "{n}ч"
 
 #. Translators: hours and minutes, short: "1h 12m".
 #: src/window/dictations.rs
 #, rust-format
 msgid "{h}h {m}m"
-msgstr "{h} ч {m} мин"
+msgstr "{h}ч {m}мин"
 
 #. Translators: what goes between the thousands of a number: 86,286 (a narrow space in some).
 #: src/window/dictations.rs
