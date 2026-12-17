@@ -432,7 +432,10 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Settings(Tab::Models)))
     }
-    Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
+    Action::Warning(Warn::Waits) => {
+      open_window(main, None);
+      with_window(Wavo::show_waiting);
+    }
     Action::Open => open_window(main, None),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),

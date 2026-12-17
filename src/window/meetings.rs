@@ -2,9 +2,10 @@
 
 //! The meetings: the sidebar's list by day, searched through their transcripts, with what they
 //! come to under it, and the one selected at the right: its voices, each named in a popover, over
-//! its text by speaker; the one recording with its time and Stop Recording; one being transcribed,
-//! failed or unfinished with what can be done. Each page's bar has Copy and the meeting's menu, as
-//! its row's right-click; several selected can be copied and deleted at once.
+//! its text by speaker's turns; the one recording with its time and Stop Recording; one being
+//! transcribed, waiting for a download, failed or unfinished with what can be done. Each page's
+//! bar has Copy and the meeting's menu, as its row's right-click; several selected can be copied
+//! and deleted at once.
 
 use std::collections::HashSet;
 use std::fs;
@@ -25,11 +26,11 @@ use super::dictations::{
   day_note, day_title, empty_state, folded, inks, item_error, list_foot, meta_style, show_in,
   thousands, title_block,
 };
-use super::models::size_text;
-use super::{Ask, Delete, INSET, PAGE_X, Wavo};
+use super::models::{Download, size_text};
+use super::{Ask, Delete, INSET, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
-use crate::meeting_text::{self, Part};
+use crate::meeting_text::{self, Part, Person};
 use crate::menu;
 use crate::session::Request;
 
@@ -37,10 +38,21 @@ pub(super) const LIST: &str = "meetings";
 const SEARCH: &str = "meeting-search";
 const TRANSCRIPT: &str = "transcript";
 const NAME: &str = "voice-name";
+pub(super) const VOICES: &str = "voices";
+pub(super) const MORE_VOICES: &str = "more-voices";
 /// The yellow of a search's match, as Preview's and Safari's find.
 const MARK: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
 /// How long a note about the whole list stands under it.
 const NOTE_TIME: Duration = Duration::from_secs(6);
+/// How far a voice's ground and a line's (a match's, a dictation's) reach past its text, which
+/// stays at the page's inset.
+const CHIP_X: f32 = 7.0;
+const BOX_X: f32 = 10.0;
+/// The strip's lines of voices at most: those past them are under "+N more".
+const LINES: usize = 2;
+/// Above a turn, and between lines of one.
+const TURN_GAP: f32 = 18.0;
+const LINE_GAP: f32 = 0.0;
 
 /// A meeting on disk as the list shows it.
 struct Listed {
@@ -57,10 +69,22 @@ struct Listed {
 /// The meeting shown, read whole.
 struct Open {
   dir: PathBuf,
+  key: u64,
   manifest: Manifest,
   parts: Vec<Part>,
-  /// "Them"'s voices in the order they first speak.
-  voices: Vec<u32>,
+  /// Who speaks, the one speaking longest first, and who says each part.
+  people: Vec<Person>,
+  by: Vec<Option<usize>>,
+  rows: Vec<Row>,
+}
+
+/// A row of the transcript: a turn's head over the lines one person says in a row, or a part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Row {
+  /// `person` (in [Open::people]) speaks from part `part` on.
+  Head { person: usize, part: usize },
+  /// An utterance, a dictation, or a line no one says (a pause, a sleep, no microphone).
+  Part(usize),
 }
 
 #[derive(Default)]
@@ -79,9 +103,12 @@ pub(super) struct Meetings {
   found_for: Option<(String, u64)>,
   pub(super) selected: Selection,
   open: Option<Open>,
-  /// The voices being named (one name, one person: all of its voices), and the name typed.
-  naming: Option<Vec<u32>>,
+  /// The voices being named (one name, one person: all of its voices) with what the popover
+  /// points at, and the name typed.
+  naming: Option<(Vec<u32>, Id)>,
   name: String,
+  /// The popover of the voices past the strip's lines.
+  more: bool,
   /// The search that opened the meeting: its lines that match are marked, the first scrolled to
   /// once laid out.
   hit: Option<String>,
@@ -96,6 +123,11 @@ pub(super) struct Meetings {
   note: Option<(String, Duration)>,
   /// A note from outside a frame, stamped when it shows.
   pub(super) said: Option<String>,
+  /// That first line, in the meeting of that key.
+  hit_line: Option<(u64, Option<usize>)>,
+  /// The window's size and the sidebar's share the strip was last packed at: another frame packs
+  /// it at the width they make.
+  packed: Option<(f32, f32, f32)>,
 }
 
 impl Meetings {
@@ -181,14 +213,27 @@ impl Meetings {
       return;
     }
 
-    let (dir, manifest) = (l.dir.clone(), l.manifest.clone());
-    match meeting::parts(&dir, &manifest) {
-      Ok(parts) => {
-        let voices = meeting_text::voices(&parts);
-        self.open = Some(Open { dir, manifest, parts, voices });
+    let (dir, key, manifest) = (l.dir.clone(), l.key, l.manifest.clone());
+    let parts = match meeting::parts(&dir, &manifest) {
+      Ok(parts) => parts,
+      Err(e) => return warn!("meeting {}: {e:#}", dir.display()),
+    };
+
+    let (people, by) = meeting_text::people(&manifest, &parts);
+    let mut rows = Vec::with_capacity(parts.len() * 2);
+    let mut last = None;
+    for (part, &who) in by.iter().enumerate() {
+      if let Some(person) = who
+        && last != who
+      {
+        rows.push(Row::Head { person, part });
       }
-      Err(e) => warn!("meeting {}: {e:#}", dir.display()),
+
+      rows.push(Row::Part(part));
+      last = who;
     }
+
+    self.open = Some(Open { dir, key, manifest, parts, people, by, rows });
   }
 }
 
@@ -234,19 +279,48 @@ fn people(m: &Manifest) -> Vec<String> {
   names
 }
 
-/// How long each part's speaker speaks in it: to the next part, 30 s at most.
-fn spans(parts: &[Part]) -> Vec<u64> {
-  let start = |p: &Part| match p {
-    Part::Said { start_ms, .. } => *start_ms,
-    Part::Paused { from_ms, .. } | Part::NoMic { from_ms, .. } => *from_ms,
-    Part::Slept { at_ms, .. } => *at_ms,
+/// The strip's lines: how many chips of `widths` each holds, the lines `room` wide, the chips
+/// `gap` apart, [LINES] at most; when not all fit, the last line keeps `more` for "+N more". A
+/// chip wider than a line has one of its own.
+fn pack(widths: &[f32], room: f32, gap: f32, more: f32) -> Vec<usize> {
+  let fits = |from: usize, room: f32, least: usize| {
+    let mut used = -gap;
+    let n = widths[from..].iter().take_while(|&&w| {
+      used += gap + w;
+      used <= room
+    });
+    n.count().max(least).min(widths.len() - from)
   };
-  let next = parts.iter().skip(1).map(start).map(Some).chain([None]);
-  parts
-    .iter()
-    .zip(next)
-    .map(|(p, n)| n.map_or(5_000, |n| n.saturating_sub(start(p)).min(30_000)))
-    .collect()
+
+  let mut lines = Vec::new();
+  let mut at = 0;
+  while at < widths.len() && lines.len() < LINES {
+    let n = fits(at, room, 1);
+    lines.push(n);
+    at += n;
+  }
+
+  if at < widths.len()
+    && let Some(last) = lines.last_mut()
+  {
+    let from = at - *last;
+    *last = fits(from, room - gap - more, 0);
+  }
+
+  lines
+}
+
+/// The ids of a voice's chip in the strip, and of a part's line in a meeting.
+pub(super) fn chip_id(p: &Person) -> Id {
+  match (p.voices.first(), p.side) {
+    (Some(v), _) => Id::of(("voice", *v)),
+    (None, Side::Me) => Id::of(("voice", "me")),
+    (None, Side::Them) => Id::of(("voice", "them")),
+  }
+}
+
+pub(super) fn part_id(key: u64, part: usize) -> Id {
+  Id::of(("part", key, part))
 }
 
 /// `text` with every match of `query` (folded, as the search) on the search's yellow.
@@ -650,22 +724,44 @@ impl Wavo {
     });
   }
 
-  /// A stopped meeting before its text: how far the transcription is.
+  /// A stopped meeting before its text: how far the transcription is, or the download it waits
+  /// for: its progress, or why it failed and Retry.
   fn waiting_page(&mut self, ui: &mut Ui, dir: &Path) {
     let t = ui.theme();
     let percent =
       self.status.meetings.transcribing.filter(|_| oldest_stopped(&self.meetings.list, dir));
     self.meeting_bar(ui, dir, Self::meeting_title);
+    let waits = self.status.meetings.waits_for.filter(|_| percent.is_none());
+    let state = waits.and_then(|m| self.shell.download_state(m.name));
+    let small = TextStyle::new(t.font().size(12.0), t.secondary());
+    let mut retry = false;
     let s = Style::new().grow().pad(40.0).gap(10.0).align(Align::Center, Align::Center);
     ui.col(s, |ui| {
-      let text = match (percent, self.status.meetings.waits_for) {
+      let text = match (percent, waits) {
         (Some(p), _) => t!("Transcribing… {percent}%", percent = p),
-        (None, Some(m)) => t!("Waits for {model} to download", model = m.name),
+        (None, Some(m)) if m.vad() => t!("Waits for the speech detector to download").to_string(),
+        (None, Some(_)) => t!("Waits for the speaker model to download").to_string(),
         (None, None) => t!("Waits to be transcribed").to_string(),
       };
       ui.text(text, TextStyle::new(t.bold(), t.text()));
-      if let Some(p) = percent {
-        ui.col(Style::new().w(px(220.0)), |ui| ui.progress(Some(f32::from(p) / 100.0)));
+      let bar =
+        |ui: &mut Ui, k: Option<f32>| ui.col(Style::new().w(px(220.0)), |ui| ui.progress(k));
+      match (percent, &state) {
+        (Some(p), _) => _ = bar(ui, Some(f32::from(p) / 100.0)),
+        (None, Some(Download::Running { done, total, .. })) => {
+          bar(ui, Some(*done as f32 / (*total).max(1) as f32));
+          ui.text(format!("{} / {}", size_text(*done), size_text(*total)), small);
+        }
+        (None, Some(Download::Preparing)) => {
+          bar(ui, None);
+          ui.text(t!("Preparing for the Neural Engine…"), small);
+        }
+        (None, Some(Download::Failed(e))) => {
+          let s = small.color(t.danger());
+          ui.col(Style::new().max_w(380.0), |ui| ui.text(t!("Could not download: {e}", e), s));
+          retry = ui.id("meeting-retry-download").button(t!("Retry").as_str()).clicked;
+        }
+        (None, None) => {}
       }
 
       ui.text(
@@ -673,6 +769,9 @@ impl Wavo {
         t.label().color(t.secondary()),
       );
     });
+    if let (true, Some(m)) = (retry, waits) {
+      self.shell.download(m);
+    }
   }
 
   /// A failed or unfinished meeting: why, and what can be done.
@@ -851,101 +950,175 @@ impl Wavo {
     self.transcript(ui);
   }
 
-  /// The voices, named ones once for all of theirs, then "Me": each with how long it speaks. A
-  /// click on one of "Them" names it.
+  /// Who speaks, the one speaking longest first, each with how long: on as many lines as
+  /// [LINES], the rest under "+N more". A click on a voice of "Them" names it.
   fn voices_bar(&mut self, ui: &mut Ui) {
     let t = ui.theme();
-    let Some(o) = &self.meetings.open else { return };
-    let spans = spans(&o.parts);
-    let mut groups: Vec<(String, Vec<u32>, u64)> = Vec::new();
-    let mut me = 0;
-    for (p, ms) in o.parts.iter().zip(&spans) {
-      let Part::Said { side, speaker, .. } = p else { continue };
-      if *side == Side::Me {
-        me += ms;
-        continue;
-      }
-
-      let name = meeting_text::who(&o.manifest, &o.voices, Side::Them, *speaker);
-      match groups.iter_mut().find(|g| g.0 == name) {
-        Some(g) => {
-          g.2 += ms;
-          g.1.extend(speaker.filter(|s| !g.1.contains(s)));
-        }
-        None => groups.push((name, speaker.iter().copied().collect(), *ms)),
-      }
-    }
-
-    let fill = alpha(t.text(), 0.08);
-    let mut clicked = None;
-    let bar = Style::new().w(grow()).h(px(38.0)).pads([0.0, 22.0, 0.0, 22.0]).gap(6.0);
-    ui.row(bar.align(Align::Start, Align::Center), |ui| {
-      let minutes = |ms: u64| match ms {
-        ms if ms < 60_000 => t!("{seconds} s", seconds = ms / 1000),
-        ms => t!("{minutes} min", minutes = ms.div_ceil(60_000)),
-      };
-      for (i, (name, voices, ms)) in groups.iter().enumerate() {
-        let id = Id::of(("voice", i));
-        let on = self.meetings.naming.as_ref() == Some(voices);
-        let s = Style::new().pads([3.0, 7.0, 3.0, 7.0]).gap(5.0).radius(6.0).hit();
-        let s = if on || ui.hovered(id) { s.bg(fill) } else { s };
-        let named = !voices.is_empty();
-        let ui2 =
-          if named { ui.with_id(id).pointer_style(Cursor::Pointer) } else { ui.with_id(id) };
-        ui2.row(s.align(Align::Start, Align::Center), |ui| {
-          ui.text(name, TextStyle::new(t.bold().size(12.0), t.text()).line_limit(1));
-          ui.text(minutes(*ms), TextStyle::new(t.font().size(12.0), t.secondary()).nowrap());
-        });
-        ui.a11y_label(name).a11y(id, Role::Button);
-        if named && ui.clicked(id) {
-          clicked = Some((name.clone(), voices.clone()));
-        }
-
-        self.name_popover(ui, id, name, voices);
-      }
-
-      if me > 0 {
-        ui.row(Style::new().pads([3.0, 7.0, 3.0, 7.0]).gap(5.0), |ui| {
-          ui.text(t!("Me"), TextStyle::new(t.bold().size(12.0), t.accent()));
-          ui.text(minutes(me), TextStyle::new(t.font().size(12.0), t.secondary()).nowrap());
-        });
-      }
-    });
-
-    if let Some((name, voices)) = clicked {
-      let open = self.meetings.naming.as_ref() == Some(&voices);
-      self.meetings.naming = (!open).then_some(voices);
-      let unnamed =
-        self.meetings.open.as_ref().is_some_and(|o| !o.manifest.names.values().any(|n| *n == name));
-      self.meetings.name = if unnamed { String::new() } else { name };
-    }
-  }
-
-  /// The popover that names the voices of `id`'s button: what one of them said, the name, Return.
-  fn name_popover(&mut self, ui: &mut Ui, id: Id, name: &str, voices: &[u32]) {
+    let size = ui.size();
+    let packed = Some((size.w, size.h, self.side));
     let m = &mut self.meetings;
-    let mut shown = m.naming.as_deref() == Some(voices);
-    if !shown {
+    let Some(o) = &m.open else { return };
+    if o.people.is_empty() {
       return;
     }
 
-    let t = ui.theme();
-    let quote = m.open.as_ref().and_then(|o| {
-      o.parts.iter().find_map(|p| match p {
-        Part::Said { speaker: Some(s), text, .. } if voices.contains(s) => Some(text.clone()),
-        _ => None,
+    // The width is the last layout's: once more after it changes, at the new one.
+    if m.packed != packed {
+      m.packed = packed;
+      ui.request_frame();
+    }
+
+    let name = TextStyle::new(t.bold().size(12.0), t.text()).nowrap();
+    let time = TextStyle::new(t.font().size(12.0), t.secondary()).nowrap();
+    let (strip, gap) = (Id::of(VOICES), 4.0);
+    let side = PAGE_X - CHIP_X;
+    let room = ui.rect(strip).map_or(ui.size().w / 2.0, |r| r.w) - 2.0 * side;
+    let widths: Vec<f32> = (o.people.iter())
+      .map(|p| {
+        ui.measure(&p.name, name) + 5.0 + ui.measure(&compact(p.ms as i64), time) + 2.0 * CHIP_X
       })
+      .collect();
+    let all = o.people.len();
+    let more_text = t!("+{count} more", count = all);
+    let more_w = ui.measure(&more_text, time) + 2.0 * CHIP_X;
+    let lines = pack(&widths, room, gap, more_w);
+    let shown: usize = lines.iter().sum();
+    let fill = alpha(t.text(), 0.08);
+    let (mut clicked, mut more) = (None, false);
+    // Clipped, so its width is the pane's and not the chips' packed at a wider one.
+    let bar = Style::new().w(grow()).pads([7.0, side, 7.0, side]).gap(2.0).clip();
+    ui.with_id(strip).col(bar, |ui| {
+      let mut at = 0;
+      for (l, &n) in lines.iter().enumerate() {
+        ui.row(Style::new().gap(gap).align(Align::Start, Align::Center), |ui| {
+          for (p, &w) in o.people[at..at + n].iter().zip(&widths[at..]) {
+            let id = chip_id(p);
+            let named = !p.voices.is_empty();
+            let on = named && (ui.hovered(id) || m.naming.as_ref().is_some_and(|n| n.1 == id));
+            let s = Style::new().pads([3.0, CHIP_X, 3.0, CHIP_X]).gap(5.0).radius(6.0);
+            let s = if on { s.bg(fill) } else { s };
+            let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+            // Only a voice wider than the whole line is cut, at its end.
+            let cut = (w > room).then(|| room - (w - ui.measure(&p.name, name)));
+            ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
+              let ink = if p.side == Side::Me { t.accent() } else { t.text() };
+              match cut {
+                Some(max) => {
+                  _ = ui.col(Style::new().max_w(max.max(40.0)), |ui| {
+                    ui.text(&p.name, name.color(ink).line_limit(1))
+                  })
+                }
+                None => ui.text(&p.name, name.color(ink)),
+              }
+
+              ui.text(compact(p.ms as i64), time);
+            });
+
+            if named {
+              ui.a11y_label(&p.name).a11y(id, Role::Button);
+              if ui.clicked(id) {
+                clicked = Some((p.voices.clone(), id));
+              }
+            }
+          }
+
+          if l + 1 == lines.len() && shown < all {
+            let id = Id::of(MORE_VOICES);
+            let s = Style::new().pads([3.0, CHIP_X, 3.0, CHIP_X]).radius(6.0).hit();
+            let s = if ui.hovered(id) || m.more { s.bg(fill) } else { s };
+            // The naming of a voice under it points at its frame: a popover of its own.
+            ui.with_id(id.key("frame")).row(Style::new(), |ui| {
+              ui.with_id(id).row(s.cursor(Cursor::Pointer), |ui| {
+                ui.text(t!("+{count} more", count = all - shown), time);
+              });
+            });
+            ui.a11y_label(&t!("+{count} more", count = all - shown)).a11y(id, Role::Button);
+            more = ui.clicked(id);
+          }
+        });
+        at += n;
+      }
     });
-    let (field, mut done) = (&mut m.name, false);
-    ui.popover(id, &mut shown, |ui| {
+
+    if more {
+      m.more = !m.more;
+      m.naming = None;
+    }
+
+    let mut picked = None;
+    let mut open = m.more && shown < all;
+    let rest = &o.people[shown.min(all)..];
+    ui.popover(Id::of(MORE_VOICES), &mut open, |ui| {
+      ui.col(Style::new().min_w(200.0).max_w(320.0), |ui| {
+        for p in rest {
+          let id = chip_id(p).key("more");
+          let named = !p.voices.is_empty();
+          let s = Style::new().w(grow()).pads([4.0, 8.0, 4.0, 8.0]).gap(12.0).radius(5.0);
+          let s = if named && ui.hovered(id) { s.bg(fill) } else { s };
+          let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+          ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
+            let ink = if p.side == Side::Me { t.accent() } else { t.text() };
+            ui.col(Style::new().w(grow()), |ui| ui.text(&p.name, name.color(ink).line_limit(1)));
+            ui.text(compact(p.ms as i64), time);
+          });
+          if named {
+            ui.a11y_label(&p.name).a11y(id, Role::Button);
+            if ui.clicked(id) {
+              picked = Some(p.voices.clone());
+            }
+          }
+        }
+      });
+    });
+    m.more = open;
+    if let Some(voices) = picked {
+      m.more = false;
+      clicked = Some((voices, Id::of(MORE_VOICES).key("frame")));
+    }
+
+    if let Some((voices, anchor)) = clicked {
+      self.name_voices(voices, anchor);
+    }
+  }
+
+  /// Opens the popover that names `voices` at `anchor`, or closes it when it is open there.
+  fn name_voices(&mut self, voices: Vec<u32>, anchor: Id) {
+    let m = &mut self.meetings;
+    if m.naming.as_ref().is_some_and(|n| n.0 == voices && n.1 == anchor) {
+      m.naming = None;
+      return;
+    }
+
+    let Some(o) = &m.open else { return };
+    let given = o.manifest.names.iter().find(|(v, _)| voices.contains(v)).map(|(_, n)| n);
+    m.name = given.cloned().unwrap_or_default();
+    (m.naming, m.more) = (Some((voices, anchor)), false);
+  }
+
+  /// The popover that names the voices being named: what they said most at once, the name,
+  /// Return.
+  fn name_popover(&mut self, ui: &mut Ui) {
+    let m = &mut self.meetings;
+    let (Some((voices, anchor)), Some(o)) = (m.naming.clone(), &m.open) else { return };
+    let Some(p) = o.people.iter().find(|p| p.voices == voices) else {
+      m.naming = None;
+      return;
+    };
+
+    let t = ui.theme();
+    let said = o.parts.iter().filter_map(|p| match p {
+      Part::Said { speaker: Some(s), text, .. } if voices.contains(s) => Some(text),
+      _ => None,
+    });
+    let quote = said.max_by_key(|text| text.len()).map(|q| crate::history::shorten(q, 120));
+    let (mut shown, mut done, mut cancelled, name) = (true, false, false, p.name.clone());
+    let field = &mut m.name;
+    ui.popover(anchor, &mut shown, |ui| {
       ui.col(Style::new().w(px(282.0)).gap(6.0), |ui| {
         ui.text(t!("Who is {name}?", name), TextStyle::new(t.bold(), t.text()));
         if let Some(q) = &quote {
-          let q = crate::history::shorten(q, 120);
-          ui.text(
-            format!("“{q}”"),
-            TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(3),
-          );
+          let s = TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(3);
+          ui.text(format!("“{q}”"), s);
         }
 
         ui.el(Style::new().h(px(4.0)));
@@ -953,13 +1126,15 @@ impl Wavo {
         let note =
           t!("Return names every line of this voice. Two voices with one name become one person.");
         ui.text(note, TextStyle::new(t.font().size(11.5), t.secondary()));
-        done = r.submitted;
+        (done, cancelled) = (r.submitted, r.cancelled);
       });
     });
+    // Escape in the field: the popover leaves it to the field.
+    shown &= !cancelled;
     if done {
       let name = m.name.trim().to_owned();
       if let Some(o) = &m.open {
-        for &v in voices {
+        for &v in &voices {
           if let Err(e) = meeting::name_voice(&o.dir, v, &name) {
             warn!("meeting: {e:#}");
           }
@@ -975,100 +1150,197 @@ impl Wavo {
     }
   }
 
-  /// The parts by speaker: the time and, when the speaker changes, the name in a gutter; a
-  /// dictation in a box saying where it went; a pause or a sleep as a line of its own.
+  /// The text by turns: who speaks and when, a name to click to name the voice, over the lines
+  /// they say in a row, each with its menu; a dictation in a box saying where it went; a pause,
+  /// a sleep or no microphone as a line of its own. Only the rows in view are built. A search's
+  /// matches marked, its first line on a yellow ground, scrolled to.
   fn transcript(&mut self, ui: &mut Ui) {
     let t = ui.theme();
     let m = &mut self.meetings;
     let Some(o) = &m.open else { return };
-    let gutter =
-      ["Them 2", "00:00:00"].map(|s| ui.measure(s, TextStyle::new(t.bold().size(12.0), t.text())));
-    let gutter = gutter[0].clamp(64.0, 110.0);
+    if o.rows.is_empty() {
+      let s = Style::new().grow().pad(40.0).align(Align::Center, Align::Center);
+      ui.col(s, |ui| ui.text(t!("Nothing was said"), t.label().color(t.secondary())));
+      return;
+    }
+
     let query = m.hit.clone().unwrap_or_default();
-    let mut first_hit = None;
-    let area = Id::of(TRANSCRIPT);
-    ui.with_id(area).scroll_area(Style::new().grow(), |ui| {
-      let page = Style::new().w(grow()).pads([10.0, PAGE_X, 24.0, PAGE_X]);
-      ui.col(page, |ui| {
-        let mut last: Option<(Side, Option<u32>)> = None;
-        for (i, p) in o.parts.iter().enumerate() {
-          let line = Style::new()
-            .w(grow())
-            .pads([5.0, 0.0, 5.0, 0.0])
-            .gap(14.0)
-            .align(Align::Start, Align::Start);
-          let time = TextStyle::new(Font::mono(11.0), t.secondary()).line_h(20.0).nowrap();
-          let Part::Said { side, speaker, start_ms, text, dictation } = p else {
-            let (from, what) = match p {
-              Part::Paused { from_ms, .. } => {
-                (*from_ms, t!("Your microphone was paused").to_string())
-              }
-              Part::NoMic { from_ms, .. } => (*from_ms, t!("No microphone").to_string()),
-              Part::Slept { at_ms, .. } => (*at_ms, t!("The computer slept").to_string()),
-              Part::Said { .. } => unreachable!(),
-            };
-            ui.row(line, |ui| {
-              ui.col(Style::new().w(px(gutter)), |ui| ui.text(at(from), time));
-              ui.text(what, TextStyle::new(t.font().size(13.0), t.secondary()).line_h(20.0));
-            });
-            last = None;
-            continue;
-          };
-
-          let who = (*side, *speaker);
-          let hit = !query.is_empty() && folded(text).contains(&query);
-          if hit && first_hit.is_none() {
-            first_hit = Some(i);
-          }
-
-          let line = match hit && first_hit == Some(i) {
-            true => line.bg(alpha(MARK, 0.18)).radius(6.0).pads([5.0, 8.0, 5.0, 8.0]),
-            false => line,
-          };
-          ui.with_id(Id::of(("part", i))).row(line, |ui| {
-            ui.col(Style::new().w(px(gutter)).align(Align::Start, Align::Start), |ui| {
-              ui.text(at(*start_ms), time);
-              if last != Some(who) {
-                let name = meeting_text::who(&o.manifest, &o.voices, *side, *speaker);
-                let ink = if *side == Side::Me { t.accent() } else { t.text() };
-                ui.text(name, TextStyle::new(t.bold().size(12.0), ink).line_limit(1));
-              }
-            });
-            let body = TextStyle::new(t.font().size(14.0), t.text()).line_h(20.0);
-            let content = |ui: &mut Ui| match hit {
-              true => ui.selectable_text(&marked(text, &query), body),
-              false => ui.selectable_text(text.as_str(), body),
-            };
-            match dictation {
-              Some(d) => {
-                let s = Style::new().w(grow()).pads([7.0, 10.0, 8.0, 10.0]).gap(2.0).radius(8.0);
-                ui.col(s.bg(alpha(t.text(), 0.05)), |ui| {
-                  let into = match &d.app {
-                    Some(app) => t!("Dictated into {app}", app),
-                    None => t!("Dictated").to_string(),
-                  };
-                  ui.text(into, TextStyle::new(t.font().size(11.5), t.secondary()));
-                  content(ui);
-                });
-              }
-              None => _ = ui.col(Style::new().w(grow()), content),
-            }
-          });
-          last = Some(who);
-        }
+    if m.reveal {
+      let found = o.parts.iter().position(|p| match p {
+        Part::Said { text, .. } => !query.is_empty() && folded(text).contains(&query),
+        _ => false,
       });
+      m.hit_line = Some((o.key, found));
+    }
+
+    let found = m.hit_line.filter(|f| f.0 == o.key).and_then(|f| f.1);
+    let (area, rows) = (Id::of((TRANSCRIPT, o.key)), Id::of(("rows", o.key)));
+    let fill = alpha(t.text(), 0.08);
+    let naming = m.naming.as_ref().map(|n| n.1);
+    let head = TextStyle::new(t.bold().size(13.0), t.text()).line_limit(1);
+    let when = TextStyle::new(t.font().size(13.0), t.secondary()).nowrap();
+    let body = TextStyle::new(t.font().size(14.0), t.text()).line_h(21.0);
+    let note = TextStyle::new(t.font().size(12.0), t.secondary());
+    let (mut clicked, mut act) = (None, None);
+    ui.with_id(area).scroll_area(Style::new().grow(), |ui| {
+      let page = Style::new().w(grow()).pads([14.0, PAGE_X - BOX_X, 28.0, PAGE_X - BOX_X]);
+      ui.with_id(rows).lazy_col(
+        page,
+        o.rows.len(),
+        |i| i,
+        |ui, i| {
+          let before = i.checked_sub(1).map(|j| o.rows[j]);
+          let dictated = |r: Option<Row>| match r {
+            Some(Row::Part(p)) => matches!(o.parts[p], Part::Said { dictation: Some(_), .. }),
+            _ => false,
+          };
+          match o.rows[i] {
+            Row::Head { person, part } => {
+              let p = &o.people[person];
+              let id = Id::of(("who", o.key, part));
+              let named = !p.voices.is_empty();
+              let top = if i == 0 { 0.0 } else { TURN_GAP };
+              let line = Style::new().pads([top, BOX_X, 0.0, BOX_X - 4.0]);
+              ui.row(line.align(Align::Start, Align::Center), |ui| {
+                let on = named && (ui.hovered(id) || naming == Some(id));
+                let s = Style::new().pads([1.0, 4.0, 1.0, 4.0]).radius(4.0);
+                let s = if on { s.bg(fill) } else { s };
+                let s = if named { s.hit().cursor(Cursor::Pointer) } else { s };
+                let ink = if p.side == Side::Me { t.accent() } else { t.text() };
+                ui.with_id(id).row(s, |ui| ui.text(&p.name, head.color(ink)));
+                ui.text(format!("· {}", at(o.parts[part].start_ms())), when);
+              });
+              if named {
+                ui.a11y_label(&p.name).a11y(id, Role::Button);
+                if ui.clicked(id) {
+                  clicked = Some((p.voices.clone(), id));
+                }
+              }
+            }
+            Row::Part(part) => match &o.parts[part] {
+              Part::Said { text, dictation, .. } => {
+                let id = part_id(o.key, part);
+                // A dictation's box a little apart from the lines around it.
+                let top = match before {
+                  _ if dictation.is_some() || dictated(before) => 4.0,
+                  Some(Row::Head { .. }) => 0.0,
+                  _ => LINE_GAP,
+                };
+                let pad = if dictation.is_some() { 7.0 } else { 2.0 };
+                let s = Style::new().w(grow()).pads([pad, BOX_X, pad, BOX_X]).gap(2.0);
+                let s = match (found == Some(part), dictation) {
+                  (true, _) => s.bg(alpha(MARK, 0.22)).radius(6.0),
+                  (false, Some(_)) => s.bg(alpha(t.text(), 0.05)).radius(8.0),
+                  (false, None) => s,
+                };
+                ui.col(Style::new().w(grow()).pads([top, 0.0, 0.0, 0.0]), |ui| {
+                  ui.with_id(id).col(s, |ui| {
+                    if let Some(d) = dictation {
+                      let into = match &d.app {
+                        Some(app) => t!("Dictated into {app}", app),
+                        None => t!("Dictated").to_string(),
+                      };
+                      ui.text(into, TextStyle::new(t.font().size(11.5), t.secondary()));
+                    }
+
+                    match !query.is_empty() && folded(text).contains(&query) {
+                      true => ui.selectable_text(&marked(text, &query), body),
+                      false => ui.selectable_text(text.as_str(), body),
+                    };
+                  });
+                });
+                let rename = o.by[part].map(|p| &o.people[p]).filter(|p| !p.voices.is_empty());
+                let picked = ui.context_menu(id, || {
+                  let mut items = vec![Item::button(LineAct::Copy, t!("Copy").as_str())];
+                  if let Some(p) = rename {
+                    items.push(Item::Divider);
+                    items.push(Item::button(LineAct::Name, &t!("Rename {name}…", name = p.name)));
+                  }
+
+                  Menu::new(items)
+                });
+                if let Some(a) = picked {
+                  act = Some((a, part, rename.map(|p| p.voices.clone())));
+                }
+              }
+              Part::Paused { from_ms, to_ms } => {
+                let what = t!("Your microphone was paused");
+                let text = format!("{what} · {}–{}", at(*from_ms), at(*to_ms));
+                line_note(ui, i, &text, note);
+              }
+              Part::NoMic { from_ms, to_ms } => {
+                let text = format!("{} · {}–{}", t!("No microphone"), at(*from_ms), at(*to_ms));
+                line_note(ui, i, &text, note);
+              }
+              Part::Slept { at_ms, .. } => {
+                let text = format!("{} · {}", t!("The computer slept"), at(*at_ms));
+                line_note(ui, i, &text, note);
+              }
+            },
+          }
+        },
+      );
     });
 
-    // The first match into view once laid out, in the middle.
-    if m.reveal
-      && let (Some(i), Some(sc)) = (first_hit, ui.scroll(area))
-      && let Some(r) = ui.rect(Id::of(("part", i)))
-    {
-      let y = r.y - sc.viewport.y + sc.offset.y;
-      ui.reveal(area, Rect::new(0.0, y, r.w, r.h), Some(UnitPoint::CENTER));
-      m.reveal = false;
+    // The first match in view: its turn built, then the line in the middle.
+    if m.reveal {
+      let row = found.and_then(|f| o.rows.iter().position(|r| *r == Row::Part(f)));
+      match (row, found.and_then(|f| ui.rect(part_id(o.key, f))), ui.scroll(area)) {
+        (None, ..) => m.reveal = false,
+        (Some(_), Some(r), Some(sc)) => {
+          let y = r.y - sc.viewport.y + sc.offset.y;
+          ui.reveal(area, Rect::new(0.0, y, r.w, r.h), Some(UnitPoint::CENTER));
+          m.reveal = false;
+        }
+        (Some(row), ..) => {
+          ui.reveal_item(rows, row, Some(UnitPoint::CENTER));
+          ui.request_frame();
+        }
+      }
+    }
+
+    match act {
+      Some((LineAct::Copy, part, _)) => {
+        if let Some(Part::Said { text, .. }) = o.parts.get(part) {
+          ui.clipboard().write(text.as_str().into());
+        }
+      }
+      Some((LineAct::Name, part, Some(voices))) => clicked = Some((voices, part_id(o.key, part))),
+      _ => {}
+    }
+
+    if let Some((voices, anchor)) = clicked {
+      self.name_voices(voices, anchor);
+    }
+
+    self.name_popover(ui);
+  }
+
+  /// The meeting waiting for a download, the oldest stopped one, selected: the tray's "Transcript
+  /// waits for a download…".
+  pub fn show_waiting(&mut self) {
+    self.show(Page::Meetings);
+    let m = &mut self.meetings;
+    m.load();
+    let waiting = |l: &Listed| matches!(l.manifest.state, State::Stopped | State::Transcribing);
+    if let Some(i) = m.list.iter().rposition(waiting) {
+      m.search.clear();
+      m.selected.select(m.list[i].key, i);
     }
   }
+}
+
+/// What a line's menu does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LineAct {
+  Copy,
+  Name,
+}
+
+/// Row `i`'s line no one says, in `style`: a turn's space above.
+fn line_note(ui: &mut Ui, i: usize, text: &str, style: TextStyle) {
+  let top = if i == 0 { 0.0 } else { TURN_GAP };
+  ui.col(Style::new().w(grow()).pads([top, BOX_X, 0.0, BOX_X]), |ui| ui.text(text, style));
 }
 
 /// Whether `dir` is the oldest meeting waiting to be transcribed: the one being transcribed.
@@ -1084,3 +1356,24 @@ const PEOPLE: Icon = Icon::new(concat!(
   "M13 7.5a3 3 0 1 0 6 0a3 3 0 1 0-6 0M17 13.6a5.5 5.5 0 0 1 4 5.4"
 ))
 .symbol("person.2");
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Voices go on two lines at most; when not all fit, the last keeps room for "+N more", and
+  /// one wider than a line has one of its own.
+  #[test]
+  fn the_strip_packs_two_lines_and_more() {
+    let cases: [(&[f32], &[usize]); 5] = [
+      (&[50.0], &[1]),
+      (&[50.0, 50.0, 50.0], &[2, 1]),
+      (&[50.0; 4], &[2, 2]),
+      (&[50.0; 5], &[2, 1]),
+      (&[200.0, 50.0, 100.0], &[1, 1]),
+    ];
+    for (widths, want) in cases {
+      assert_eq!(pack(widths, 120.0, 4.0, 30.0), want, "{widths:?}");
+    }
+  }
+}
