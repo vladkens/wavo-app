@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:03+0200\n"
+"POT-Creation-Date: 2026-12-17 05:52+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -349,6 +349,35 @@ msgstr "エンジンがタイムアウトしました"
 msgid "no sound from {device}"
 msgstr "{device}から音声なし"
 
+#: src/main.rs
+msgid "Speech recognition on this machine"
+msgstr "このコンピュータ上での音声認識"
+
+#: src/main.rs
+msgid "The UI toolkit Wavo is drawn with"
+msgstr "Wavoの描画に使われているUIツールキット"
+
+#: src/main.rs
+msgid "The app that inspired Wavo"
+msgstr "Wavoの着想の元になったApp"
+
+#: src/main.rs
+msgid "The models’ GGUF conversions"
+msgstr "モデルのGGUF変換"
+
+#: src/main.rs
+msgid "The tensor library and model format, by Georgi Gerganov and others"
+msgstr "テンソルライブラリとモデル形式（Georgi Gerganov氏ほか）"
+
+#. Translators: in the About window's credits, the speech models Wavo runs, over who made them.
+#: src/main.rs
+msgid "The models"
+msgstr "モデル"
+
+#: src/main.rs
+msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
+
 #: src/meeting.rs
 msgid "no microphone: “Me” records silence"
 msgstr "マイクがありません：「自分」は無音を録音します"
@@ -526,11 +555,6 @@ msgstr "最後の音声入力をコピー"
 #, rust-format
 msgid "Quit {name}"
 msgstr "{name}を終了"
-
-#: src/menu.rs
-#, rust-format
-msgid "Open {name}"
-msgstr "{name}を開く"
 
 #: src/menu.rs
 #, rust-format
@@ -1251,7 +1275,7 @@ msgstr "インストール"
 msgid "Close"
 msgstr "閉じる"
 
-#: src/updater.rs src/window/about.rs src/window/meetings.rs
+#: src/updater.rs src/window/general.rs src/window/meetings.rs
 #: src/window/models.rs src/window/permissions.rs
 msgid "Retry"
 msgstr "再試行"
@@ -1263,105 +1287,6 @@ msgstr "OK"
 #: src/updater.rs
 msgid "Hide"
 msgstr "隠す"
-
-#: src/window/about.rs
-msgid "This copy of Wavo doesn’t update itself."
-msgstr "このWavoは自動でアップデートされません。"
-
-#: src/window/about.rs
-msgid "The models"
-msgstr "モデル"
-
-#: src/window/about.rs
-msgid "Speech recognition on this machine"
-msgstr "このコンピュータ上での音声認識"
-
-#: src/window/about.rs
-msgid "The UI toolkit Wavo is drawn with"
-msgstr "Wavoの描画に使われているUIツールキット"
-
-#: src/window/about.rs
-msgid "The app that inspired Wavo"
-msgstr "Wavoの着想の元になったApp"
-
-#: src/window/about.rs
-msgid "The models’ GGUF conversions"
-msgstr "モデルのGGUF変換"
-
-#: src/window/about.rs
-msgid "The tensor library and model format, by Georgi Gerganov and others"
-msgstr "テンソルライブラリとモデル形式（Georgi Gerganov氏ほか）"
-
-#: src/window/about.rs
-msgid "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-msgstr "OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine"
-
-#: src/window/about.rs
-msgid "Folders"
-msgstr "フォルダ"
-
-#: src/window/about.rs
-msgid "Acknowledgements"
-msgstr "謝辞"
-
-#: src/window/about.rs
-msgid "Check for Updates"
-msgstr "アップデートを確認"
-
-#: src/window/about.rs
-msgid "Checking…"
-msgstr "確認中…"
-
-#: src/window/about.rs
-msgid "Up to date"
-msgstr "最新の状態です"
-
-#: src/window/about.rs
-msgid "Update…"
-msgstr "アップデート…"
-
-#: src/window/about.rs
-#, rust-format
-msgid "{version} is available"
-msgstr "{version}が利用可能です"
-
-#: src/window/about.rs
-#, rust-format
-msgid "Downloading {version}… {percent}%"
-msgstr "{version}を取得中… {percent}%"
-
-#: src/window/about.rs
-msgid "Restarts to update"
-msgstr "再起動してアップデート"
-
-#: src/window/about.rs
-msgid "Update failed"
-msgstr "アップデートに失敗しました"
-
-#: src/window/about.rs
-msgid "Buy Me a Coffee"
-msgstr "Buy Me a Coffee"
-
-#: src/window/about.rs src/window/dictations.rs src/window/models.rs
-#, rust-format
-msgid "Show in {app}"
-msgstr "{app}で表示"
-
-#: src/window/about.rs
-msgid "Data"
-msgstr "データ"
-
-#: src/window/about.rs
-msgid "Recordings, meetings and settings"
-msgstr "録音、会議、設定"
-
-#: src/window/about.rs src/window/mod.rs src/window/models.rs
-msgid "Models"
-msgstr "モデル"
-
-#: src/window/about.rs
-msgid "The models downloaded"
-msgstr "ダウンロードしたモデル"
 
 #: src/window/advanced.rs
 msgid ""
@@ -1657,6 +1582,11 @@ msgstr "停止"
 #: src/window/dictations.rs
 msgid "Play the Recording"
 msgstr "録音を再生"
+
+#: src/window/dictations.rs src/window/models.rs
+#, rust-format
+msgid "Show in {app}"
+msgstr "{app}で表示"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Copy Text"
@@ -1958,6 +1888,10 @@ msgstr ""
 "分で始めた録音も同じです。ミュート中にマイクを手放すアプリもあるため、20秒の"
 "ミュートでも通話は終わります。"
 
+#: src/window/general.rs
+msgid "This copy of Wavo doesn’t update itself."
+msgstr "このWavoは自動でアップデートされません。"
+
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
 msgid "Forever"
@@ -2070,6 +2004,44 @@ msgstr "会議は削除するまで残ります。"
 #: src/window/general.rs
 msgid "Keep dictations"
 msgstr "音声入力の保持"
+
+#: src/window/general.rs
+msgid "Check for Updates"
+msgstr "アップデートを確認"
+
+#: src/window/general.rs
+msgid "Checking…"
+msgstr "確認中…"
+
+#: src/window/general.rs
+msgid "Up to date"
+msgstr "最新の状態です"
+
+#: src/window/general.rs
+msgid "Update…"
+msgstr "アップデート…"
+
+#: src/window/general.rs
+#, rust-format
+msgid "{version} is available"
+msgstr "{version}が利用可能です"
+
+#: src/window/general.rs
+#, rust-format
+msgid "Downloading {version}… {percent}%"
+msgstr "{version}を取得中… {percent}%"
+
+#: src/window/general.rs
+msgid "Restarts to update"
+msgstr "再起動してアップデート"
+
+#: src/window/general.rs
+msgid "Update failed"
+msgstr "アップデートに失敗しました"
+
+#: src/window/general.rs
+msgid "Buy Me a Coffee"
+msgstr "Buy Me a Coffee"
 
 #: src/window/general.rs
 #, rust-format
@@ -2340,6 +2312,10 @@ msgstr "コンピュータがスリープ"
 msgid "General"
 msgstr "一般"
 
+#: src/window/mod.rs src/window/models.rs
+msgid "Models"
+msgstr "モデル"
+
 #: src/window/mod.rs
 msgid "Permissions"
 msgstr "権限"
@@ -2347,11 +2323,6 @@ msgstr "権限"
 #: src/window/mod.rs
 msgid "Advanced"
 msgstr "詳細"
-
-#. Translators: the settings' tab with the version, the links and the folders.
-#: src/window/mod.rs
-msgid "About"
-msgstr "情報"
 
 #: src/window/mod.rs
 #, rust-format
