@@ -17,13 +17,14 @@ use std::time::{Duration, Instant};
 
 use nimbo::a11y::Role;
 use nimbo::{
-  Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, InsetGroupedListStyle, Item,
-  LinePattern, List, Localized, Menu, Picker, Point, Rect, Selection, Style, TextStyle, Tone, Ui,
+  Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, Item, LinePattern, List,
+  ListResponse, Localized, Menu, Picker, Point, Rect, Selection, Style, TextStyle, Tone, Ui, alpha,
   grow, open, paths, px, t, tn,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
+use super::dictations::{ROWS, inks};
 use super::{Ask, Delete, PAGE_X, Tab, Wavo};
 use crate::engine;
 use crate::history::fold;
@@ -40,7 +41,9 @@ const SEARCH: &str = "model-search";
 const LANG: &str = "model-lang";
 /// A fold's key in the list, past every model's ([model_key]).
 const FOLD: u64 = 1 << 32;
-/// A row's sides inside its piece of the plate, and the ⋯ column's width.
+/// The plate's room around its rows, where a selected row's corners round as the sidebar's; a
+/// row's sides inside it, and the ⋯ column's width.
+const INSET: f32 = 6.0;
 const ROW_X: f32 = 10.0;
 const MORE_W: f32 = 24.0;
 /// Three dots in a circle, as SF Symbols' ellipsis.circle: a row's menu.
@@ -439,6 +442,18 @@ impl Cols {
   }
 }
 
+/// How a row shows: its name's and caption's styles, white on the accent while it is selected in
+/// the focused list ([inks], as the sidebar's), and its end's widths.
+#[derive(Clone, Copy)]
+struct Look {
+  label: TextStyle,
+  caption: TextStyle,
+  ink: Color,
+  dim: Color,
+  lit: bool,
+  cols: Cols,
+}
+
 /// A row: the padding, a name and a caption, and nimbo's 2 points between.
 fn row_h(ui: &mut Ui, fs: &FormStyle) -> f32 {
   2.0 * fs.pad_y() + ui.line_height(fs.label()) + 2.0 + ui.line_height(fs.caption())
@@ -474,7 +489,8 @@ impl Wavo {
       ui.col(head, |ui| {
         self.models_head(ui, lang);
         let note = fs.caption().line_limit(3);
-        let side = Style::new().w(grow()).pads([0.0, ROW_X, 0.0, ROW_X]);
+        let x = INSET + ROW_X;
+        let side = Style::new().w(grow()).pads([0.0, x, 0.0, x]);
         if let Some(text) = self.model_note() {
           ui.col(side, |ui| ui.id("model-note").text(text, note.color(t.warning())));
         }
@@ -504,9 +520,14 @@ impl Wavo {
     self.model_act(act, lang);
   }
 
-  /// The search, and the language picker: All languages, then every one.
+  /// The search, and the language picker: All languages, then every one; at the right of a slot
+  /// that fits the longest, so the search keeps its width whichever is picked.
   fn models_head(&mut self, ui: &mut Ui, lang: &'static str) {
+    let t = ui.theme();
     let langs = languages();
+    let widest = langs.iter().map(|l| ui.measure(&l.0, t.label())).fold(0.0, f32::max);
+    // Its sides, the gap and the chevrons around the label.
+    let w = (widest + 30.0 + t.sizes().control_h()).ceil();
     let mut cur = lang;
     let row = Style::new().w(grow()).gap(12.0).align(Align::Start, Align::Center);
     let mut picked = false;
@@ -515,15 +536,17 @@ impl Wavo {
         let prompt = t!("Search models");
         ui.id(SEARCH).search_field(&mut self.models.search, prompt.as_str());
       });
-      let mut p = Picker::new(&mut cur);
-      for (i, (label, code)) in langs.iter().enumerate() {
-        p = p.option(*code, label);
-        if i == 0 {
-          p = p.divider();
+      ui.row(Style::new().w(px(w)).align(Align::End, Align::Center), |ui| {
+        let mut p = Picker::new(&mut cur);
+        for (i, (label, code)) in langs.iter().enumerate() {
+          p = p.option(*code, label);
+          if i == 0 {
+            p = p.divider();
+          }
         }
-      }
 
-      picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
+        picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
+      });
     });
     if picked {
       self.models.lang = Some(cur);
@@ -576,8 +599,9 @@ impl Wavo {
     lines
   }
 
-  /// The list, selecting several; a right-click on the selection opens its menu, Delete asks to
-  /// delete its models on disk.
+  /// The list in a plate, selecting several; a right-click on the selection opens its menu, as a
+  /// selected row's ⋯ does, Delete asks to delete its models on disk. Opened, it shows the model
+  /// in use.
   fn model_list(
     &mut self,
     ui: &mut Ui,
@@ -590,24 +614,48 @@ impl Wavo {
     let key = |i: usize| keys[i];
     let (h, cols) = (row_h(ui, fs), Cols::new(ui));
     let mut sel = std::mem::take(&mut self.models.sel);
+    let picked = |sel: &Selection| -> Vec<&'static ModelInfo> {
+      lines.iter().filter(|l| sel.contains(l.key())).filter_map(Line::model).collect()
+    };
+    let several = Some(picked(&sel)).filter(|them| them.len() > 1).unwrap_or_default();
+    let used = self.active().map(|f| f.0.name);
+    let at = lines.iter().position(|l| l.model().is_some_and(|m| Some(m.name) == used));
+    if let Some(i) = at.filter(|_| ui.scroll(Id::of(LIST)).is_none()) {
+      ui.reveal_row(Id::of(LIST), i, None);
+    }
+
     let mut act = None;
     let this = &*self;
-    let list = List::new(lines.len(), h).key(&key).multi().selection(&mut sel);
-    let list = list.style(Style::new().grow().pads([0.0, PAGE_X, 6.0, PAGE_X]));
-    let ui_list = ui.list_style(&InsetGroupedListStyle).a11y_label(&t!("Models")).id(LIST);
-    let r = list.row_style(Style::new().w(grow())).show(ui_list, |ui, row| {
-      let did = match &lines[row.index] {
-        Line::Model(m) => {
-          let why = pick.filter(|p| p.0 == m.name).map(|p| p.1.as_str());
-          this.model_line(ui, fs, m, lang, why, cols)
+    // As tall as its rows, the page's room at most, where it scrolls.
+    let plate = fs.group().w(grow()).pads([INSET; 4]);
+    let list = List::new(lines.len(), h).key(&key).multi().selection(&mut sel).style(plate);
+    let list = list.row_style(Style::new().w(grow()));
+    let room = Style::new().grow().pads([0.0, PAGE_X, 6.0, PAGE_X]);
+    let mut r = ListResponse::default();
+    ui.col(room, |ui| {
+      let ui = ui.list_style(&ROWS).a11y_label(&t!("Models")).id(LIST);
+      r = list.show(ui, |ui, row| {
+        let (ink, dim) = inks(ui, row, false);
+        let (label, caption) = (fs.label().color(ink), fs.caption().color(dim));
+        let lit = row.selected && row.focused;
+        let look = Look { label, caption, ink, dim, lit, cols };
+        // The controls in the row's inks too: its buttons' labels, ⋯, the badge.
+        if lit {
+          ui.environment(ui.theme().with_text(ink).with_secondary(dim));
         }
-        Line::Fold(f, them, open) => this.fold_line(ui, fs, *f, them, *open, lang),
-      };
-      act = did.or(act.take());
+
+        let did = match &lines[row.index] {
+          Line::Model(m) => {
+            let why = pick.filter(|p| p.0 == m.name).map(|p| p.1.as_str());
+            this.model_line(ui, look, m, lang, why, &several)
+          }
+          Line::Fold(f, them, open) => this.fold_line(ui, look, *f, them, *open, lang),
+        };
+        act = did.or(act.take());
+      });
     });
 
-    let chosen: Vec<&'static ModelInfo> =
-      lines.iter().filter(|l| sel.contains(l.key())).filter_map(Line::model).collect();
+    let chosen = picked(&sel);
     self.models.sel = sel;
     let here: Vec<&'static ModelInfo> =
       chosen.iter().copied().filter(|m| self.on_disk(m)).collect();
@@ -625,15 +673,16 @@ impl Wavo {
   }
 
   /// A model's row: its name with Recommended (`why` on its hover), the caption or the download's
-  /// progress, its speed, what it offers and ⋯.
+  /// progress, its speed, what it offers and ⋯: the model's menu, or the menu of `several`
+  /// selected when it is one of them.
   fn model_line(
     &self,
     ui: &mut Ui,
-    fs: &FormStyle,
+    look: Look,
     m: &'static ModelInfo,
     lang: &str,
     why: Option<&str>,
-    cols: Cols,
+    several: &[&'static ModelInfo],
   ) -> Option<Act> {
     let id = Id::of(("model", m.name));
     let state = if self.on_disk(m) { None } else { self.shell.download_state(m.name) };
@@ -642,22 +691,26 @@ impl Wavo {
     ui.with_id(id).row(line.align(Align::Start, Align::Center), |ui| {
       ui.col(Style::new().w(grow()).gap(2.0).clip(), |ui| {
         ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
-          ui.text(pretty(m), fs.label().line_limit(1));
+          ui.text(pretty(m), look.label.line_limit(1));
           if let Some(why) = why {
             ui.help(why).with_id(id.key("best")).row(Style::new().hit(), |ui| {
               ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
             });
           }
         });
-        self.model_caption(ui, fs, id, m, lang, state.as_ref());
+        self.model_caption(ui, look, id, m, lang, state.as_ref());
       });
-      speed(ui, m, cols.speed);
-      act = self.model_end(ui, m, state.as_ref(), cols.end);
+      speed(ui, m, look);
+      act = self.model_end(ui, look, m, state.as_ref());
       ui.col(Style::new().w(px(MORE_W)).center(), |ui| {
         let r = ui.help(t!("More").as_str()).id(("more", m.name)).icon_button(MORE);
         let at = r.clicked.then(|| ui.rect(r.id)).flatten();
         let at = at.map(|b| Point::new(b.x, b.y + b.h + 4.0));
-        act = ui.context_menu_at(r.id, at, || self.model_menu(m)).or(act.take());
+        let menu = || match several.iter().any(|x| x.name == m.name) {
+          true => self.models_menu(several),
+          false => self.model_menu(m),
+        };
+        act = ui.context_menu_at(r.id, at, menu).or(act.take());
       });
     });
     act
@@ -665,18 +718,18 @@ impl Wavo {
 
   /// One line: the model's WER in `lang` (what it counts on hover), else its languages; no
   /// punctuation; its size; ANE where it runs on the Neural Engine. While it downloads its
-  /// progress, after a failure the error in red, whole on hover.
+  /// progress; after a failure the error in red on two lines, whole on hover.
   fn model_caption(
     &self,
     ui: &mut Ui,
-    fs: &FormStyle,
+    look: Look,
     id: Id,
     m: &ModelInfo,
     lang: &str,
     state: Option<&Download>,
   ) {
     let t = ui.theme();
-    let s = fs.caption().line_limit(1);
+    let s = look.caption.line_limit(1);
     let when = |text: String| match self.chosen() == Some(m.name) {
       true => t!("{text} · in use when done", text),
       false => text,
@@ -686,7 +739,8 @@ impl Wavo {
       Some(Download::Preparing) => when(t!("Preparing for the Neural Engine…").to_string()),
       Some(Download::Failed(e)) => {
         let text = t!("Could not download: {e}", e);
-        ui.help(&text).with_id(id.key("error")).text(&text, s.color(t.danger()));
+        let red = if look.lit { look.label } else { look.caption.color(t.danger()) };
+        ui.help(&text).with_id(id.key("error")).text(&text, red.line_limit(2));
         return;
       }
       None => String::new(),
@@ -718,15 +772,16 @@ impl Wavo {
     });
   }
 
-  /// What a model's row offers, in a column `w` wide: Download (Retry after a failure), the
-  /// download's ring with its stop, Use, or In Use.
+  /// What a model's row offers, in its column: Download (Retry after a failure), the download's
+  /// ring with its stop, Use, or In Use.
   fn model_end(
     &self,
     ui: &mut Ui,
+    look: Look,
     m: &'static ModelInfo,
     state: Option<&Download>,
-    w: f32,
   ) -> Option<Act> {
+    let w = look.cols.end;
     let t = ui.theme();
     let mut act = None;
     let pad = 2.0 * t.button_padding(ControlSize::Regular);
@@ -740,9 +795,9 @@ impl Wavo {
     ui.row(Style::new().w(px(w)).center(), |ui| match state {
       Some(Download::Running { done, total, .. }) => {
         let k = *done as f32 / (*total).max(1) as f32;
-        act = stop_ring(ui, m, Some(k));
+        act = stop_ring(ui, look, m, Some(k));
       }
-      Some(Download::Preparing) => act = stop_ring(ui, m, None),
+      Some(Download::Preparing) => act = stop_ring(ui, look, m, None),
       Some(Download::Failed(_)) => {
         if button(ui, ("download", m.name), t!("Retry").as_str()) {
           act = Some(Act::Download(vec![m]));
@@ -754,11 +809,11 @@ impl Wavo {
         }
       }
       None if self.dictates(m) => {
-        let ink = TextStyle::new(t.font(), t.secondary()).nowrap();
+        let ink = TextStyle::new(t.font(), look.dim).nowrap();
         ui.id(("in-use", m.name)).row(
           Style::new().gap(4.0).align(Align::Center, Align::Center),
           |ui| {
-            ui.icon(Icon::CHECK.stroke(2.4), 13.0, t.secondary());
+            ui.icon(Icon::CHECK.stroke(2.4), 13.0, look.dim);
             ui.text(t!("In Use"), ink);
           },
         );
@@ -777,13 +832,12 @@ impl Wavo {
   fn fold_line(
     &self,
     ui: &mut Ui,
-    fs: &FormStyle,
+    look: Look,
     fold: Fold,
     them: &[&'static ModelInfo],
     open: bool,
     lang: &str,
   ) -> Option<Act> {
-    let t = ui.theme();
     let (n, name) = (them.len(), language_name(lang));
     let (title, mut caption) = match fold {
       Fold::Other if lang.is_empty() => (
@@ -811,12 +865,12 @@ impl Wavo {
     let line = Style::new().w(grow()).h(grow()).pads([0.0, ROW_X, 0.0, ROW_X]).gap(8.0).hit();
     ui.control(&b).row(line.align(Align::Start, Align::Center), |ui| {
       ui.col(Style::new().w(grow()).gap(2.0).clip(), |ui| {
-        ui.text(&title, fs.label().line_limit(1));
-        ui.text(&caption, fs.caption().line_limit(1));
+        ui.text(&title, look.label.line_limit(1));
+        ui.text(&caption, look.caption.line_limit(1));
       });
       let icon = if open { CHEVRON_DOWN } else { Icon::CHEVRON_RIGHT };
       let slot = Style::new().w(px(MORE_W)).center();
-      ui.col(slot, |ui| ui.icon(icon.stroke(2.0), 13.0, t.secondary()));
+      ui.col(slot, |ui| ui.icon(icon.stroke(2.0), 13.0, look.dim));
     });
     b.clicked.then_some(Act::Fold(fold))
   }
@@ -990,10 +1044,11 @@ impl Wavo {
 /// The model's speed, [times] and a bolt, in the secondary colour at the right of a slot `w`
 /// wide, so the bolts line up from row to row; empty for a model not measured; what it means on
 /// hover and for assistive technology.
-fn speed(ui: &mut Ui, m: &ModelInfo, w: f32) {
-  let t = ui.theme();
-  let s = TextStyle::new(t.small(), t.secondary()).nowrap();
-  let slot = Style::new().w(px(w)).h(px(16.0)).gap(4.0).align(Align::End, Align::Center);
+fn speed(ui: &mut Ui, m: &ModelInfo, look: Look) {
+  let (t, ink) = (ui.theme(), look.dim);
+  let s = TextStyle::new(t.small(), ink).nowrap();
+  let slot =
+    Style::new().w(px(look.cols.speed)).h(px(16.0)).gap(4.0).align(Align::End, Align::Center);
   let (Some(x), Some(text)) = (m.speed(), speed_text(m)) else {
     ui.row(slot, |_| {});
     return;
@@ -1003,25 +1058,27 @@ fn speed(ui: &mut Ui, m: &ModelInfo, w: f32) {
   ui.help(&text).with_id(id).row(slot.hit(), |ui| {
     ui.text(&times, s);
     // Its view box 13 square, the bolt 3.6 in from the left.
-    let draw = move |f: &mut Frame, r: Rect| {
-      BOLT.draw(f, Rect::new(r.x - 3.6, r.y, 13.0, 13.0), t.secondary())
-    };
+    let draw =
+      move |f: &mut Frame, r: Rect| BOLT.draw(f, Rect::new(r.x - 3.6, r.y, 13.0, 13.0), ink);
     ui.with_id(id.key("bolt")).canvas(Style::new().w(px(7.0)).h(px(13.0)), draw);
   });
   ui.a11y_label(&times).a11y(id, Role::StaticText);
 }
 
-/// A download's ring with its stop square, a button: the share done, none while it prepares.
-fn stop_ring(ui: &mut Ui, m: &'static ModelInfo, k: Option<f32>) -> Option<Act> {
+/// A download's ring with its stop square, a button: the share done, none while it prepares; in
+/// the row's ink on the accent.
+fn stop_ring(ui: &mut Ui, look: Look, m: &'static ModelInfo, k: Option<f32>) -> Option<Act> {
   let t = ui.theme();
+  let inks = match look.lit {
+    true => (look.ink, alpha(look.ink, 0.3)),
+    false => (t.accent(), t.line()),
+  };
   let stop = Id::of(("stop", m.name));
   let tip = t!("Stop the Download");
   ui.help(tip.as_str()).with_id(stop).col(
     Style::new().w(px(24.0)).h(px(24.0)).center().hit(),
     |ui| {
-      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| {
-        ring(f, r, k, (t.accent(), t.line()), true)
-      });
+      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), move |f, r| ring(f, r, k, inks, true));
     },
   );
   ui.a11y_label(&tip).a11y(stop, Role::Button);

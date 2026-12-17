@@ -545,7 +545,7 @@ fn a_models_menu_uses_shows_and_deletes_it() {
 /// in red and offers Retry. The row stays where it was.
 #[test]
 fn a_model_downloads_without_being_used_and_its_ring_stops_it() {
-  let home = Home::new("window-download", &["parakeet-v3"]);
+  let home = Home::new("window-download", &[]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings { language: "en".into(), ..Settings::default() });
   h.app_mut().show(Page::Settings(Tab::Models));
@@ -597,6 +597,20 @@ fn several_models_are_deleted_together() {
   h.frame();
   assert_eq!(selected(&h).len(), 3, "a right-click inside the selection keeps it");
 
+  // A selected row's ⋯ is the selection's menu; another row's, its own.
+  let labels = |menu: &Menu<usize>| -> Vec<String> {
+    menu.items().iter().map(|i| i.label().to_owned()).collect()
+  };
+  click(&mut h, Id::of(("more", "parakeet-v3")));
+  let (_, menu) = h.context_menu(None).expect("the selection's ⋯ menu");
+  assert_eq!(labels(&menu).last().map(String::as_str), Some("Delete 2 Models…"));
+  h.frame();
+  click(&mut h, Id::of(("more", "parakeet-ultra")));
+  let (_, menu) = h.context_menu(None).expect("the row's ⋯ menu");
+  assert_eq!(labels(&menu), ["Download", "Model Page"]);
+  h.frame();
+  assert_eq!(selected(&h).len(), 3, "⋯ selects nothing");
+
   h.set_focus(Some(Id::of(models::LIST)));
   h.key(NamedKey::Delete, Modifiers::empty());
   h.frame();
@@ -610,6 +624,23 @@ fn several_models_are_deleted_together() {
   deleted.sort();
   assert_eq!(deleted, ["parakeet-v3", "whisper-turbo"]);
   assert!(h.app().models.sel.is_empty());
+}
+
+/// Opened, the list shows the model in use where it lies, selecting nothing.
+#[test]
+fn the_model_in_use_shows_when_the_list_opens() {
+  let home = Home::new("window-model-reveal", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, Settings { language: "en".into(), ..settings });
+  h.app_mut().show(Page::Settings(Tab::Models));
+  h.frame();
+  h.frame();
+  let list = h.rect(Id::of(models::LIST)).unwrap();
+  let row = h.rect(model_row("parakeet-v3")).expect("the model in use built");
+  assert!(row.y >= list.y && row.y + row.h <= list.y + list.h, "{row:?} in {list:?}");
+  assert!(h.rect(model_row("parakeet-v2")).is_none_or(|r| r.y + r.h <= list.y), "scrolled");
+  assert!(selected(&h).is_empty());
 }
 
 /// The language starts as the dictation's; one with models of too many errors folds them under
@@ -1881,6 +1912,7 @@ fn models_every_state_renders() {
   };
   let none = Home::new("window-models-none", &[]);
   let three = Home::new("window-models-three", &["parakeet-v3", "gigaam-v3", "whisper-tiny"]);
+  let large = Home::new("window-models-large", &["whisper-large-v3"]);
   let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4.2e6) };
   for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
     let open = |home: &Home, fake: &Fake, settings: Settings| {
@@ -1933,7 +1965,7 @@ fn models_every_state_renders() {
     fake.log().states.insert("whisper-turbo", Download::Preparing);
     let error = "the connection was reset by the server after 3 tries; check the network".into();
     fake.log().states.insert("parakeet-v2", Download::Failed(error));
-    let mut h = open(&three, &fake, Settings { model: Some("parakeet-ultra".into()), ..english });
+    let mut h = open(&large, &fake, Settings { model: Some("parakeet-ultra".into()), ..english });
     shot(&mut h, &format!("downloading-{look}"));
 
     let mut h = open(&three, &Fake::default(), russian);
