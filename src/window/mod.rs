@@ -669,13 +669,11 @@ impl Wavo {
       logo(ui, bar);
 
       let pads = Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]);
-      let mut topic = self.topic;
-      let r = ui.col(pads, |ui| {
-        ui.picker_style(&Segments).a11y_label(&t!("Show")).id(TOPICS).picker(&mut topic, &topics())
+      // The settings stay: a row picked, Escape or the gear closes them.
+      ui.col(pads, |ui| {
+        let ui = ui.picker_style(&Segments).a11y_label(&t!("Show")).id(TOPICS);
+        ui.picker(&mut self.topic, &topics())
       });
-      if topic != self.topic || r.clicked {
-        (self.topic, self.tab) = (topic, None);
-      }
 
       match self.topic {
         Topic::Dictations => self.dictation_list(ui),

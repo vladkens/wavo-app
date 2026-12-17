@@ -373,12 +373,44 @@ fn the_gear_puts_the_settings_in_place_of_the_item() {
     assert_eq!(h.app().tab, Some(tab));
   }
 
-  // A topic closes the settings.
+  // A topic keeps the settings; the gear again closes them.
   click(&mut h, segment(TOPICS, 1));
-  assert_eq!((h.app().topic, h.app().tab), (Topic::Meetings, None));
-  click(&mut h, Id::of(GEAR));
+  assert_eq!((h.app().topic, h.app().tab), (Topic::Meetings, Some(Tab::General)));
   click(&mut h, Id::of(GEAR));
   assert_eq!(h.app().tab, None, "the gear again");
+}
+
+/// The settings stay while the sidebar shows the other topic, either way; a row picked in its
+/// list, Escape or the gear closes them.
+#[test]
+fn the_settings_stay_over_either_topic() {
+  let home = Home::new("window-topics", &["parakeet-v3"]);
+  let ids = home.dictations(&[("One.", 3)]);
+  let dir = home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  click(&mut h, Id::of(GEAR));
+  for (i, topic) in [(1, Topic::Meetings), (0, Topic::Dictations), (1, Topic::Meetings)] {
+    click(&mut h, segment(TOPICS, i));
+    assert_eq!((h.app().topic, h.app().tab), (topic, Some(Tab::General)), "{topic:?}");
+    click(&mut h, segment(TOPICS, i));
+    assert_eq!(h.app().tab, Some(Tab::General), "{topic:?} again");
+  }
+
+  click(&mut h, meeting_row(&dir));
+  assert_eq!(h.app().tab, None, "a meeting picked");
+  click(&mut h, segment(TOPICS, 0));
+  click(&mut h, Id::of(GEAR));
+  click(&mut h, dictation_row(ids[0]));
+  assert_eq!(h.app().tab, None, "a dictation picked");
+
+  click(&mut h, Id::of(GEAR));
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  assert_eq!(h.app().tab, None, "Escape");
+  click(&mut h, Id::of(GEAR));
+  click(&mut h, Id::of(GEAR));
+  assert_eq!(h.app().tab, None, "the gear");
 }
 
 /// The app's icon and name in the sidebar's bar: between the window's buttons and the gear,
