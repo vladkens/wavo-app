@@ -14,9 +14,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use nimbo::{
-  Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
-  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextField,
-  TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
+  Align, AttributedString, Attributes, Button, ButtonRole, CMD, Color, ControlSize, FileDialog,
+  Icon, Id, IntoText, Item, Key, List, ListConfiguration, ListStyle, Menu, NamedKey, Point, Rect,
+  Selection, Style, TextAlignment, TextField, TextStyle, ToolbarItemPlacement, Ui, UnitPoint,
+  Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub::{self, ModelInfo};
@@ -90,6 +91,8 @@ pub(super) struct Dictations {
   /// An export's or an import's end as last shown under the list, and since when; one there
   /// before the window opened, since never: it isn't shown again.
   ended: Option<(String, Option<Duration>)>,
+  /// The dictation and the search its page was last scrolled to the first match for.
+  revealed: Option<(i64, String)>,
 }
 
 impl Dictations {
@@ -163,6 +166,11 @@ impl Dictations {
   /// The entries are a search's, not all of them.
   fn searched(&self) -> bool {
     self.loaded.as_ref().is_some_and(|(s, _)| !s.is_empty())
+  }
+
+  /// The search the entries were read for, folded: what their rows and the page mark.
+  fn query(&self) -> String {
+    self.loaded.as_ref().map_or_else(String::new, |(s, _)| folded(s))
   }
 
   /// The selected dictations, newest first.
@@ -297,6 +305,9 @@ pub(super) fn no_text(tried_model: Option<&str>) -> String {
   }
 }
 
+/// How much of a text a row takes, at most: more than its line shows.
+const ROW_CHARS: usize = 300;
+
 /// A row's text on one line: the dictation's, else [no_text]; one being transcribed has none yet.
 fn row_text(e: &Entry, working: bool) -> String {
   if working && e.text.is_empty() {
@@ -307,7 +318,7 @@ fn row_text(e: &Entry, working: bool) -> String {
     return no_text(e.tried_model.as_deref());
   }
 
-  e.text.chars().take(300).map(|c| if c.is_control() { ' ' } else { c }).collect()
+  e.text.chars().take(ROW_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
 /// `file`, with `.zip` added unless it ends in it; added, to a name not taken, as the panel asked
@@ -523,12 +534,28 @@ pub(super) fn body(ui: &Ui) -> TextStyle {
   TextStyle::new(t.font().size(15.0), t.text()).line_h(23.0)
 }
 
+/// Between a row's text and its time.
+const ROW_GAP: f32 = 8.0;
+
 /// A row's line: `text` cut short, the meta (its time) at the right.
-pub(super) fn row_line(ui: &mut Ui, text: TextStyle, line: &str, meta: TextStyle, time: &str) {
-  ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+pub(super) fn row_line(
+  ui: &mut Ui,
+  text: TextStyle,
+  line: impl IntoText,
+  meta: TextStyle,
+  time: &str,
+) {
+  ui.row(Style::new().w(grow()).gap(ROW_GAP).align(Align::Start, Align::Center), |ui| {
     ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.text(line, text.line_limit(1)));
     ui.text(time, meta);
   });
+}
+
+/// The room for a row's text in the list `list` but for its time: the list's width less the
+/// rows' insets and the gap before the time.
+pub(super) fn row_room(ui: &Ui, list: &str) -> f32 {
+  let w = ui.rect(Id::of(list)).map_or(f32::INFINITY, |r| r.w);
+  w - 2.0 * (INSET + ROW_X) - ROW_GAP
 }
 
 /// The height of a day's header, the room above it included.
@@ -760,9 +787,106 @@ pub(super) fn quiet_page(ui: &mut Ui, text: &str) {
   ui.col(Style::new().grow().center(), |ui| ui.text(text, t.body().color(t.secondary())));
 }
 
+// MARK: Search
+
 /// Folds `text` for a search, as the history's does.
 pub(super) fn folded(text: &str) -> String {
   fold(text)
+}
+
+/// The yellow of a search's match in a page, as Preview's and Safari's find.
+pub(super) const MARK: Color = [1.0, 0.85, 0.3, 1.0];
+/// A page's matches: on the yellow, dark whatever the scheme.
+pub(super) const PAGE_MARK: Attributes =
+  Attributes::new().background(MARK).color([0.11, 0.11, 0.12, 1.0]);
+/// A row's: bold in the row's own ink, which reads on the accent of a selected row as well.
+pub(super) const ROW_MARK: Attributes = Attributes::new().weight(Weight::Bold);
+
+/// Where a search's `query` (folded) is in `text`, as the search finds it: the byte ranges of its
+/// matches, inside words too; none where folding changes the text's length in chars.
+pub(super) fn matches(text: &str, query: &str) -> Vec<Range<usize>> {
+  let low: Vec<char> = folded(text).chars().collect();
+  let q: Vec<char> = query.chars().collect();
+  let at: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+  let mut found = Vec::new();
+  if q.is_empty() || low.len() + 1 != at.len() {
+    return found;
+  }
+
+  let mut i = 0;
+  while i + q.len() <= low.len() {
+    match low[i..i + q.len()] == q[..] {
+      true => {
+        found.push(at[i]..at[i + q.len()]);
+        i += q.len();
+      }
+      false => i += 1,
+    }
+  }
+
+  found
+}
+
+/// `text` with every match of `query` (folded) in `mark`.
+pub(super) fn marked(text: &str, query: &str, mark: Attributes) -> AttributedString {
+  let mut s = AttributedString::new();
+  let mut from = 0;
+  for m in matches(text, query) {
+    s.push(&text[from..m.start], Attributes::new());
+    s.push(&text[m.clone()], mark);
+    from = m.end;
+  }
+
+  s.push(&text[from..], Attributes::new());
+  s
+}
+
+/// A row's line while searching for `query` (folded): `text` with its matches in bold, on one
+/// line as [row_text]'s; where the row would cut its first match off, `room` points of `style`
+/// wide, or where `text` isn't the row's title (`title` false), an excerpt after "…" from a few
+/// words before it: `…ты мне начал отвечать`. `None` when `text` has no match.
+pub(super) fn found_line(
+  ui: &mut Ui,
+  text: &str,
+  query: &str,
+  title: bool,
+  style: TextStyle,
+  room: f32,
+) -> Option<AttributedString> {
+  let first = matches(text, query).into_iter().next()?;
+  let line = |s: &str| -> String {
+    s.chars().take(ROW_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect()
+  };
+  let dots = ui.measure("…", style);
+  let head = &text[..first.end];
+  let shows = head.chars().count() <= ROW_CHARS && ui.measure(&line(head), style) + dots <= room;
+  if title && (shows || ui.measure(&line(text), style) <= room) {
+    return Some(marked(&line(text), query, ROW_MARK));
+  }
+
+  // The match's own word, then those before it while they take at most 60% of the row.
+  let near = text[..first.start].char_indices().rev().nth(80).map_or(0, |(i, _)| i);
+  let before = &text[near..first.start];
+  let starts = before.char_indices().filter(|&(i, c)| {
+    !c.is_whitespace() && before[..i].chars().next_back().is_none_or(char::is_whitespace)
+  });
+  let mut starts: Vec<usize> = starts.map(|(i, _)| near + i).collect();
+  let inside = before.chars().next_back().is_some_and(|c| !c.is_whitespace());
+  let mut from = if inside { starts.pop().unwrap_or(first.start) } else { first.start };
+  if dots + ui.measure(&line(&text[from..first.end]), style) > room {
+    from = first.start;
+  }
+
+  while let Some(&prev) = starts.last() {
+    if dots + ui.measure(&line(&text[prev..first.end]), style) > room * 0.6 {
+      break;
+    }
+
+    (from, _) = (prev, starts.pop());
+  }
+
+  let excerpt = format!("{}{}", if from == 0 && title { "" } else { "…" }, line(&text[from..]));
+  Some(marked(&excerpt, query, ROW_MARK))
 }
 
 // MARK: Acts
@@ -1069,6 +1193,8 @@ impl Wavo {
 
     let now = now_ms();
     let (grey, status) = (!self.sidebar_lit(ui), &self.status);
+    let query = self.dictations.query();
+    let room = row_room(ui, LIST);
     let Dictations { entries, days, selected, .. } = &mut self.dictations;
     let starts: Vec<usize> = days.iter().map(|(_, r, _)| r.start).collect();
     let head = |ui: &mut Ui, g: usize| {
@@ -1089,7 +1215,12 @@ impl Wavo {
       let t = ui.theme();
       let ink = if e.text.is_empty() && !working { dim } else { ink };
       let time = local_time(e.created_at).map(Local::hm).unwrap_or_default();
-      row_line(ui, t.label().color(ink), &row_text(e, working), meta.color(dim), &time);
+      let (style, meta) = (t.label().color(ink), meta.color(dim));
+      let room = room - ui.measure(&time, meta);
+      match found_line(ui, &e.text, &query, true, style, room) {
+        Some(line) => row_line(ui, style, &line, meta, &time),
+        None => row_line(ui, style, row_text(e, working), meta, &time),
+      }
     });
     if r.pressed.is_some() {
       self.tab = None;
@@ -1188,18 +1319,41 @@ impl Wavo {
       true => no_text(e.tried_model.as_deref()),
       false => e.text.clone(),
     };
+    // A search's matches marked.
+    let query = if e.text.is_empty() { String::new() } else { self.dictations.query() };
+    let found = matches(&text, &query).into_iter().next();
+    let body = body(ui);
+    let body = if e.text.is_empty() { body.color(t.secondary()) } else { body };
     // The page at least as high as the pane: a press under the text selects from its end.
     let pane = ui.rect(Id::of(TEXT)).map_or(0.0, |r| r.h);
+    let id = Id::of(("text", e.id));
     ui.id(TEXT).scroll_area(Style::new().grow(), |ui| {
       let s = Style::new().w(grow()).min_h(pane).pads([14.0, PAGE_X, 24.0, PAGE_X]);
       ui.id("dictation-page").selection_area(s, |ui| {
-        let body = body(ui);
-        let body = if e.text.is_empty() { body.color(t.secondary()) } else { body };
-        ui.col(Style::new().w(grow()).max_w(500.0), |ui| {
-          ui.id(("text", e.id)).selectable_text(&text, body)
+        ui.col(Style::new().w(grow()).max_w(500.0), |ui| match found {
+          Some(_) => ui.with_id(id).selectable_text(&marked(&text, &query, PAGE_MARK), body),
+          None => ui.with_id(id).selectable_text(&text, body),
         });
       });
     });
+
+    // Its first match in the page's middle, once for the dictation and the search.
+    let seen = (e.id, query);
+    let d = &mut self.dictations;
+    match (found, ui.rect(id), ui.scroll(Id::of(TEXT))) {
+      _ if seen.1.is_empty() => d.revealed = None,
+      _ if d.revealed.as_ref() == Some(&seen) => {}
+      (None, ..) => d.revealed = Some(seen),
+      (Some(m), Some(r), Some(sc)) => {
+        let line = ui.line_height(body);
+        let above = ui.measure_wrapped(&text[..m.end], body, r.w).h - line;
+        let y = r.y - sc.viewport.y + sc.offset.y + above;
+        ui.reveal(Id::of(TEXT), Rect::new(0.0, y, r.w, line), Some(UnitPoint::CENTER));
+        d.revealed = Some(seen);
+      }
+      _ => ui.request_frame(),
+    }
+
     self.dictation_act(ui, act);
   }
 

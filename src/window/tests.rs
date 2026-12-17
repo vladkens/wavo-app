@@ -492,6 +492,87 @@ fn every_icon_button_is_one_size() {
   }
 }
 
+/// A search marks its matches, inside words too ("хуй" in "нахуй"): in the dictation's page on
+/// the yellow, the first scrolled into view; in a row in bold, from a little before the match
+/// where the row's start doesn't show it, the meetings' as the dictations'. With no search the
+/// rows show their start and the page nothing marked.
+#[test]
+fn a_search_marks_its_matches_in_the_rows_and_the_page() {
+  let s = "Да пошёл ты нахуй.";
+  let i = s.find("нахуй").unwrap() + "на".len();
+  let found = |s: &str| dictations::matches(s, "хуй").into_iter().map(|m| (m.start, m.end));
+  assert_eq!(found(s).collect::<Vec<_>>(), [(i, i + "хуй".len())], "inside a word");
+  assert_eq!(found("Хуй знает").collect::<Vec<_>>(), [(0, "Хуй".len())], "folded");
+
+  let home = Home::new("window-marks", &["parakeet-v3"]);
+  let filler = "Слушай, я тут подумал про релиз и про то, как мы будем его выкатывать. ".repeat(40);
+  let far = format!("{filler}А ты мне начал отвечать: да пошёл ты нахуй, короче. Ладно, потом.");
+  home.dictations(&[("Купи кофе.", 30), ("Хуй его знает, что там с релизом.", 20), (&far, 1)]);
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  sized(&mut h);
+  let texts = |h: &Harness<Wavo>| -> Vec<String> {
+    let tree = h.a11y();
+    let texts = tree.lines().filter_map(|l| l.trim().strip_prefix("static text \""));
+    texts.map(|t| t.split('"').next().unwrap_or_default().to_owned()).collect()
+  };
+  let yellow = |h: &mut Harness<Wavo>| {
+    let pane = h.rect(Id::of("dictation-text")).unwrap();
+    let image = h.render();
+    let (mut y, mut found) = (pane.y, false);
+    while y < pane.y + pane.h && !found {
+      let mut x = pane.x;
+      while x < pane.x + pane.w && !found {
+        let [r, g, b, _] = image.pixel(x, y);
+        found = r > 230 && g > 190 && b < 120;
+        x += 1.0;
+      }
+
+      y += 1.0;
+    }
+
+    found
+  };
+  let starts = texts(&h).iter().any(|t| t.starts_with("Слушай, я тут подумал"));
+  assert!(starts && !texts(&h).iter().any(|t| t.starts_with('…')), "{:?}", texts(&h));
+  assert!(!yellow(&mut h), "nothing marked");
+
+  click(&mut h, Id::of(dictations::SEARCH));
+  h.type_text("хуй");
+  h.frame();
+  h.advance(Duration::from_millis(200));
+  for _ in 0..3 {
+    h.frame();
+  }
+
+  let rows = texts(&h);
+  let excerpt = rows.iter().find(|t| t.starts_with('…')).expect("an excerpt");
+  assert!(excerpt.contains("нахуй") && excerpt.len() < far.len() / 4, "{rows:?}");
+  assert!(
+    rows.iter().any(|t| t == "Хуй его знает, что там с релизом."),
+    "a match in view: {rows:?}"
+  );
+  assert!(h.scroll(Id::of("dictation-text")).unwrap().offset.y > 100.0, "scrolled to the match");
+  assert!(yellow(&mut h), "the match marked");
+
+  h.app_mut().dictations.search.clear();
+  h.frame();
+  h.frame();
+  assert!(!texts(&h).iter().any(|t| t.starts_with('…')), "{:?}", texts(&h));
+  assert!(!yellow(&mut h), "nothing marked");
+
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click(&mut h, Id::of(meetings::SEARCH));
+  h.type_text("rounding");
+  h.frame();
+  h.frame();
+  let rows = texts(&h);
+  let excerpt = rows.iter().find(|t| t.starts_with('…')).expect("a meeting's excerpt");
+  assert!(excerpt.contains("rounding happens per line"), "{rows:?}");
+}
+
 /// An item's bar, the dictation's and the meeting's: its title over the line under it, apart,
 /// the two in the bar's middle; a hairline under the bar across the item's pane. None over the
 /// settings.
@@ -2688,9 +2769,12 @@ fn every_state_renders_in_the_lists() {
     fake.log().export = Some(Transfer::Done((archive, 4_912_000_000)));
     h.frame();
     shot(&mut h, &format!("dictations-exported-{look}"));
-    // A search being typed: the selection in the accent all the same, how many in the field.
+    // A search being typed: the selection in the accent all the same, how many in the field;
+    // its matches marked in the rows, from a little before one past a row's start, and in the
+    // page.
+    click_with(&mut h, dictation_row(ids[5]), Modifiers::empty(), false);
     click(&mut h, Id::of(dictations::SEARCH));
-    h.type_text("the");
+    h.type_text("export");
     shot(&mut h, &format!("dictations-search-{look}"));
     h.app_mut().dictations.search.clear();
     h.set_focus(Some(Id::of(dictations::LIST)));
@@ -2717,8 +2801,10 @@ fn every_state_renders_in_the_lists() {
     click_with(&mut h, meeting_row(&live), Modifiers::empty(), false);
     h.leave();
     shot(&mut h, &format!("meeting-recording-{look}"));
+    // A search's matches past a row's first line: where they are said, marked as in the page.
+    click_with(&mut h, meeting_row(&done), Modifiers::empty(), false);
     click(&mut h, Id::of(meetings::SEARCH));
-    h.type_text("export");
+    h.type_text("rounding");
     shot(&mut h, &format!("meetings-search-{look}"));
 
     let fake = Fake::default();
