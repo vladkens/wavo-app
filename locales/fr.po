@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 18:16+0200\n"
+"POT-Creation-Date: 2026-12-18 00:57+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: French\n"
@@ -827,6 +827,10 @@ msgid "Finnish"
 msgstr "Finnois"
 
 #: src/settings.rs
+msgid "Filipino"
+msgstr "Filipino"
+
+#: src/settings.rs
 msgid "Faroese"
 msgstr "Féroïen"
 
@@ -1275,7 +1279,8 @@ msgstr "Installer"
 msgid "Close"
 msgstr "Fermer"
 
-#: src/updater.rs src/window/meetings.rs src/window/permissions.rs
+#: src/updater.rs src/window/meetings.rs src/window/models.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "Réessayer"
 
@@ -1587,7 +1592,7 @@ msgstr "Son enregistrement n’est pas conservé"
 msgid "Transcribe Again"
 msgstr "Retranscrire"
 
-#: src/window/dictations.rs
+#: src/window/dictations.rs src/window/models.rs
 msgid "Stop"
 msgstr "Arrêter"
 
@@ -2129,7 +2134,7 @@ msgstr "{name} redémarre pour se mettre à jour"
 msgid "When nothing is recording."
 msgstr "Quand aucun enregistrement n’est en cours."
 
-#: src/window/general.rs
+#: src/window/general.rs src/window/models.rs
 msgid "Checking…"
 msgstr "Recherche…"
 
@@ -2559,6 +2564,10 @@ msgid "All languages"
 msgstr "Toutes les langues"
 
 #: src/window/models.rs
+msgid "Custom"
+msgstr "Personnalisé"
+
+#: src/window/models.rs
 msgid "The default model"
 msgstr "Le modèle par défaut"
 
@@ -2617,12 +2626,20 @@ msgid "100 languages"
 msgstr "100 langues"
 
 #: src/window/models.rs
+msgid "14 languages"
+msgstr "14 langues"
+
+#: src/window/models.rs
 msgid "21 languages"
 msgstr "21 langues"
 
 #: src/window/models.rs
 msgid "25 European languages"
 msgstr "25 langues européennes"
+
+#: src/window/models.rs
+msgid "30 languages"
+msgstr "30 langues"
 
 #: src/window/models.rs
 msgid "99 languages"
@@ -2643,6 +2660,24 @@ msgstr "Mandarin taïwanais et anglais"
 #: src/window/models.rs
 msgid "Ukrainian and English"
 msgstr "Ukrainien et anglais"
+
+#. Translators: a custom model's file names no language.
+#: src/window/models.rs
+msgid "Languages not listed"
+msgstr "Langues non indiquées"
+
+#: src/window/models.rs
+#, rust-format
+msgid "{n} language"
+msgid_plural "{n} languages"
+msgstr[0] "{n} langue"
+msgstr[1] "{n} langues"
+
+#. Translators: a custom model, a fine-tune or another quantization of wavo's model.
+#: src/window/models.rs
+#, rust-format
+msgid "Based on {model}"
+msgstr "Basé sur {model}"
 
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
@@ -2666,6 +2701,11 @@ msgstr "Rechercher des modèles"
 #: src/window/models.rs
 msgid "Recommended"
 msgstr "Recommandé"
+
+#: src/window/models.rs
+#, rust-format
+msgid "From {repo} on Hugging Face"
+msgstr "De {repo} sur Hugging Face"
 
 #: src/window/models.rs
 #, rust-format
@@ -2741,6 +2781,52 @@ msgstr[0] "{n} modèle sur le disque"
 msgstr[1] "{n} modèles sur le disque"
 
 #: src/window/models.rs
+msgid "Add Model…"
+msgstr "Ajouter un modèle…"
+
+#: src/window/models.rs
+msgid "Add a Model from Hugging Face"
+msgstr "Ajouter un modèle depuis Hugging Face"
+
+#: src/window/models.rs
+msgid "Check"
+msgstr "Rechercher"
+
+#: src/window/models.rs
+msgid ""
+"Paste a link to a model on Hugging Face, or to one of its files: a fine-tune "
+"of a model Wavo runs, for one."
+msgstr ""
+"Collez un lien vers un modèle sur Hugging Face, ou vers l’un de ses "
+"fichiers : par exemple, un fine-tuning d’un modèle que Wavo exécute."
+
+#: src/window/models.rs
+msgid ""
+"Wavo reads each file’s header first, and downloads only the one you pick."
+msgstr ""
+"Wavo lit d’abord l’en-tête de chaque fichier et ne télécharge que celui que "
+"vous choisissez."
+
+#: src/window/models.rs
+#, rust-format
+msgid "Wavo can’t run it: {e}"
+msgstr "Wavo ne peut pas l’exécuter : {e}"
+
+#: src/window/models.rs
+msgid "lowercase, no punctuation"
+msgstr "en minuscules, sans ponctuation"
+
+#. Translators: what a speech model does beyond text: a time for each word.
+#: src/window/models.rs
+msgid "word times"
+msgstr "horodatage des mots"
+
+#. Translators: what a speech model does beyond text: words it is told to listen for.
+#: src/window/models.rs
+msgid "hotwords"
+msgstr "mots-clés"
+
+#: src/window/models.rs
 msgid "In use: choose another model first"
 msgstr "Utilisé : choisissez d’abord un autre modèle"
 
@@ -2751,6 +2837,10 @@ msgstr "Utilisé jusqu’à la fin de la dictée"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "Page du modèle"
+
+#: src/window/models.rs
+msgid "Show on Hugging Face"
+msgstr "Afficher sur Hugging Face"
 
 #: src/window/models.rs
 #, rust-format
@@ -2812,6 +2902,18 @@ msgstr "Écrit en minuscules, sans ponctuation"
 #: src/window/models.rs
 msgid "Stop the Download"
 msgstr "Arrêter le téléchargement"
+
+#: src/window/models.rs
+msgid ""
+"This is not a link to Hugging Face: paste one as huggingface.co/owner/repo."
+msgstr ""
+"Ce n’est pas un lien vers Hugging Face : collez-en un sous la forme "
+"huggingface.co/owner/repo."
+
+#: src/window/models.rs
+#, rust-format
+msgid "Could not check the link: {e}"
+msgstr "Impossible de consulter le lien : {e}"
 
 #: src/window/permissions.rs
 msgid "Wavo hears you only while you hold the shortcut."
