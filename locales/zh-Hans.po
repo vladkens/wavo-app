@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 03:05+0200\n"
+"POT-Creation-Date: 2026-12-17 04:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1551,6 +1551,16 @@ msgstr "保留到 Wavo 退出"
 msgid "since {since}"
 msgstr "自{since}起"
 
+#: src/window/dictations.rs
+msgid "None found"
+msgstr "无结果"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} found"
+msgid_plural "{count} found"
+msgstr[0] "{count} 个结果"
+
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Nothing found"
 msgstr "未找到"
@@ -2043,8 +2053,8 @@ msgstr "Wavo 在录制时退出了。“完成”会转写已录制的内容。"
 
 #: src/window/meetings.rs
 #, rust-format
-msgid "{length} · {app}"
-msgstr "{length} · {app}"
+msgid "{app} · {length}"
+msgstr "{app} · {length}"
 
 #: src/window/meetings.rs
 #, rust-format

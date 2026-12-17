@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 03:05+0200\n"
+"POT-Creation-Date: 2026-12-17 04:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -1425,7 +1425,9 @@ msgstr "Elimina…"
 
 #: src/window/dictations.rs
 msgid "Not available while dictations are kept until Wavo quits"
-msgstr "Non disponibile finché le dettature sono conservate fino alla chiusura di Wavo"
+msgstr ""
+"Non disponibile finché le dettature sono conservate fino alla chiusura di "
+"Wavo"
 
 #: src/window/dictations.rs
 msgid "Export All Dictations…"
@@ -1474,7 +1476,9 @@ msgstr "Nessuna dettatura dall’avvio di Wavo"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type; "
 "it’s kept here until Wavo quits."
-msgstr "Tieni premuto {key} ovunque, parla e rilascia. Ciò che dici arriva dove scrivi e resta qui fino alla chiusura di Wavo."
+msgstr ""
+"Tieni premuto {key} ovunque, parla e rilascia. Ciò che dici arriva dove "
+"scrivi e resta qui fino alla chiusura di Wavo."
 
 #: src/window/dictations.rs
 msgid "No dictations yet"
@@ -1485,7 +1489,9 @@ msgstr "Ancora nessuna dettatura"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type "
 "and stays here."
-msgstr "Tieni premuto {key} ovunque, parla e rilascia. Ciò che dici arriva dove scrivi e resta qui."
+msgstr ""
+"Tieni premuto {key} ovunque, parla e rilascia. Ciò che dici arriva dove "
+"scrivi e resta qui."
 
 #: src/window/dictations.rs
 #, rust-format
@@ -1573,6 +1579,17 @@ msgstr "Conservate fino alla chiusura di Wavo"
 #, rust-format
 msgid "since {since}"
 msgstr "dal {since}"
+
+#: src/window/dictations.rs
+msgid "None found"
+msgstr "Nessun risultato"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} found"
+msgid_plural "{count} found"
+msgstr[0] "{count} trovato"
+msgstr[1] "{count} trovati"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Nothing found"
@@ -1671,7 +1688,10 @@ msgid ""
 "Each dictation is in the language of the keyboard layout in use when it "
 "ends, with the model chosen for that language below. Switch the layout while "
 "you speak and the whole dictation follows it."
-msgstr "Ogni dettatura è nella lingua del layout di tastiera attivo quando termina, con il modello scelto qui sotto per quella lingua. Se cambi layout mentre parli, tutta la dettatura lo segue."
+msgstr ""
+"Ogni dettatura è nella lingua del layout di tastiera attivo quando termina, "
+"con il modello scelto qui sotto per quella lingua. Se cambi layout mentre "
+"parli, tutta la dettatura lo segue."
 
 #: src/window/general.rs
 msgid ""
@@ -1685,7 +1705,9 @@ msgstr ""
 
 #: src/window/general.rs
 msgid "In Keyboard Settings, set “Press 🌐 key to” to “Do Nothing”."
-msgstr "Nelle impostazioni Tastiera imposta “Premi il tasto 🌐 per” su “Non fare nulla”."
+msgstr ""
+"Nelle impostazioni Tastiera imposta “Premi il tasto 🌐 per” su “Non fare "
+"nulla”."
 
 #: src/window/general.rs
 msgid ""
@@ -1773,7 +1795,9 @@ msgstr "3 mesi"
 
 #: src/window/general.rs
 msgid "Hold to talk, or tap once to start and again to stop."
-msgstr "Tieni premuto per parlare, oppure premi una volta per iniziare e di nuovo per fermare."
+msgstr ""
+"Tieni premuto per parlare, oppure premi una volta per iniziare e di nuovo "
+"per fermare."
 
 #: src/window/general.rs
 msgid "Record calls automatically"
@@ -1781,7 +1805,9 @@ msgstr "Registra automaticamente le chiamate"
 
 #: src/window/general.rs
 msgid "Starts with a call in any app and stops when the call ends."
-msgstr "Si avvia con una chiamata in qualsiasi app e si ferma quando la chiamata termina."
+msgstr ""
+"Si avvia con una chiamata in qualsiasi app e si ferma quando la chiamata "
+"termina."
 
 #: src/window/general.rs src/window/setup.rs
 msgid "Microphone"
@@ -2010,7 +2036,9 @@ msgstr "l’icona di Wavo nell’area di notifica"
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
 "or from {place}, or turn on Record calls automatically."
-msgstr "Il tuo microfono e gli interlocutori, trascritti per voce. Avviane una qui o da {place}, oppure attiva “Registra automaticamente le chiamate”."
+msgstr ""
+"Il tuo microfono e gli interlocutori, trascritti per voce. Avviane una qui o "
+"da {place}, oppure attiva “Registra automaticamente le chiamate”."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
@@ -2073,12 +2101,14 @@ msgstr "Trascrizione non riuscita. “Riprova” la trascrive di nuovo."
 
 #: src/window/meetings.rs
 msgid "Wavo quit while recording it. Finish transcribes what was recorded."
-msgstr "Wavo si è chiuso durante la registrazione. “Completa” trascrive ciò che è stato registrato."
+msgstr ""
+"Wavo si è chiuso durante la registrazione. “Completa” trascrive ciò che è "
+"stato registrato."
 
 #: src/window/meetings.rs
 #, rust-format
-msgid "{length} · {app}"
-msgstr "{length} · {app}"
+msgid "{app} · {length}"
+msgstr "{app} · {length}"
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2143,7 +2173,9 @@ msgstr "Nome"
 msgid ""
 "Press Return to use this name on all of its lines. Voices with the same name "
 "are one person."
-msgstr "Premi Invio per usare questo nome in tutte le sue righe. Le voci con lo stesso nome sono una sola persona."
+msgstr ""
+"Premi Invio per usare questo nome in tutte le sue righe. Le voci con lo "
+"stesso nome sono una sola persona."
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2388,7 +2420,8 @@ msgstr "In uso"
 
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
-msgstr "Ancora nessun modello. Scarica quello consigliato per iniziare a dettare."
+msgstr ""
+"Ancora nessun modello. Scarica quello consigliato per iniziare a dettare."
 
 #: src/window/models.rs
 #, rust-format
@@ -2568,7 +2601,9 @@ msgstr "Il sistema lo chiede una volta. Senza, il testo viene solo copiato."
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
-msgstr "Solo un amministratore può consentirlo su questo Mac: il testo viene solo copiato, incollalo con ⌘V."
+msgstr ""
+"Solo un amministratore può consentirlo su questo Mac: il testo viene solo "
+"copiato, incollalo con ⌘V."
 
 #: src/window/setup.rs
 msgid "For meetings. Without it, only your microphone is recorded."
@@ -2579,7 +2614,10 @@ msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
 "them."
-msgstr "Il desktop non mostra icone nell’area di notifica, quindi il menu di Wavo non c’è: riapri Wavo dalle app per tornare qui. Su GNOME, l’estensione AppIndicator le mostra."
+msgstr ""
+"Il desktop non mostra icone nell’area di notifica, quindi il menu di Wavo "
+"non c’è: riapri Wavo dalle app per tornare qui. Su GNOME, l’estensione "
+"AppIndicator le mostra."
 
 #. Translators: a download's time left: "2m 5s left".
 #: src/window/setup.rs
@@ -2591,7 +2629,10 @@ msgstr "{time} rimanenti"
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
-msgstr "Tieni premuto un tasto, parla, rilascia — il testo arriva dove scrivi.\nWavo ha bisogno di questi permessi. Torna qui se qualcosa smette di funzionare."
+msgstr ""
+"Tieni premuto un tasto, parla, rilascia — il testo arriva dove scrivi.\n"
+"Wavo ha bisogno di questi permessi. Torna qui se qualcosa smette di "
+"funzionare."
 
 #: src/window/setup.rs
 msgid "Paste into other apps"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 03:05+0200\n"
+"POT-Creation-Date: 2026-12-17 04:15+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -1475,7 +1475,9 @@ msgstr "С запуска Wavo диктовок не было"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type; "
 "it’s kept here until Wavo quits."
-msgstr "Удерживайте {key} где угодно, говорите и отпустите. Сказанное появится там, где вы печатаете, и останется здесь до выхода из Wavo."
+msgstr ""
+"Удерживайте {key} где угодно, говорите и отпустите. Сказанное появится там, "
+"где вы печатаете, и останется здесь до выхода из Wavo."
 
 #: src/window/dictations.rs
 msgid "No dictations yet"
@@ -1486,7 +1488,9 @@ msgstr "Диктовок пока нет"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type "
 "and stays here."
-msgstr "Удерживайте {key} где угодно, говорите и отпустите. Сказанное появится там, где вы печатаете, и сохранится здесь."
+msgstr ""
+"Удерживайте {key} где угодно, говорите и отпустите. Сказанное появится там, "
+"где вы печатаете, и сохранится здесь."
 
 #: src/window/dictations.rs
 #, rust-format
@@ -1575,6 +1579,18 @@ msgstr "Хранятся до выхода из Wavo"
 #, rust-format
 msgid "since {since}"
 msgstr "с {since}"
+
+#: src/window/dictations.rs
+msgid "None found"
+msgstr "Нет результатов"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} found"
+msgid_plural "{count} found"
+msgstr[0] "{count} результат"
+msgstr[1] "{count} результата"
+msgstr[2] "{count} результатов"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Nothing found"
@@ -1672,7 +1688,10 @@ msgid ""
 "Each dictation is in the language of the keyboard layout in use when it "
 "ends, with the model chosen for that language below. Switch the layout while "
 "you speak and the whole dictation follows it."
-msgstr "Каждая диктовка распознаётся на языке раскладки, включённой в момент её окончания, моделью, выбранной для этого языка ниже. Смените раскладку во время речи — и вся диктовка последует за ней."
+msgstr ""
+"Каждая диктовка распознаётся на языке раскладки, включённой в момент её "
+"окончания, моделью, выбранной для этого языка ниже. Смените раскладку во "
+"время речи — и вся диктовка последует за ней."
 
 #: src/window/general.rs
 msgid ""
@@ -1686,7 +1705,9 @@ msgstr ""
 
 #: src/window/general.rs
 msgid "In Keyboard Settings, set “Press 🌐 key to” to “Do Nothing”."
-msgstr "В настройках клавиатуры выберите «Ничего не делать» для «При нажатии клавиши 🌐»."
+msgstr ""
+"В настройках клавиатуры выберите «Ничего не делать» для «При нажатии клавиши "
+"🌐»."
 
 #: src/window/general.rs
 msgid ""
@@ -2011,7 +2032,9 @@ msgstr "значок Wavo в системном трее"
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
 "or from {place}, or turn on Record calls automatically."
-msgstr "Ваш микрофон и собеседники — текстом, по говорящим. Начните запись здесь или через {place} либо включите «Записывать звонки автоматически»."
+msgstr ""
+"Ваш микрофон и собеседники — текстом, по говорящим. Начните запись здесь или "
+"через {place} либо включите «Записывать звонки автоматически»."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
@@ -2070,16 +2093,19 @@ msgstr "Не удалось загрузить: {e}"
 
 #: src/window/meetings.rs
 msgid "The transcript failed. Try Again to transcribe it once more."
-msgstr "Расшифровка не удалась. Нажмите «Повторить», чтобы расшифровать встречу ещё раз."
+msgstr ""
+"Расшифровка не удалась. Нажмите «Повторить», чтобы расшифровать встречу ещё "
+"раз."
 
 #: src/window/meetings.rs
 msgid "Wavo quit while recording it. Finish transcribes what was recorded."
-msgstr "Wavo завершил работу во время записи. «Завершить» расшифрует записанное."
+msgstr ""
+"Wavo завершил работу во время записи. «Завершить» расшифрует записанное."
 
 #: src/window/meetings.rs
 #, rust-format
-msgid "{length} · {app}"
-msgstr "{length} · {app}"
+msgid "{app} · {length}"
+msgstr "{app} · {length}"
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2147,7 +2173,9 @@ msgstr "Имя"
 msgid ""
 "Press Return to use this name on all of its lines. Voices with the same name "
 "are one person."
-msgstr "Нажмите Return, чтобы дать это имя всем его репликам. Голоса с одним именем — один человек."
+msgstr ""
+"Нажмите Return, чтобы дать это имя всем его репликам. Голоса с одним именем "
+"— один человек."
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2541,7 +2569,8 @@ msgstr "Удалить {model}?"
 #: src/window/models.rs
 #, rust-format
 msgid "It frees {size} on this computer. You can download it again."
-msgstr "Освободит {size} на этом компьютере. Модель можно будет загрузить снова."
+msgstr ""
+"Освободит {size} на этом компьютере. Модель можно будет загрузить снова."
 
 #: src/window/models.rs
 #, rust-format
@@ -2554,7 +2583,8 @@ msgstr[2] "Удалить {n} моделей?"
 #: src/window/models.rs
 #, rust-format
 msgid "They free {size} on this computer. You can download them again."
-msgstr "Освободят {size} на этом компьютере. Модели можно будет загрузить снова."
+msgstr ""
+"Освободят {size} на этом компьютере. Модели можно будет загрузить снова."
 
 #: src/window/models.rs
 #, rust-format
@@ -2582,7 +2612,9 @@ msgstr "Система спросит один раз. Без этого тек�
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
-msgstr "Разрешить это на этом Mac может только администратор: текст только копируется, вставляйте его сочетанием ⌘V."
+msgstr ""
+"Разрешить это на этом Mac может только администратор: текст только "
+"копируется, вставляйте его сочетанием ⌘V."
 
 #: src/window/setup.rs
 msgid "For meetings. Without it, only your microphone is recorded."
@@ -2593,7 +2625,10 @@ msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
 "them."
-msgstr "Рабочий стол не показывает значки в трее, поэтому меню Wavo там нет: чтобы попасть сюда, снова откройте Wavo из списка приложений. В GNOME их показывает расширение AppIndicator."
+msgstr ""
+"Рабочий стол не показывает значки в трее, поэтому меню Wavo там нет: чтобы "
+"попасть сюда, снова откройте Wavo из списка приложений. В GNOME их "
+"показывает расширение AppIndicator."
 
 #. Translators: a download's time left: "2m 5s left".
 #: src/window/setup.rs
@@ -2605,7 +2640,10 @@ msgstr "осталось {time}"
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
-msgstr "Удерживайте клавишу, говорите, отпустите — текст появится там, где вы печатаете.\nWavo это нужно для работы. Если что-то перестанет работать, вернитесь сюда."
+msgstr ""
+"Удерживайте клавишу, говорите, отпустите — текст появится там, где вы "
+"печатаете.\n"
+"Wavo это нужно для работы. Если что-то перестанет работать, вернитесь сюда."
 
 #: src/window/setup.rs
 msgid "Paste into other apps"

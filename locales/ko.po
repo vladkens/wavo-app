@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 03:05+0200\n"
+"POT-Creation-Date: 2026-12-17 04:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -1556,6 +1556,16 @@ msgstr "Wavo 종료 시까지 보관"
 msgid "since {since}"
 msgstr "{since}부터"
 
+#: src/window/dictations.rs
+msgid "None found"
+msgstr "결과 없음"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} found"
+msgid_plural "{count} found"
+msgstr[0] "결과 {count}개"
+
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Nothing found"
 msgstr "결과 없음"
@@ -2058,8 +2068,8 @@ msgstr "녹음 중에 Wavo가 종료되었습니다. ‘완료’는 녹음된 �
 
 #: src/window/meetings.rs
 #, rust-format
-msgid "{length} · {app}"
-msgstr "{length} · {app}"
+msgid "{app} · {length}"
+msgstr "{app} · {length}"
 
 #: src/window/meetings.rs
 #, rust-format

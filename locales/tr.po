@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 03:05+0200\n"
+"POT-Creation-Date: 2026-12-17 04:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Turkish\n"
@@ -1467,7 +1467,9 @@ msgstr "Wavo başladığından beri dikte yok"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type; "
 "it’s kept here until Wavo quits."
-msgstr "{key} kısayolunu herhangi bir yerde basılı tutun, konuşun ve bırakın. Söyledikleriniz yazdığınız yere gelir; burada Wavo kapanana kadar tutulur."
+msgstr ""
+"{key} kısayolunu herhangi bir yerde basılı tutun, konuşun ve bırakın. "
+"Söyledikleriniz yazdığınız yere gelir; burada Wavo kapanana kadar tutulur."
 
 #: src/window/dictations.rs
 msgid "No dictations yet"
@@ -1478,7 +1480,9 @@ msgstr "Henüz dikte yok"
 msgid ""
 "Hold {key} anywhere, speak, and let go. What you say lands where you type "
 "and stays here."
-msgstr "{key} kısayolunu herhangi bir yerde basılı tutun, konuşun ve bırakın. Söyledikleriniz yazdığınız yere gelir ve burada kalır."
+msgstr ""
+"{key} kısayolunu herhangi bir yerde basılı tutun, konuşun ve bırakın. "
+"Söyledikleriniz yazdığınız yere gelir ve burada kalır."
 
 #: src/window/dictations.rs
 #, rust-format
@@ -1562,6 +1566,17 @@ msgstr "Wavo kapanana kadar tutulur"
 #, rust-format
 msgid "since {since}"
 msgstr "{since} tarihinden beri"
+
+#: src/window/dictations.rs
+msgid "None found"
+msgstr "Sonuç yok"
+
+#: src/window/dictations.rs
+#, rust-format
+msgid "{count} found"
+msgid_plural "{count} found"
+msgstr[0] "{count} sonuç"
+msgstr[1] "{count} sonuç"
 
 #: src/window/dictations.rs src/window/meetings.rs
 msgid "Nothing found"
@@ -1659,7 +1674,10 @@ msgid ""
 "Each dictation is in the language of the keyboard layout in use when it "
 "ends, with the model chosen for that language below. Switch the layout while "
 "you speak and the whole dictation follows it."
-msgstr "Her dikte, bittiği anda kullanılan klavye düzeninin dilinde, o dil için aşağıda seçilen modelle yazıya dökülür. Konuşurken düzeni değiştirirseniz tüm dikte onu izler."
+msgstr ""
+"Her dikte, bittiği anda kullanılan klavye düzeninin dilinde, o dil için "
+"aşağıda seçilen modelle yazıya dökülür. Konuşurken düzeni değiştirirseniz "
+"tüm dikte onu izler."
 
 #: src/window/general.rs
 msgid ""
@@ -1673,7 +1691,8 @@ msgstr ""
 
 #: src/window/general.rs
 msgid "In Keyboard Settings, set “Press 🌐 key to” to “Do Nothing”."
-msgstr "Klavye ayarlarında “🌐 tuşuna basıldığında” ayarını “Hiçbir Şey Yapma” yapın."
+msgstr ""
+"Klavye ayarlarında “🌐 tuşuna basıldığında” ayarını “Hiçbir Şey Yapma” yapın."
 
 #: src/window/general.rs
 msgid ""
@@ -1759,7 +1778,9 @@ msgstr "3 ay"
 
 #: src/window/general.rs
 msgid "Hold to talk, or tap once to start and again to stop."
-msgstr "Konuşmak için basılı tutun ya da başlatmak için bir kez, durdurmak için yeniden dokunun."
+msgstr ""
+"Konuşmak için basılı tutun ya da başlatmak için bir kez, durdurmak için "
+"yeniden dokunun."
 
 #: src/window/general.rs
 msgid "Record calls automatically"
@@ -1995,7 +2016,9 @@ msgstr "sistem tepsisindeki Wavo simgesi"
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
 "or from {place}, or turn on Record calls automatically."
-msgstr "Mikrofonunuz ve karşı taraf, konuşmacılara göre yazıya dökülür. Burada ya da {place} üzerinden başlatın veya “Aramaları otomatik kaydet” ayarını açın."
+msgstr ""
+"Mikrofonunuz ve karşı taraf, konuşmacılara göre yazıya dökülür. Burada ya da "
+"{place} üzerinden başlatın veya “Aramaları otomatik kaydet” ayarını açın."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
@@ -2062,8 +2085,8 @@ msgstr "Wavo kayıt sırasında kapandı. “Tamamla” kaydedileni yazıya dök
 
 #: src/window/meetings.rs
 #, rust-format
-msgid "{length} · {app}"
-msgstr "{length} · {app}"
+msgid "{app} · {length}"
+msgstr "{app} · {length}"
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2128,7 +2151,9 @@ msgstr "Ad"
 msgid ""
 "Press Return to use this name on all of its lines. Voices with the same name "
 "are one person."
-msgstr "Bu adı tüm satırlarında kullanmak için Return’e basın. Aynı adlı sesler tek kişidir."
+msgstr ""
+"Bu adı tüm satırlarında kullanmak için Return’e basın. Aynı adlı sesler tek "
+"kişidir."
 
 #: src/window/meetings.rs
 #, rust-format
@@ -2552,7 +2577,9 @@ msgstr "Sisteminiz bir kez sorar. İzin olmadan metin yalnızca kopyalanır."
 msgid ""
 "Only an administrator can allow it on this Mac: the text is only copied, "
 "paste it with ⌘V."
-msgstr "Bu Mac’te buna yalnızca bir yönetici izin verebilir: metin yalnızca kopyalanır, ⌘V ile yapıştırın."
+msgstr ""
+"Bu Mac’te buna yalnızca bir yönetici izin verebilir: metin yalnızca "
+"kopyalanır, ⌘V ile yapıştırın."
 
 #: src/window/setup.rs
 msgid "For meetings. Without it, only your microphone is recorded."
@@ -2563,7 +2590,10 @@ msgid ""
 "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo "
 "again from the apps to get here. On GNOME, the AppIndicator extension shows "
 "them."
-msgstr "Masaüstü tepsi simgelerini göstermiyor, bu yüzden Wavo menüsü orada yok: buraya gelmek için Wavo’yu uygulamalardan yeniden açın. GNOME’da AppIndicator uzantısı bunları gösterir."
+msgstr ""
+"Masaüstü tepsi simgelerini göstermiyor, bu yüzden Wavo menüsü orada yok: "
+"buraya gelmek için Wavo’yu uygulamalardan yeniden açın. GNOME’da "
+"AppIndicator uzantısı bunları gösterir."
 
 #. Translators: a download's time left: "2m 5s left".
 #: src/window/setup.rs
@@ -2575,7 +2605,9 @@ msgstr "{time} kaldı"
 msgid ""
 "Hold a key, speak, let go — the text lands where you type.\n"
 "Wavo needs these to work. Come back here if something stops."
-msgstr "Bir tuşu basılı tutun, konuşun, bırakın — metin yazdığınız yere gelir.\nWavo’nun çalışması için bunlar gerekli. Bir şey durursa buraya dönün."
+msgstr ""
+"Bir tuşu basılı tutun, konuşun, bırakın — metin yazdığınız yere gelir.\n"
+"Wavo’nun çalışması için bunlar gerekli. Bir şey durursa buraya dönün."
 
 #: src/window/setup.rs
 msgid "Paste into other apps"
