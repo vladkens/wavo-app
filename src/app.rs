@@ -1610,6 +1610,7 @@ impl window::Shell for AppShell {
     }
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.export.clone());
+    let other = self.import.clone();
     spawn("export", move || {
       let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Exporting the history");
       user_initiated();
@@ -1625,7 +1626,7 @@ impl window::Shell for AppShell {
           Transfer::Failed(format!("{e:#}"))
         }
       };
-      *state.lock().unwrap() = Some(end);
+      ended(&state, end, &other);
       // A delete of the saved history may wait for it.
       if let Err(e) = handle.request(Request::Transferred) {
         warn!("export: {e}");
@@ -1647,6 +1648,7 @@ impl window::Shell for AppShell {
     }
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.import.clone());
+    let other = self.export.clone();
     spawn("import", move || {
       let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Importing a history");
       user_initiated();
@@ -1662,7 +1664,7 @@ impl window::Shell for AppShell {
           Transfer::Failed(format!("{e:#}"))
         }
       };
-      *state.lock().unwrap() = Some(end);
+      ended(&state, end, &other);
       if let Err(e) = handle.request(Request::Transferred) {
         warn!("import: {e}");
       }
@@ -1724,6 +1726,19 @@ fn begin<T>(state: &Mutex<Option<Transfer<T>>>) -> bool {
 
   *state = Some(Transfer::Running { done: 0, total: 0 });
   true
+}
+
+/// A transfer's `end` into `state`: what the list says, the `other`'s that ended before gone.
+fn ended<T, U>(
+  state: &Mutex<Option<Transfer<T>>>,
+  end: Transfer<T>,
+  other: &Mutex<Option<Transfer<U>>>,
+) {
+  *state.lock().unwrap() = Some(end);
+  let mut other = other.lock().unwrap();
+  if !matches!(*other, Some(Transfer::Running { .. })) {
+    *other = None;
+  }
 }
 
 /// A transfer's progress into `state`, redrawing the window at most every 100 ms.
@@ -1845,6 +1860,21 @@ fn a_target_moves_by_what_both_told() {
   assert!(!GuiOutput::moved(&here, &busy));
   assert!(GuiOutput::moved(&here, &at(8, Ok(None))), "another app");
   assert!(GuiOutput::moved(&None, &None), "Wayland");
+}
+
+/// The list says how the transfer that ended last went: an import's end drops the export's
+/// before it, not one still running.
+#[cfg(test)]
+#[test]
+fn the_last_transfer_to_end_is_said() {
+  let export: Mutex<Option<Export>> = Mutex::new(Some(Transfer::Done(("a.zip".into(), 1))));
+  let import: Mutex<Option<Import>> = Mutex::new(Some(Transfer::Running { done: 0, total: 0 }));
+  ended(&import, Transfer::Failed("bad zip".into()), &export);
+  assert_eq!(*export.lock().unwrap(), None);
+  assert_eq!(*import.lock().unwrap(), Some(Transfer::Failed("bad zip".into())));
+  *export.lock().unwrap() = Some(Transfer::Running { done: 1, total: 2 });
+  ended(&import, Transfer::Failed("bad zip".into()), &export);
+  assert_eq!(*export.lock().unwrap(), Some(Transfer::Running { done: 1, total: 2 }));
 }
 
 /// A dictation into this process's window is its own; where the OS tells no pid (Wayland), as
