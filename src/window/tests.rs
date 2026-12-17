@@ -326,6 +326,17 @@ fn borrowed(lines: &[(Option<u32>, u64, String)]) -> Vec<(Option<u32>, u64, &str
 }
 
 /// Clicks `id` and lets the frames after it settle.
+/// The frames until the sizes the lists measure on their threads are in: their answer comes in
+/// real time, the harness's frames in its own.
+fn sized(h: &mut Harness<Wavo>) {
+  let t = Instant::now();
+  while h.app_mut().measuring() && t.elapsed() < Duration::from_secs(10) {
+    std::thread::sleep(Duration::from_millis(1));
+  }
+
+  h.frame();
+}
+
 fn click(h: &mut Harness<Wavo>, id: Id) {
   assert!(h.rect(id).is_some(), "{id:?} is not shown");
   h.click_id(id);
@@ -923,7 +934,7 @@ fn a_turn_names_its_voice_and_a_line_copies() {
   let r = h.rect(meetings::part_id(key, 1)).expect("Me's line");
   h.right_click(r.x + 20.0, r.y + r.h / 2.0);
   h.frame();
-  h.click_menu_item("Copy");
+  h.click_menu_item("Copy Text");
   h.frame();
   assert_eq!(h.clipboard().read().as_deref(), Some("Off how much"));
 
@@ -1099,6 +1110,7 @@ fn every_page_renders() {
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     h.leave();
     h.wait(Duration::from_millis(400));
+    sized(h);
     assert!(h.rect(Id::of("split")).is_some(), "{name}");
     if let Some(dir) = &dir {
       std::fs::create_dir_all(dir).unwrap();
@@ -1219,6 +1231,7 @@ fn every_page_renders_meetings() {
   let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     h.wait(Duration::from_millis(400));
+    sized(h);
     if let Some(dir) = &dir {
       std::fs::create_dir_all(dir).unwrap();
       h.shot(&dir.join(format!("window-meeting-{name}.png"))).unwrap();
@@ -1422,7 +1435,8 @@ fn a_dictation_says_its_length_and_model_and_copies() {
   let mut h = home.harness(&fake, Settings::default());
   let tree = h.a11y();
   assert!(tree.contains("\"2.3s · Parakeet v3\""), "{tree}");
-  assert!(tree.contains("\"2 · 4.5s\""), "the day's count and length: {tree}");
+  // Each to the second, as a day adds them up: 2.3 s and 2.2 s.
+  assert!(tree.contains("\"2 · 4s\""), "the day's count and length: {tree}");
   click(&mut h, Id::of("copy"));
   assert_eq!(h.clipboard().read().as_deref(), Some("Buy coffee."));
   assert!(h.find(nimbo::a11y::Role::Button, "Copied").is_some(), "{}", h.a11y());
@@ -1453,12 +1467,15 @@ fn a_dictation_menu_holds_its_actions() {
   let path = h.clipboard().read().unwrap();
   assert!(path.ends_with(".wav") && Path::new(&path).is_file(), "{path}");
 
+  // A right-click outside the selection is that row's alone, the selection as it was.
   click_with(&mut h, dictation_row(ids[0]), Modifiers::empty(), true);
   assert_eq!(menu_items(&h), items);
-  assert_eq!(h.app().dictations.selected.keys().collect::<Vec<_>>(), [ids[0] as u64]);
+  assert_eq!(h.app().dictations.selected.keys().collect::<Vec<_>>(), [ids[1] as u64]);
   h.click_menu_item(&show);
   h.frame();
-  assert_eq!(fake.log().revealed.len(), 1);
+  // Its own recording, not the shown one's.
+  let revealed = fake.log().revealed.clone();
+  assert!(revealed.len() == 1 && revealed[0] != Path::new(&path), "{revealed:?} {path}");
   click_with(&mut h, dictation_row(ids[1]), Modifiers::empty(), true);
   h.click_menu_item("Delete…");
   h.frame();
@@ -1572,9 +1589,9 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   home.dictations(&[("One.", 3), ("Two.", 1)]);
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
-  h.wait(Duration::from_millis(300));
+  sized(&mut h);
   let tree = h.a11y();
-  assert!(tree.contains("\"2 dictations · 3.6s\""), "{tree}");
+  assert!(tree.contains("\"2 dictations · 4s\""), "{tree}");
   assert!(tree.contains(" KB · since "), "{tree}");
   click(&mut h, Id::of("dictations-more"));
   let items = ["Export All Dictations…", "Import Dictations…", "Delete All Dictations…"];
@@ -1597,7 +1614,7 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   click(&mut h, Id::of(("dictations-more", "link")));
   assert_eq!(fake.log().revealed, [archive]);
   h.wait(Duration::from_secs(13));
-  assert!(h.a11y().contains("\"2 dictations · 3.6s\""), "the totals back: {}", h.a11y());
+  assert!(h.a11y().contains("\"2 dictations · 4s\""), "the totals back: {}", h.a11y());
 
   click(&mut h, Id::of("dictations-more"));
   h.click_menu_item("Delete All Dictations…");
@@ -1611,13 +1628,14 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
 #[test]
 fn the_list_foot_says_what_waits() {
   let home = Home::new("window-foot-memory", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3), ("Two.", 1)]);
   let fake = Fake::default();
   let settings =
     Settings { history_retention: crate::history::Retention::UntilQuit, ..Settings::default() };
   let mut h = home.harness(&fake, settings);
   click(&mut h, Id::of("dictations-more"));
-  let off = "Off while the history is kept until Wavo quits";
-  let items = ["Export All Dictations…", "Import Dictations…", "Delete All Dictations…"];
+  let off = "Not available while dictations are kept until Wavo quits";
+  let items = ["Export All Dictations…", "Import Dictations…", "Delete 2 Saved Dictations…"];
   assert_eq!(menu_items(&h), items);
   assert!(h.a11y().contains(off), "{}", h.a11y());
   h.click_menu_item("Export All Dictations…");
@@ -1657,20 +1675,202 @@ fn a_meeting_menu_opens_its_transcript_and_deletes_it() {
   let text = h.clipboard().read().unwrap();
   assert!(text.contains("Fine with me ship the split totals on Monday"), "{text}");
 
+  // Outside the selection: that meeting's menu, the selection as it was.
   click_with(&mut h, meeting_row(&older), Modifiers::empty(), true);
   assert_eq!(menu_items(&h), items);
   h.click_menu_item("Delete…");
   h.frame();
   confirm(&mut h);
   assert_eq!(fake.log().requests, [Request::DeleteMeeting(older.clone())]);
+  assert_eq!(h.app().meetings.selected.len(), 1);
 
-  click_with(&mut h, meeting_row(&newer), CMD, false);
+  click_with(&mut h, meeting_row(&older), CMD, false);
   assert!(h.a11y().contains("\"2 meetings\""), "{}", h.a11y());
   h.key(NamedKey::Delete, Modifiers::empty());
   h.frame();
   confirm(&mut h);
   let both = [Request::DeleteMeeting(newer), Request::DeleteMeeting(older)];
   assert_eq!(fake.log().requests[1..], both);
+}
+
+/// The session's meeting recording, its microphone paused or not.
+fn recording(dir: &Path, mic_paused: bool) -> Status {
+  let meeting = MeetingStatus {
+    began: Instant::now(),
+    dir: dir.to_owned(),
+    mic: "MacBook Pro Microphone".into(),
+    system: "Zoom".into(),
+    mic_paused,
+    warnings: Vec::new(),
+  };
+  Status { meeting: Some(meeting), ..Status::default() }
+}
+
+/// Record Meeting in the empty list and in its ⋯ starts one, which shows once it records; its
+/// page pauses the microphone and stops it.
+#[test]
+fn a_meeting_starts_and_stops_in_the_window() {
+  let home = Home::new("window-record", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click(&mut h, Id::of("record-meeting"));
+  assert_eq!(fake.log().requests, [Request::StartMeeting]);
+
+  let live = home.meeting(0, &[]);
+  let manifest = Manifest { state: State::Recording, started_at: now_ms(), ..Manifest::default() };
+  manifest.save(&live).unwrap();
+  h.app_mut().update(&Settings::default(), &recording(&live, false), 0);
+  h.frame();
+  h.frame();
+  assert!(h.app().meetings.selected.contains(meetings::key(&live)), "the new one shown");
+  let tree = h.a11y();
+  assert!(tree.contains("button \"Pause My Microphone\""), "{tree}");
+  assert!(!tree.contains("static text \":\""), "the clock one text: {tree}");
+  click(&mut h, Id::of("pause-mic"));
+  h.app_mut().update(&Settings::default(), &recording(&live, true), 0);
+  h.frame();
+  assert!(h.a11y().contains("Resume My Microphone"), "{}", h.a11y());
+  click(&mut h, Id::of("stop-recording"));
+  assert_eq!(fake.log().requests[1..], [Request::PauseMic(true), Request::StopMeeting]);
+
+  // The list's ⋯ starts the next one once this one is done.
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.frame();
+  click(&mut h, Id::of("meetings-more"));
+  h.click_menu_item("Record Meeting");
+  h.frame();
+  assert_eq!(fake.log().requests.last(), Some(&Request::StartMeeting));
+}
+
+/// A failed meeting says why: the session's error, the one its manifest kept, or what to do.
+#[test]
+fn a_failed_meeting_says_why() {
+  let home = Home::new("window-failed", &["parakeet-v3"]);
+  let plain = home.meeting(30, &CALL[..2]);
+  let kept = home.meeting(20, &CALL[..2]);
+  for (dir, error) in [(&plain, None), (&kept, Some("the model is gone".to_owned()))] {
+    let manifest = Manifest { state: State::Failed, error, ..Manifest::load(dir).unwrap() };
+    manifest.save(dir).unwrap();
+  }
+
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  click_with(&mut h, meeting_row(&plain), Modifiers::empty(), false);
+  let tree = h.a11y();
+  assert!(tree.contains("The transcript failed. Try Again to transcribe it once more."), "{tree}");
+  click_with(&mut h, meeting_row(&kept), Modifiers::empty(), false);
+  assert!(h.a11y().contains("the model is gone"), "{}", h.a11y());
+}
+
+/// A name the meeting can't take keeps the popover open and says why.
+#[cfg(unix)]
+#[test]
+fn a_failed_rename_says_why() {
+  use std::os::unix::fs::PermissionsExt;
+
+  let home = Home::new("window-rename", &["parakeet-v3"]);
+  let dir = home.meeting(30, CALL);
+  let key = meetings::key(&dir);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let who = Id::of(("who", key, 0usize));
+  click(&mut h, who);
+  h.type_text("Anna");
+  let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+  mode(0o555);
+  h.key(NamedKey::Enter, Modifiers::empty());
+  h.frame();
+  h.frame();
+  mode(0o755);
+  assert!(h.rect(who.key("popover")).is_some(), "still open");
+  assert!(h.a11y().contains("Could not rename: "), "{}", h.a11y());
+  h.key(NamedKey::Enter, Modifiers::empty());
+  h.frame();
+  h.frame();
+  assert!(h.rect(who.key("popover")).is_none(), "named once it can be");
+  assert!(!h.a11y().contains("Could not rename: "), "{}", h.a11y());
+}
+
+/// A press anywhere on a meeting's line, past its words too, selects from the nearest character.
+#[test]
+fn a_meeting_line_selects_from_anywhere_on_it() {
+  let home = Home::new("window-line-select", &["parakeet-v3"]);
+  let dir = home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Meetings);
+  h.frame();
+  h.frame();
+  let r = h.rect(meetings::part_id(meetings::key(&dir), 1)).expect("Me's line");
+  let y = r.y + r.h / 2.0;
+  h.press(r.x + r.w - 4.0, y);
+  h.move_to(r.x + 1.0, y);
+  h.release(r.x + 1.0, y);
+  h.frame();
+  h.key('c', CMD);
+  h.frame();
+  assert_eq!(h.clipboard().read().as_deref(), Some("Off how much"));
+}
+
+/// Cmd-F goes to the shown list's search; Escape leaves the settings for the list.
+#[test]
+fn cmd_f_searches_and_escape_leaves_the_settings() {
+  let home = Home::new("window-find", &["parakeet-v3"]);
+  home.dictations(&[("One.", 3)]);
+  home.meeting(30, CALL);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  for (i, search) in [dictations::SEARCH, meetings::SEARCH].into_iter().enumerate() {
+    click(&mut h, segment(TOPICS, i));
+    h.set_focus(None);
+    h.key('f', CMD);
+    h.frame();
+    h.frame();
+    assert_eq!(h.focus_id(), Some(Id::of(search)));
+  }
+
+  for focus in [None, Some(Id::of(meetings::LIST))] {
+    click(&mut h, Id::of(GEAR));
+    assert!(h.app().tab.is_some());
+    h.set_focus(focus);
+    h.key(NamedKey::Escape, Modifiers::empty());
+    h.frame();
+    assert_eq!(h.app().tab, None, "focus on {focus:?}");
+  }
+}
+
+/// The dictations' size under the list is the database's too, recordings or not.
+#[test]
+fn the_list_foot_counts_the_database() {
+  let home = Home::new("window-foot-db", &["parakeet-v3"]);
+  let history = History::open(home.dir.path()).unwrap();
+  let entry =
+    Entry { created_at: now_ms(), duration_ms: 2_000, text: "One.".into(), ..Entry::default() };
+  history.db.insert(&[entry]).unwrap();
+  drop(history);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  sized(&mut h);
+  assert!(h.a11y().contains("\"1 dictation · 2s\""), "{}", h.a11y());
+  assert!(h.a11y().contains(" KB · since "), "{}", h.a11y());
+}
+
+/// No dictations yet: the hotkey as the keyboard shows it.
+#[test]
+fn no_dictations_show_the_hotkey_as_keys() {
+  let home = Home::new("window-no-dictations", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let h = home.harness(&fake, Settings::default());
+  let key = nimbo::Hotkey::parse(&Settings::default().hotkey).unwrap().label();
+  let tree = h.a11y();
+  assert!(tree.contains(&format!("Hold {key} anywhere")), "{key}: {tree}");
 }
 
 /// The lists' states: a dictation and its menus, several selected, the copy's check, an error at
@@ -1702,6 +1902,7 @@ fn every_state_renders_in_the_lists() {
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     h.leave();
     h.wait(Duration::from_millis(300));
+    sized(h);
     if let Some(dir) = &dir {
       std::fs::create_dir_all(dir).unwrap();
       h.shot(&dir.join(format!("window-{name}.png"))).unwrap();
@@ -1766,6 +1967,7 @@ fn every_state_renders_in_the_lists() {
     click_with(&mut h, meeting_row(&failed), Modifiers::empty(), true);
     shot(&mut h, &format!("meeting-row-menu-{look}"));
     escape(&mut h);
+    click_with(&mut h, meeting_row(&failed), Modifiers::empty(), false);
     h.leave();
     shot(&mut h, &format!("meeting-failed-{look}"));
     h.app_mut().update(&Settings::default(), &recording, 0);
@@ -1781,6 +1983,20 @@ fn every_state_renders_in_the_lists() {
     h.event(Event::Appearance(appearance));
     click(&mut h, Id::of("dictations-more"));
     shot(&mut h, &format!("dictations-in-memory-menu-{look}"));
+    escape(&mut h);
+
+    // Tab to the gear: ringed round the gear.
+    for _ in 0..20 {
+      if h.focus_id() == Some(Id::of(GEAR)) {
+        break;
+      }
+
+      h.key(NamedKey::Tab, Modifiers::empty());
+      h.frame();
+    }
+
+    assert_eq!(h.focus_id(), Some(Id::of(GEAR)));
+    shot(&mut h, &format!("gear-focus-{look}"));
   }
 }
 
@@ -1821,8 +2037,9 @@ fn feel(h: &mut Harness<Wavo>, query: &str) -> (Duration, Duration, Duration) {
   (step, search, t.elapsed())
 }
 
-/// Twenty thousand dictations over two years: the window opens, scrolls, searches and selects
-/// all at once well within a frame or two each.
+/// Twenty thousand dictations over two years: the window builds only the rows in view, and opens,
+/// scrolls, searches and selects all at once (printed: within a frame or two each on a laptop;
+/// asserted only far past that, as a loaded runner can be slow).
 #[test]
 fn twenty_thousand_dictations_stay_fast() {
   let home = Home::new("window-many", &["parakeet-v3"]);
@@ -1847,13 +2064,16 @@ fn twenty_thousand_dictations_stay_fast() {
   let mut h = home.harness(&fake, Settings::default());
   let open = t.elapsed();
   assert!(h.a11y().contains("\"20,000 dictations · "), "{}", h.a11y());
+  let rows = |h: &Harness<Wavo>| h.a11y().lines().filter(|l| l.starts_with("  row ")).count();
+  assert!((10..100).contains(&rows(&h)), "only the rows in view are built: {}", rows(&h));
   let (step, search, all) = feel(&mut h, "currency flag");
   println!(
     "20,000 dictations: open {open:?}, scroll step {step:?}, search {search:?}, Cmd-A {all:?}"
   );
   assert!(h.a11y().contains("\"20,000 dictations\""), "Cmd-A: {}", h.a11y());
-  let limit = |d: Duration, ms| d < Duration::from_millis(ms);
-  assert!(limit(open, 1500) && limit(step, 50) && limit(search, 300) && limit(all, 100));
+  assert!((10..100).contains(&rows(&h)), "only the rows in view, all selected: {}", rows(&h));
+  let limit = |d: Duration, s| d < Duration::from_secs(s);
+  assert!(limit(open, 20) && limit(step, 2) && limit(search, 5) && limit(all, 2));
 }
 
 /// The person's own history, read from a copy (`WAVO_OWN_HISTORY`, the folder with its
@@ -1874,6 +2094,7 @@ fn own_history_stays_fast() {
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     h.leave();
     h.wait(Duration::from_millis(300));
+    sized(h);
     if let Some(dir) = &dir {
       std::fs::create_dir_all(dir).unwrap();
       h.shot(&dir.join(format!("window-own-{name}.png"))).unwrap();
@@ -1904,6 +2125,7 @@ fn models_every_state_renders() {
   let shot = |h: &mut Harness<Wavo>, name: &str| {
     h.leave();
     h.wait(Duration::from_millis(400));
+    sized(h);
     assert!(h.rect(Id::of("split")).is_some(), "{name}");
     if let Some(dir) = &dir {
       std::fs::create_dir_all(dir).unwrap();

@@ -37,7 +37,7 @@ pub(super) const RECOMMENDED: &str = "parakeet-ultra";
 /// The model wavo measures speeds against.
 const BASELINE: &str = "whisper-turbo";
 pub(super) const LIST: &str = "models";
-const SEARCH: &str = "model-search";
+pub(super) const SEARCH: &str = "model-search";
 const LANG: &str = "model-lang";
 /// A fold's key in the list, past every model's ([model_key]).
 const FOLD: u64 = 1 << 32;
