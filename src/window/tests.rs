@@ -12,7 +12,7 @@ use nimbo::{Appearance, CMD, Event, Harness, Locale, Menu, Modifiers, NamedKey};
 use super::*;
 use crate::audio::Transport;
 use crate::engine::{Turn, Word};
-use crate::history::{Entry, local_time, now_ms};
+use crate::history::{Entry, RECORDINGS_DIR, local_time, now_ms};
 use crate::meeting::{Manifest, State};
 use crate::session::MeetingStatus;
 use crate::testing::TempDir;
@@ -37,6 +37,7 @@ struct Log {
   opened: Vec<PathBuf>,
   revealed: Vec<PathBuf>,
   urls: Vec<String>,
+  no_tray: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -153,6 +154,10 @@ impl Shell for Fake {
 
   fn open_url(&self, url: &str) {
     self.log().urls.push(url.to_owned());
+  }
+
+  fn no_tray(&self) -> Option<String> {
+    self.log().no_tray.clone()
   }
 }
 
@@ -387,6 +392,37 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
   h.app_mut().models.lang = Some(lang);
   h.frame();
   h.frame();
+}
+
+/// The footer says when this copy doesn't update itself and offers the check in every other state
+/// but a check running; the folder link shows the recordings.
+#[test]
+fn the_footer_says_what_the_updater_does() {
+  let home = Home::new("window-footer", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let said = h.text(Id::of("update-state"));
+  assert_eq!(said, Some("This copy of Wavo doesn’t update itself."));
+  assert!(h.rect(Id::of("updates")).is_none(), "nothing to check");
+
+  for (state, check) in [
+    (updater::State::Idle, true),
+    (updater::State::Checking, false),
+    (updater::State::UpToDate, true),
+    (updater::State::Failed(None, "offline".into()), true),
+  ] {
+    fake.log().update = Some(state.clone());
+    h.redraw();
+    h.frame();
+    assert_eq!(h.rect(Id::of("updates")).is_some(), check, "{state:?}");
+  }
+
+  click(&mut h, Id::of("updates"));
+  assert_eq!(fake.log().checks, 1);
+  click(&mut h, Id::of("reveal-data"));
+  assert_eq!(fake.log().revealed, [home.dir.path().join(RECORDINGS_DIR)]);
 }
 
 /// A click on a row selects it and uses nothing; Use uses the model, and nothing moves.
@@ -682,26 +718,69 @@ fn a_search_opens_a_meeting_at_the_line() {
   assert!(r.y > 0.0 && r.y + r.h < h.size().h, "in view: {r:?}");
 }
 
-/// At first launch Setup asks for what is missing: a click on Allow… asks the system.
+/// At first launch Setup asks for what is missing: a click on Allow… asks the system, Open
+/// Settings… once the system won't ask again; System Audio and pasting too, on macOS.
 #[test]
 fn setup_asks_for_what_is_missing() {
   let home = Home::new("window-setup", &[]);
   let fake = Fake::default();
-  fake.log().access = Some(Access {
+  let none = Access {
     accessibility: false,
     needs_admin: false,
     microphone: Grant::NotDetermined,
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
-  });
+  };
+  fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::Setup));
   h.frame();
+  let label = |h: &Harness<Wavo>, label| h.a11y().contains(&format!("button \"{label}\""));
+  assert!(label(&h, "Allow…"), "{}", h.a11y());
   click(&mut h, Id::of("allow-microphone"));
-  assert_eq!(fake.log().allowed, [Pane::Microphone]);
+  let mut allowed = vec![Pane::Microphone];
+  if cfg!(target_os = "macos") {
+    click(&mut h, Id::of("allow-paste"));
+    click(&mut h, Id::of("allow-system-audio"));
+    allowed.extend([Pane::Accessibility, Pane::SystemAudio]);
+  }
+
+  assert_eq!(fake.log().allowed, allowed);
   click(&mut h, Id::of("setup-download"));
   assert_eq!(fake.log().downloads.len(), 1, "the recommended model");
+
+  // Said no to: the system's pane.
+  fake.log().access = Some(Access { microphone: Grant::Denied, ..none });
+  h.app_mut().refresh();
+  h.frame();
+  assert!(label(&h, "Open Settings…"), "{}", h.a11y());
+  assert!(h.rect(Id::of("no-tray")).is_none());
+  fake.log().no_tray = Some("no StatusNotifierItem host".into());
+  h.frame();
+  assert!(h.rect(Id::of("no-tray")).is_some(), "the desktop shows no tray icon");
+}
+
+/// A Mac account that isn't an administrator can't allow pasting: no button, and a single key,
+/// which needs it, is no shortcut that works; Try it says so under the key.
+#[test]
+fn setup_says_what_an_administrator_must_do() {
+  let home = Home::new("window-setup-admin", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let access = fake.access();
+  fake.log().access = Some(Access { accessibility: false, needs_admin: true, ..access });
+  let mut h = home.harness(&fake, Settings { hotkey: "fn".into(), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Setup));
+  h.frame();
+  if cfg!(target_os = "macos") {
+    assert!(h.rect(Id::of("allow-paste")).is_none(), "nothing to click");
+  }
+
+  let note = h.text(Id::of("try-note")).unwrap_or_default();
+  assert!(note.starts_with("A single key needs Accessibility"), "{note}");
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.frame();
+  assert!(h.rect(Id::of("try-note")).is_none(), "⌥Space works");
 }
 
 /// The pages and their states; with `WAVO_SHOTS` set (`make shots`), written there as
@@ -784,6 +863,27 @@ fn every_page_renders() {
     h.app_mut().show(Page::Meetings);
     h.frame();
     shot(&mut h, &format!("no-meetings-{look}"));
+
+    // Not an administrator, the microphone said no to, a single key, no tray icon.
+    let fake = Fake::default();
+    fake.log().access = Some(Access {
+      accessibility: false,
+      needs_admin: true,
+      microphone: Grant::Denied,
+      system_audio: Grant::Granted,
+      secure_input: false,
+      clipboard_unread: false,
+    });
+    fake.log().no_tray = Some("no StatusNotifierItem host".into());
+    let settings = Settings { hotkey: "fn".into(), ..Settings::default() };
+    let mut h = home.harness(&fake, settings);
+    h.event(Event::Appearance(appearance));
+    h.app_mut().show(Page::Settings(Tab::Setup));
+    h.frame();
+    shot(&mut h, &format!("setup-blocked-{look}"));
+    h.app_mut().show(Page::Settings(Tab::General));
+    h.frame();
+    shot(&mut h, &format!("general-no-updates-{look}"));
   }
 }
 
@@ -812,6 +912,8 @@ fn every_text_on_every_page_is_marked() {
   let fake = Fake::default();
   let mut allowed = not_translated(&dictations);
   allowed.push(nimbo::paths::display(home.hub.root()));
+  // The folder Show in Finder shows, as its help.
+  allowed.push(nimbo::paths::display(&home.dir.path().join(RECORDINGS_DIR)));
   let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
   let mut found = Vec::new();
   let mut h = home.harness(&fake, Settings::default());

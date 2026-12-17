@@ -28,7 +28,8 @@ use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
 use nimbo::tray::Tray;
 use nimbo::{
-  Alert, ButtonRole, Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t,
+  Alert, Binding, ButtonRole, Cx, Event, Frame, Hotkey, Locale, Main, Menu, Proxy, Ui, Window,
+  autostart, input_source, t,
 };
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
@@ -94,12 +95,15 @@ struct App {
   home: PathBuf,
   hub: Hub,
   update: Option<Update>,
-  window: Option<Window<Wavo>>,
+  window: Option<Window<Keyed>>,
   downloads: Downloads,
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
-  // The models downloaded, as the menu last opened.
+  // The models downloaded and the microphones, as the menu last opened.
   found: Vec<Found>,
+  pick: Pick,
+  devices: Vec<audio::Device>,
+  lid_closed: bool,
   /// What the window reads: one connection on the main thread, besides the session's, to the
   /// history it uses.
   history: Option<Rc<History>>,
@@ -282,6 +286,9 @@ fn start(
     export: Arc::default(),
     import: Arc::default(),
     found: Vec::new(),
+    pick: Pick::default(),
+    devices: audio::devices(),
+    lid_closed: audio::lid_closed(),
     history,
     in_memory,
     accessibility: false,
@@ -314,10 +321,12 @@ fn start(
     proxy().post(|_| _ = with_app(App::update_tick));
   }
 
-  // Nothing is asked at launch: General's buttons ask. Never at a launch at login.
+  // Nothing is asked at launch: Setup's buttons ask. Never at a launch at login. Where the desktop
+  // shows no tray icon, the window is the only way in.
   let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
   let missing = !app.accessibility && !needs_admin() || app.mic() != Access::Granted || no_model;
+  let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -403,6 +412,12 @@ fn shutdown() {
 
 fn chosen(main: &mut Main, action: Action) {
   match action {
+    Action::Mic(i) => _ = with_app(|app| app.choose_mic(i)),
+    Action::Model(name) => {
+      info!("model {name} chosen in the menu");
+      with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
+    }
+    Action::CopyLast => _ = with_app(App::copy_last),
     Action::Update => open_update(main),
     Action::RecordMeeting => {
       _ = with_app(|app| {
@@ -414,7 +429,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
     Action::Warning(Warn::FailedMeeting(i)) => failed_meeting(main, i),
-    Action::Warning(Warn::Download | Warn::Model) => {
+    Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
       open_window(main, Some(Page::Settings(Tab::Models)))
     }
     Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
@@ -431,7 +446,13 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
-    Action::MeetingTime | Action::Warning(Warn::Status) => {}
+    Action::Header
+    | Action::MicNote
+    | Action::ModelChosen
+    | Action::NoModels
+    | Action::MeetingTime
+    | Action::MeetingNote
+    | Action::Warning(Warn::Status) => {}
   }
 }
 
@@ -503,7 +524,7 @@ fn allow_paste() {
 fn open_window(main: &mut Main, page: Option<Page>) {
   let open = with_app(|app| app.window.clone()).flatten().filter(Window::is_open);
   if let Some(w) = open {
-    w.with(|wavo| {
+    w.with(|Keyed(wavo)| {
       if let Some(page) = page {
         wavo.show(page);
       }
@@ -543,9 +564,10 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     wavo.show(page);
   }
 
-  let w = main.open(&window::config(), wavo);
+  let w = main.open(&window::config(), Keyed(wavo));
   // The shortcut recorder may have paused the hotkey.
   w.on_close(|_| {
+    KEYED.store(false, Ordering::Release);
     with_app(|app| {
       app.window = None;
       app.hotkeys.pause(false);
@@ -567,6 +589,11 @@ fn allow(pane: Pane) {
       with_window(Wavo::access_changed);
     }
     Pane::Microphone if permissions::microphone() == Access::NotDetermined => request_microphone(),
+    // Setup's Allow…: the pane lists the app only once the system asked.
+    Pane::SystemAudio if permissions::system_audio() == Access::NotDetermined => {
+      with_app(|app| app.asked_system_audio = true);
+      request_system_audio();
+    }
     _ => {
       if let Err(e) = permissions::open_pane(pane) {
         warn!("open {pane:?}: {e}");
@@ -598,6 +625,21 @@ fn needs_admin() -> bool {
   false
 }
 
+/// The system's prompt for other apps' sound; the menu and the window hear the answer.
+fn request_system_audio() {
+  info!("asking for system audio access");
+  permissions::request_system_audio(|granted| {
+    info!("system audio access {}", if granted { "granted" } else { "denied" });
+    proxy().post(|_| {
+      with_app(|app| {
+        app.system_audio = permissions::system_audio();
+        app.refresh();
+      });
+      with_window(Wavo::access_changed);
+    });
+  });
+}
+
 fn request_microphone() {
   info!("asking for microphone access");
   permissions::request_microphone(|granted| {
@@ -607,6 +649,25 @@ fn request_microphone() {
       with_window(Wavo::access_changed);
     });
   });
+}
+
+/// Why the desktop shows no tray icon, as [look_at_tray] last found.
+static NO_TRAY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Asks the desktop whether it shows a tray icon (Linux: a D-Bus call); elsewhere it always does.
+fn look_at_tray() -> Option<String> {
+  let why = match cfg!(target_os = "linux") {
+    true => nimbo::tray::available().err().map(|e| e.to_string()),
+    false => None,
+  };
+  let was = std::mem::replace(&mut *NO_TRAY.lock().unwrap(), why.clone());
+  match &why {
+    Some(why) if was.is_none() => warn!("no tray icon: {why}"),
+    None if was.is_some() => info!("the tray icon shows"),
+    _ => {}
+  }
+
+  why
 }
 
 /// The person's Wavo, not a test or a build run with its own `WAVO_HOME`: only it writes the
@@ -658,11 +719,40 @@ fn with_window(f: impl FnOnce(&mut Wavo) + Send + 'static) {
   proxy().post(|_| {
     let Some(w) = with_app(|app| app.window.clone()).flatten() else { return };
     let mut f = Some(f);
-    w.with(|prefs| f.take().map(|f| f(prefs)));
+    w.with(|Keyed(wavo)| f.take().map(|f| f(wavo)));
     if let Some(f) = f.filter(|_| w.is_open()) {
       proxy().after(Duration::from_millis(50), |_| with_window(f));
     }
   });
+}
+
+/// The window's app, which tells [KEYED].
+struct Keyed(Wavo);
+
+/// The window has the keys: where the OS doesn't tell which app the person types in (Wayland), a
+/// dictation then goes to it ([GuiOutput::own]).
+static KEYED: AtomicBool = AtomicBool::new(false);
+
+impl nimbo::App for Keyed {
+  fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
+    if let Event::Focus(on) = ev {
+      KEYED.store(*on, Ordering::Release);
+    }
+
+    self.0.event(cx, ev)
+  }
+
+  fn keymap(&self) -> &[Binding] {
+    self.0.keymap()
+  }
+
+  fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
+    self.0.view(ui);
+  }
+
+  fn paint(&mut self, f: &mut Frame) {
+    self.0.paint(f);
+  }
 }
 
 /// The history saved in `home`, or the one in memory; `None` when it could not open.
@@ -778,7 +868,13 @@ impl App {
   }
 
   fn keep(&mut self, update: Update) {
+    let model = |u: &Option<Update>| u.as_ref().map(|u| u.settings.model.clone());
+    let chosen = model(&self.update);
     self.update = Some(update);
+    if model(&self.update) != chosen {
+      self.repick();
+    }
+
     self.install_staged();
     self.quit_when_idle();
     self.refresh();
@@ -944,17 +1040,7 @@ impl App {
     }
 
     self.asked_system_audio = true;
-    info!("asking for system audio access");
-    permissions::request_system_audio(|granted| {
-      info!("system audio access {}", if granted { "granted" } else { "denied" });
-      proxy().post(|_| {
-        with_app(|app| {
-          app.system_audio = permissions::system_audio();
-          app.refresh();
-        });
-        with_window(Wavo::access_changed);
-      });
-    });
+    request_system_audio();
   }
 
   /// Denied during the recording that asked: the HUD says so, as for a press without access.
@@ -974,6 +1060,8 @@ impl App {
   fn menu_opening(&mut self) {
     self.microphone = permissions::microphone();
     self.system_audio = permissions::system_audio();
+    self.devices = audio::devices();
+    self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
     self.read_models();
     self.refresh();
@@ -985,6 +1073,30 @@ impl App {
     if found != self.found {
       self.found = found;
       self.handle.check_model();
+    }
+
+    self.repick();
+  }
+
+  fn repick(&mut self) {
+    let query = self.update.as_ref().and_then(|u| u.settings.model.as_deref());
+    self.pick = Pick::new(&self.hub, query, &self.found);
+  }
+
+  fn copy_last(&mut self) {
+    let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
+    if let Some(last) = last.filter(|l| !l.text.is_empty()) {
+      SystemClipboard.write(last.text.as_str().into());
+    }
+  }
+
+  /// The menu's microphone `i`, as [App::refresh] listed them: the setting General shows.
+  fn choose_mic(&mut self, i: usize) {
+    let saved = self.update.as_ref().map(|u| u.settings.microphone.clone()).unwrap_or_default();
+    let (mics, _) = window::microphones(&self.devices, &saved, self.lid_closed);
+    if let Some((name, choice)) = mics.into_iter().nth(i) {
+      info!("microphone {name} chosen in the menu");
+      self.handle.edit_settings(move |s| s.microphone = choice);
     }
   }
 
@@ -1039,7 +1151,11 @@ impl App {
     }
 
     let updating = self.updater.lock().unwrap().showing().cloned();
-    let menu = menu::menu(&update.status, &warnings, updating.as_ref());
+    let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
+    let models = (&self.found[..], &self.pick, update.settings.follows_keyboard());
+    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
+    let menu =
+      menu::menu(hotkey.as_deref(), &update.status, &warnings, mics, models, updating.as_ref());
     if menu != self.menu {
       self.tray.set_menu(&menu);
       self.menu = menu;
@@ -1387,7 +1503,15 @@ impl window::Shell for AppShell {
     });
   }
 
+  /// Also the tray, again off the main thread: the desktop may show tray icons by now.
   fn access(&self) -> window::Access {
+    if cfg!(target_os = "linux") {
+      spawn("tray", || {
+        look_at_tray();
+        redraw();
+      });
+    }
+
     let accessibility = permissions::accessibility();
     window::Access {
       accessibility,
@@ -1508,6 +1632,10 @@ impl window::Shell for AppShell {
   fn check_updates(&self) {
     proxy().post(open_update);
   }
+
+  fn no_tray(&self) -> Option<String> {
+    NO_TRAY.lock().unwrap().clone()
+  }
 }
 
 /// The calling thread runs as the person's own action, not as background work: macOS gives it
@@ -1615,6 +1743,14 @@ impl TextOutput for GuiOutput {
   fn app(target: &Option<Focused>) -> Option<String> {
     target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
   }
+
+  /// This process by its pid; where the OS tells none (Wayland), the window has the keys.
+  fn own(&self, target: &Option<Focused>) -> bool {
+    match target {
+      Some(f) if f.pid != 0 => f.pid == std::process::id(),
+      _ => KEYED.load(Ordering::Acquire),
+    }
+  }
 }
 
 /// nimbo's reason as the session keeps it: the moved focus and a password field have their own.
@@ -1647,6 +1783,24 @@ fn a_target_moves_by_what_both_told() {
   assert!(!GuiOutput::moved(&here, &busy));
   assert!(GuiOutput::moved(&here, &at(8, Ok(None))), "another app");
   assert!(GuiOutput::moved(&None, &None), "Wayland");
+}
+
+/// A dictation into this process's window is its own; where the OS tells no pid (Wayland), as
+/// the window has the keys.
+#[cfg(test)]
+#[test]
+fn a_target_in_this_process_is_its_own() {
+  let at = |pid| {
+    let mut f = Focused::default();
+    f.pid = pid;
+    Some(f)
+  };
+  assert!(GuiOutput.own(&at(std::process::id())));
+  assert!(!GuiOutput.own(&at(std::process::id() + 1)));
+  for keyed in [true, false] {
+    KEYED.store(keyed, Ordering::Release);
+    assert_eq!((GuiOutput.own(&None), GuiOutput.own(&at(0))), (keyed, keyed));
+  }
 }
 
 #[cfg(all(test, target_os = "macos"))]
