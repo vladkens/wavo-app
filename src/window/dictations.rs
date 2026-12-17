@@ -14,10 +14,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use nimbo::{
-  Align, Button, ButtonRole, CMD, ContentMarginPlacement, ControlSize, FileDialog, Float, Icon, Id,
-  Item, Key, List, ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Shadow, Style,
-  TextAlignment, TextField, TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow,
-  mix, open, px, t, tn,
+  Align, Button, ButtonRole, CMD, ControlSize, FileDialog, Icon, Id, Item, Key, List,
+  ListConfiguration, ListStyle, Menu, NamedKey, Point, Selection, Style, TextAlignment, TextField,
+  TextStyle, ToolbarItemPlacement, Ui, Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub;
@@ -564,107 +563,90 @@ pub(super) enum Foot {
   Progress(String, Option<f32>),
 }
 
-/// How far a sidebar's floating foot ([list_foot]) keeps from its sides and bottom.
-const FOOT_INSET: f32 = 10.0;
+/// The foot's padding at each end, its ⋯ at the right, and the gap either side of its text.
+const FOOT_X: f32 = 8.0;
+const FOOT_GAP: f32 = 6.0;
 
-/// Where a list's room for its foot goes ([foot_room]): around its rows and its scrollbar.
-pub(super) const UNDER: ContentMarginPlacement = ContentMarginPlacement::Automatic;
-
-/// The capsule's id of the foot whose ⋯ is `more`.
-fn capsule_id(more: &str) -> Id {
-  Id::of((more, "capsule"))
+/// The foot's id under the list whose ⋯ is `more`.
+pub(super) fn foot_id(more: &str) -> Id {
+  Id::of((more, "foot-bar"))
 }
 
-/// The room a list leaves at its end for its floating foot, whose ⋯ is `more` ([list_foot]):
-/// the foot as this frame lays it out and its inset, so the last row scrolls clear of it.
-pub(super) fn foot_room(ui: &mut Ui, more: &str) -> f32 {
-  let id = capsule_id(more);
-  ui.settle(id);
-  ui.rect(id).map_or(40.0, |r| r.h) + FOOT_INSET
-}
-
-/// The foot's padding round its text and its ⋯: 16 before the text, 10 after the ⋯, whose
-/// button keeps 4 more round its icon; 6 over and under.
-const FOOT_PADS: [f32; 4] = [6.0, 10.0, 6.0, 16.0];
-const FOOT_GAP: f32 = 8.0;
-
-/// A progress bar's width in the foot.
-const FOOT_BAR: f32 = 160.0;
-
-/// A floating capsule over a list, as Telegram's bar: the menus' white, or a step above the dark
-/// sidebar, opaque; a hairline edge and a soft shadow. It takes clicks; the wheel goes through
-/// to the list under it.
-fn capsule(ui: &Ui) -> Style {
-  const INK: nimbo::Color = [0.0, 0.0, 0.0, 1.0];
-  let t = ui.theme();
-  let (fill, edge, shadow) = match t.scheme().is_dark() {
-    true => (mix(t.panel(), t.text(), 0.08), alpha(t.text(), 0.14), alpha(INK, 0.5)),
-    false => (t.menu(), alpha(INK, 0.1), alpha(INK, 0.12)),
-  };
-  let s = Style::new().bg(fill).radius(20.0).border(0.5, edge);
-  s.shadow(Shadow::new(2.0, 14.0, shadow)).wheel_through()
-}
-
-/// Over the bottom of a sidebar's list, floating in a capsule as wide as its content, centred,
-/// at most the sidebar less [FOOT_INSET] each side, that far over its bottom: its `foot`, the
-/// totals on one line where they fit, and the list's own ⋯ (`more`, its id) at its end; the
-/// list scrolls under it ([foot_room]). Where the ⋯'s menu opens when it was clicked, and
-/// whether the note's link was.
+/// Under a list, across the sidebar under a hairline: its `foot` centred in the sidebar, the
+/// totals on one line where they fit; the list's own ⋯ (`more`, its id) at the right, as much
+/// room at the left. Where the ⋯'s menu opens when it was clicked, and whether the note's link
+/// was.
 pub(super) fn list_foot(ui: &mut Ui, more: &str, foot: &Foot) -> (Option<Point>, bool) {
   let t = ui.theme();
   let small = TextStyle::new(t.font().size(11.0), t.secondary()).alignment(TextAlignment::Center);
   let (mut at, mut link) = (None, false);
 
-  // The room for the text in the capsule at its widest, as this frame lays the sidebar out.
-  let side = Id::of(super::SIDEBAR);
-  ui.settle(side);
+  // The room for the text, as this frame lays the foot out.
+  let id = foot_id(more);
+  ui.settle(id);
   let button = ui.rect(Id::of(more)).map_or(t.sizes().control_h(), |r| r.w);
-  let pads = FOOT_PADS[1] + FOOT_PADS[3] + FOOT_GAP + button + 2.0 * FOOT_INSET;
-  let room = ui.rect(side).map_or(0.0, |r| r.w - pads);
-  let one = match foot {
-    Foot::Lines(a, b) if !b.is_empty() => Some(format!("{a} · {b}")),
-    _ => None,
+  let room = ui.rect(id).map_or(0.0, |r| r.w - 2.0 * (FOOT_X + button + FOOT_GAP));
+  let totals = match foot {
+    Foot::Lines(a, b) => totals(ui, [a.as_str(), b.as_str()], room, small),
+    _ => vec![],
   };
-  let one = one.filter(|line| ui.measure(line, small) <= room);
 
-  let float = Float::parent().attach(UnitPoint::BOTTOM).anchor(UnitPoint::BOTTOM);
-  let wrap = Style::new().w(grow()).pads([0.0, FOOT_INSET, FOOT_INSET, FOOT_INSET]);
-  let s = capsule(ui).min_w(0.0).pads(FOOT_PADS).gap(FOOT_GAP);
-  ui.float(float).row(wrap.align(Align::Center, Align::End), |ui| {
-    ui.with_id(capsule_id(more)).row(s.align(Align::Start, Align::Center), |ui| {
-      let lines = Style::new().min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
-      ui.id((more, "foot")).col(lines, |ui| match foot {
-        Foot::Lines(..) if let Some(line) = &one => ui.text(line, small.line_limit(1)),
-        Foot::Lines(a, b) => {
-          ui.text(a, small.line_limit(1));
-          if !b.is_empty() {
-            ui.text(b, small.line_limit(1));
-          }
+  ui.el(Style::new().w(grow()).h(px(1.0)).bg(t.line()));
+  let s = Style::new().w(grow()).min_h(44.0).pads([6.0, FOOT_X, 6.0, FOOT_X]).gap(FOOT_GAP);
+  ui.with_id(id).row(s.align(Align::Start, Align::Center), |ui| {
+    ui.el(Style::new().w(px(button)));
+    let lines = Style::new().w(grow()).min_w(0.0).gap(1.0).align(Align::Center, Align::Center);
+    ui.id((more, "foot")).col(lines, |ui| match foot {
+      Foot::Lines(..) => {
+        for (i, line) in totals.iter().enumerate() {
+          ui.id((more, "line", i)).text(line, small.line_limit(1));
         }
-        Foot::Note { text, failed, link: l } => {
-          if *failed {
-            ui.help(text);
-          }
+      }
+      Foot::Note { text, failed, link: l } => {
+        if *failed {
+          ui.help(text);
+        }
 
-          ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
-          if let Some(l) = l {
-            let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
-            ui.col(s, |ui| {
-              link = ui.control_size(ControlSize::Small).id((more, "link")).link(l).clicked
-            });
-          }
+        ui.text(text, if *failed { small.color(t.danger()) } else { small }.line_limit(2));
+        if let Some(l) = l {
+          let s = Style::new().pads([1.0, 0.0, 0.0, 0.0]);
+          ui.col(s, |ui| {
+            link = ui.control_size(ControlSize::Small).id((more, "link")).link(l).clicked
+          });
         }
-        Foot::Progress(text, k) => {
-          ui.text(text, small.line_limit(1));
-          let bar = Style::new().w(px(FOOT_BAR)).min_w(0.0).pads([3.0, 0.0, 2.0, 0.0]);
-          ui.col(bar, |ui| ui.progress(*k));
-        }
-      });
-      let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
-      at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
+      }
+      Foot::Progress(text, k) => {
+        ui.text(text, small.line_limit(1));
+        ui.col(Style::new().w(grow()).pads([3.0, 0.0, 2.0, 0.0]), |ui| ui.progress(*k));
+      }
     });
+    let r = ui.help(t!("More").as_str()).id(more).icon_button(MORE);
+    at = r.clicked.then(|| ui.rect(r.id)).flatten().map(|b| Point::new(b.x, b.y + b.h + 4.0));
   });
   (at, link)
+}
+
+/// The totals' lines in `room`: all on one where they fit, else each of `lines` on its own, else
+/// their ` · `-parts as few to a line as fit.
+fn totals(ui: &mut Ui, lines: [&str; 2], room: f32, style: TextStyle) -> Vec<String> {
+  let lines = lines.into_iter().filter(|l| !l.is_empty());
+  let one = lines.clone().collect::<Vec<_>>().join(" · ");
+  if ui.measure(&one, style) <= room {
+    return vec![one];
+  }
+  if lines.clone().all(|l| ui.measure(l, style) <= room) {
+    return lines.map(str::to_string).collect();
+  }
+  let mut packed: Vec<String> = vec![];
+  for part in lines.flat_map(|l| l.split(" · ")) {
+    match packed.last_mut() {
+      Some(last) if ui.measure(&format!("{last} · {part}"), style) <= room => {
+        *last = format!("{last} · {part}")
+      }
+      _ => packed.push(part.to_string()),
+    }
+  }
+  packed
 }
 
 /// A Copy button's icon: a check for [COPIED_TIME] after a copy.
@@ -1030,9 +1012,8 @@ impl Wavo {
     let rows = List::new(entries.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
     let style = if grey { &GREY_ROWS } else { &ROWS };
-    let (meta, room) = (meta_style(ui), foot_room(ui, "dictations-more"));
-    let ui_list = ui.list_style(style).content_margins([0.0, 0.0, room, 0.0], UNDER);
-    let ui_list = ui_list.a11y_label(&t!("Dictations")).id(LIST);
+    let meta = meta_style(ui);
+    let ui_list = ui.list_style(style).a11y_label(&t!("Dictations")).id(LIST);
     let r = rows.row_style(row_style).show(ui_list, |ui, row| {
       let e = &entries[row.index];
       let working = status.retranscribing.contains(&e.id) || status.current == Some(e.id);

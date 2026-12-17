@@ -1833,8 +1833,10 @@ fn a_drag_anywhere_in_the_page_selects_the_text() {
   assert_eq!((a.min(b), a.max(b)), (0, "Pick the words from here to there.".len()));
 }
 
-/// Turns the wheel down at `pos` until what is under it is at its end.
-fn wheel_down(h: &mut Harness<Wavo>, pos: nimbo::Point) {
+/// Scrolls the list `id` down to its end.
+fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
+  let r = h.rect(id).unwrap();
+  let pos = nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0);
   let (delta, mods) = (nimbo::Point::new(0.0, -5_000.0), Modifiers::empty());
   let momentum = nimbo::Phase::None;
   for phase in [nimbo::Phase::Began, nimbo::Phase::Ended] {
@@ -1845,57 +1847,49 @@ fn wheel_down(h: &mut Harness<Wavo>, pos: nimbo::Point) {
   h.frame();
 }
 
-/// Scrolls the list `id` down to its end.
-fn scroll_to_end(h: &mut Harness<Wavo>, id: Id) {
-  let r = h.rect(id).unwrap();
-  wheel_down(h, nimbo::Point::new(r.x + r.w / 2.0, r.y + r.h / 3.0));
-}
-
-/// The lists' foot floats over their end in a capsule as wide as its text and ⋯, centred, 10
-/// over the sidebar's bottom: the rows go on under it, a click on it stays there, the wheel over
-/// it scrolls the list, and the last row scrolls clear of it. Wide enough, the totals are one
-/// line.
+/// The lists' foot: across the sidebar at its bottom, under the list, its text centred in the
+/// sidebar; the last row scrolls whole above it. Wide enough, the totals are one line.
 #[test]
-fn the_rows_scroll_clear_of_the_floating_foot() {
-  let home = Home::new("window-foot-float", &["parakeet-v3"]);
+fn the_foot_sits_under_the_list_its_text_centred() {
+  let home = Home::new("window-foot-flat", &["parakeet-v3"]);
   let ids = home.dictations(SPOKEN);
   let dirs: Vec<PathBuf> = (0..8).map(|i| home.meeting(30 + i * 20, CALL)).collect();
   let fake = Fake::default();
   let mut h = home.harness(&fake, Settings::default());
   let size = h.size();
   h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
-  h.frame();
-  h.frame();
   let lists = [
     (dictations::LIST, "dictations-more", dictation_row(ids[0])),
     (meetings::LIST, "meetings-more", meeting_row(&dirs[7])),
   ];
   for (i, (list, more, last)) in lists.into_iter().enumerate() {
-    // The totals' size read: the capsule as wide as it stays.
+    // The totals' size read: the foot's text as it stays.
     click(&mut h, segment(TOPICS, i));
     sized(&mut h);
-    let (side, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(Id::of((more, "capsule"))).unwrap());
-    let (left, right) = (foot.x - side.x, side.x + side.w - foot.x - foot.w);
-    assert!((left - right).abs() < 1.0 && left > 15.0, "centred, its own width: {foot:?}");
-    assert!((360.0 - foot.y - foot.h - 10.0).abs() < 0.5, "10 over the bottom: {foot:?}");
-    assert!(side.y + side.h > foot.y + foot.h, "the list goes on under it: {side:?} {foot:?}");
-    assert!(h.rect(last).is_none_or(|r| r.y + r.h > foot.y), "{more}: rows under it");
-
-    // A click on it reaches no row; the wheel over it scrolls the list.
-    let chosen = |h: &Harness<Wavo>| {
-      let keys = |s: &nimbo::Selection| s.keys().collect::<Vec<_>>();
-      (keys(&h.app().dictations.selected), keys(&h.app().meetings.selected), h.app().tab)
-    };
-    let before = chosen(&h);
-    let at = nimbo::Point::new(foot.x + 6.0, foot.y + foot.h / 2.0);
-    h.click(at.x, at.y);
-    h.frame();
-    assert_eq!(chosen(&h), before, "{more}: the click stayed on it");
-    wheel_down(&mut h, at);
-    assert!(h.scroll(Id::of(list)).unwrap().offset.y > 0.0, "{more}: scrolled");
+    let side = h.rect(Id::of(TOPICS)).unwrap().w + 2.0 * INSET;
+    let (rows, foot) = (h.rect(Id::of(list)).unwrap(), h.rect(dictations::foot_id(more)).unwrap());
+    assert!((foot.y + foot.h - 360.0).abs() < 0.5, "{more}: at the bottom: {foot:?}");
+    assert!(rows.y + rows.h <= foot.y, "{more}: under the list: {rows:?} {foot:?}");
+    assert!(foot.x == 0.0 && (foot.w - side).abs() < 0.5, "{more}: across: {foot:?} {side}");
+    let line = h.rect(Id::of((more, "line", 0))).unwrap();
+    let mid = line.x + line.w / 2.0;
+    assert!((mid - side / 2.0).abs() <= 1.0, "{more}: centred: {line:?} {side}");
+    assert!(h.rect(last).is_none_or(|r| r.y + r.h > rows.y + rows.h), "{more}: rows below");
+    scroll_to_end(&mut h, Id::of(list));
     let row = h.rect(last).unwrap();
-    assert!(row.y + row.h <= foot.y, "{more}: the last row clears it: {row:?} {foot:?}");
+    assert!(row.y + row.h <= foot.y, "{more}: the last row above it: {row:?} {foot:?}");
   }
+
+  // As narrow as the sidebar gets: each line whole, none cut short by the ⋯'s room.
+  h.app_mut().side = 0.0;
+  h.resize(nimbo::Size::new(680.0, 360.0), 2.0);
+  sized(&mut h);
+  let foot = h.rect(dictations::foot_id("meetings-more")).unwrap();
+  let more = h.rect(Id::of("meetings-more")).unwrap();
+  let room = foot.w - 2.0 * (8.0 + more.w + 6.0);
+  let lines = (0..).map_while(|i| h.rect(Id::of(("meetings-more", "line", i))));
+  let lines: Vec<_> = lines.collect();
+  assert!(lines.len() >= 2 && lines.iter().all(|r| r.w < room), "{room} {lines:?}");
 
   // As wide as the sidebar gets: the totals on one line.
   h.app_mut().side = 1.0;
@@ -2299,14 +2293,6 @@ fn every_state_renders_in_the_lists() {
     shot(&mut h, &format!("dictations-search-{look}"));
     h.app_mut().dictations.search.clear();
     h.set_focus(Some(Id::of(dictations::LIST)));
-    h.frame();
-    // A short window: the rows under the foot, then the last one clear of it.
-    let size = h.size();
-    h.resize(nimbo::Size::new(size.w, 360.0), 2.0);
-    shot(&mut h, &format!("dictations-short-{look}"));
-    scroll_to_end(&mut h, Id::of(dictations::LIST));
-    shot(&mut h, &format!("dictations-end-{look}"));
-    h.resize(size, 2.0);
     h.frame();
 
     h.app_mut().show(Page::Meetings);
