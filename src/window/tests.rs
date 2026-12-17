@@ -7,7 +7,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nimbo::harness::mac_titlebar;
-use nimbo::{Appearance, CMD, Event, Harness, Locale, Menu, Modifiers, NamedKey};
+use nimbo::{Appearance, CMD, Event, Harness, Locale, Menu, Modifiers, NamedKey, Rect};
+use shipo::Release;
 
 use super::*;
 use crate::audio::Transport;
@@ -31,6 +32,7 @@ struct Log {
   autostarts: Vec<bool>,
   update: Option<updater::State>,
   checks: usize,
+  acts: Vec<updater::Act>,
   export: Option<Export>,
   import: Option<Import>,
   exported: Vec<PathBuf>,
@@ -146,6 +148,10 @@ impl Shell for Fake {
 
   fn check_updates(&self) {
     self.log().checks += 1;
+  }
+
+  fn update(&self, act: updater::Act) {
+    self.log().acts.push(act);
   }
 
   fn has_neural_engine(&self) -> bool {
@@ -749,8 +755,9 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
   h.frame();
 }
 
-/// The footer has the version alone when this copy doesn't update itself, and offers the check in
-/// every other state but a check running; GitHub opens the source.
+/// The foot is one line: the version, which asks for the About window, beside it the updater's
+/// calm states, Check for Updates while idle, nothing of an update to act on (the plate's); the
+/// version alone when this copy doesn't update itself; GitHub opens the source.
 #[test]
 fn the_footer_says_what_the_updater_does() {
   let home = Home::new("window-footer", &["parakeet-v3"]);
@@ -758,25 +765,160 @@ fn the_footer_says_what_the_updater_does() {
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
+  let (version, state, check) = (Id::of("version"), Id::of("update-state"), Id::of("updates"));
   // A copy that doesn't update itself: the version alone.
-  assert!(h.rect(Id::of("update-state")).is_none() && h.rect(Id::of("updates")).is_none());
+  assert!(h.rect(state).is_none() && h.rect(check).is_none());
 
-  for (state, check) in [
-    (updater::State::Idle, true),
-    (updater::State::Checking, false),
-    (updater::State::UpToDate, true),
-    (updater::State::Failed(None, "offline".into()), true),
+  let r = || Release::test("1.2.0");
+  for (update, said, link) in [
+    (updater::State::Idle, None, true),
+    (updater::State::Checking, Some("Checking…"), false),
+    (updater::State::UpToDate, Some("Up to date"), false),
+    (updater::State::Available(r()), None, false),
+    (updater::State::Downloading(r(), 42), None, false),
+    (updater::State::Restarting(r()), None, false),
+    (updater::State::Failed(None, "offline".into()), None, false),
+    (updater::State::Relaunched("the swap failed".into()), None, false),
   ] {
-    fake.log().update = Some(state.clone());
+    fake.log().update = Some(update.clone());
     h.redraw();
     h.frame();
-    assert_eq!(h.rect(Id::of("updates")).is_some(), check, "{state:?}");
+    assert_eq!((h.text(state), h.rect(check).is_some()), (said, link), "{update:?}");
+    // One line: the version, the state and the links side by side.
+    let mid = |id| h.rect(id).map(|r: Rect| (r.y + r.h / 2.0).round());
+    let line = [version, Id::of(("link", "source")), Id::of(("link", "coffee"))].map(mid);
+    assert!(line.iter().all(|y| y.is_some() && *y == line[0]), "{update:?}: {line:?}");
+    if said.is_some() || link {
+      assert_eq!(mid(if link { check } else { state }), line[0], "{update:?}");
+    }
   }
 
-  click(&mut h, Id::of("updates"));
+  fake.log().update = Some(updater::State::Idle);
+  h.redraw();
+  h.frame();
+  click(&mut h, check);
   assert_eq!(fake.log().checks, 1);
   click(&mut h, Id::of(("link", "source")));
   assert_eq!(fake.log().urls, ["https://github.com/vladkens/wavo-app"]);
+}
+
+/// The foot's one line fits the narrowest window in every language, Check for Updates its
+/// longest: the links whole, side by side; only a dev build's long version gives way.
+#[test]
+fn the_footer_fits_the_narrowest_window() {
+  let home = Home::new("window-footer-narrow", &["parakeet-v3"]);
+  let fake = Fake::default();
+  fake.log().update = Some(updater::State::Idle);
+  let mut h = home.harness(&fake, Settings::default());
+  let w = SIDE_MIN + DETAIL_MIN;
+  h.resize(nimbo::Size::new(w, 600.0), 2.0);
+  h.app_mut().show(Page::Settings(Tab::General));
+  let small = nimbo::Font::ui(11.0);
+  for (tag, _) in crate::LANGUAGES {
+    h.set_locale(Locale::Tag(tag), crate::LOCALES);
+    h.frame();
+    h.frame();
+    if let Some(dir) = std::env::var_os("FOOT_SHOTS") {
+      h.shot(&PathBuf::from(dir).join(format!("foot-narrow-{tag}.png"))).unwrap();
+    }
+
+    let line = (Id::of("version"), format!("Wavo {}", crate::VERSION));
+    let links = [
+      (Id::of("updates"), t!("Check for Updates").to_string()),
+      (Id::of(("link", "source")), "GitHub".to_owned()),
+      (Id::of(("link", "coffee")), t!("Buy Me a Coffee").to_string()),
+    ];
+    let mut rects = vec![];
+    for (id, text) in std::iter::once(&line).chain(&links) {
+      let r = h.rect(*id).unwrap_or_else(|| panic!("{tag}: {id:?}"));
+      let whole = r.w + 0.5 >= h.measure(text, small);
+      assert!(whole || (*id == line.0 && crate::VERSION.contains('-')), "{tag}: {text} cut");
+      rects.push(r);
+    }
+
+    assert!(rects[0].x >= SIDE_MIN && rects[3].x + rects[3].w <= w, "{tag}: {rects:?}");
+    for pair in rects.windows(2) {
+      assert!(pair[0].x + pair[0].w <= pair[1].x, "{tag}: {rects:?}");
+    }
+  }
+}
+
+/// An update to act on is a plate over General's settings: the app's icon, what goes on, the
+/// download's percent, the reason a failure gives in its ⓘ, and its one step, which goes to the
+/// updater as the update's window's would; none in the calm states.
+#[test]
+fn the_update_plate_says_what_goes_on() {
+  let home = Home::new("window-plate", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  let (plate, step, notes) = (Id::of("update-plate"), Id::of("plate-step"), Id::of("plate-notes"));
+  let set = |h: &mut Harness<Wavo>, update: Option<updater::State>| {
+    fake.log().update = update;
+    h.redraw();
+    h.frame();
+  };
+  let calm = [updater::State::Idle, updater::State::Checking, updater::State::UpToDate];
+  for update in calm.map(Some).into_iter().chain([None]) {
+    set(&mut h, update.clone());
+    assert!(h.rect(plate).is_none(), "{update:?}");
+  }
+
+  let r = || Release::test("1.2.0");
+  let mut noted = r();
+  noted.notes = Some("https://github.com/vladkens/wavo-app/releases/tag/v1.2.0".into());
+  let mic = |h: &Harness<Wavo>| h.rect(Id::of("mic-row")).unwrap().y;
+  for (update, title, button, why) in [
+    (updater::State::Available(noted), "Wavo v1.2.0 is available", Some("Update"), None),
+    (updater::State::Downloading(r(), 42), "Downloading Wavo v1.2.0…", None, None),
+    (updater::State::Restarting(r()), "Wavo restarts to update", None, None),
+    (
+      updater::State::Failed(Some(r()), "no space left".into()),
+      "The update failed",
+      Some("Try Again"),
+      Some("No space left"),
+    ),
+    (
+      updater::State::Failed(None, "offline".into()),
+      "Couldn’t check for updates",
+      Some("Try Again"),
+      Some("Offline"),
+    ),
+    (
+      updater::State::Relaunched("the swap failed".into()),
+      "The update failed",
+      Some("Try Again"),
+      Some("The swap failed"),
+    ),
+  ] {
+    set(&mut h, Some(update.clone()));
+    let at = h.rect(plate).unwrap_or_else(|| panic!("{update:?}: no plate"));
+    assert!(at.y + at.h < mic(&h), "{update:?}: over the settings");
+    assert!(h.find(Role::StaticText, title).is_some(), "{update:?}: {}", h.a11y());
+    let shown = h.rect(step).and_then(|_| h.find(Role::Button, button?)).map(|b| b.name);
+    assert_eq!(shown.as_deref(), button, "{update:?}");
+    let info = h.rect(Id::of("update-plate").key("info"));
+    assert_eq!(info.is_some(), why.is_some(), "{update:?}");
+    if let Some(why) = why {
+      assert!(h.a11y().contains(why), "{update:?}: {}", h.a11y());
+    }
+  }
+
+  // Its steps go to the updater.
+  set(&mut h, Some(updater::State::Downloading(r(), 42)));
+  assert_eq!(h.text(Id::of("plate-percent")), Some("42%"));
+  assert!(!h.find_all(Role::ProgressIndicator).is_empty());
+  let mut noted = r();
+  noted.notes = Some("https://github.com/vladkens/wavo-app/releases/tag/v1.2.0".into());
+  set(&mut h, Some(updater::State::Available(noted)));
+  click(&mut h, notes);
+  click(&mut h, step);
+  set(&mut h, Some(updater::State::Available(r())));
+  assert!(h.rect(notes).is_none(), "no notes, no link");
+  set(&mut h, Some(updater::State::Failed(Some(r()), "no space left".into())));
+  click(&mut h, step);
+  assert_eq!(fake.log().acts, [updater::Act::Notes, updater::Act::Install, updater::Act::Retry]);
 }
 
 /// A click on a row selects it and uses nothing; Use uses the model, and nothing moves.

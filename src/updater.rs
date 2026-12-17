@@ -416,7 +416,7 @@ fn view(ui: &mut Ui, state: &State) -> Option<Act> {
 }
 
 /// An error's text as a sentence: its first letter capital.
-fn sentence(s: &str) -> String {
+pub fn sentence(s: &str) -> String {
   let mut chars = s.chars();
   chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
