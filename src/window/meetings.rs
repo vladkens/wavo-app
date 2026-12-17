@@ -884,26 +884,18 @@ impl Wavo {
     self.meeting_act(ui, act);
   }
 
-  /// The meeting's day and time over the other side's app and its length, the length last.
+  /// The meeting's day and time over the other side's app, the model that transcribed it (as
+  /// the Models tab names it) and its length, the length last, as a dictation's: "Zoom ·
+  /// Parakeet v3 · 55s".
   fn meeting_title(&self, ui: &mut Ui) {
     let Some(l) = self.meetings.shown() else { return };
     let m = &l.manifest;
     let when = local_time(m.started_at).map(Local::hm).unwrap_or_default();
     let title = format!("{}, {when}", day_title(date_of(m.started_at), now_ms()));
-    let mut sub = length(m.duration_ms);
-    if !m.tracks.them.device.is_empty() {
-      sub = t!("{app} · {length}", app = m.tracks.them.device, length = sub);
-    }
-
-    // The model it is transcribed by, as the Models tab names it.
-    if let Some(model) = &m.model {
-      let model = hub::lookup(model).map_or_else(|_| model.clone(), pretty);
-      // Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
-      // Parakeet v3".
-      sub = t!("{text} · {model}", text = sub, model);
-    }
-
-    title_block(ui, &title, &sub);
+    let model = m.model.as_ref().map(|id| hub::lookup(id).map_or_else(|_| id.clone(), pretty));
+    let app = Some(m.tracks.them.device.clone()).filter(|a| !a.is_empty());
+    let sub: Vec<String> = app.into_iter().chain(model).chain([length(m.duration_ms)]).collect();
+    title_block(ui, &title, &sub.join(" · "));
   }
 
   /// Several selected: how many, how long, and Copy and Delete for all of them.

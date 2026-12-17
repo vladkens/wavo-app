@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:29+0200\n"
+"POT-Creation-Date: 2026-12-17 06:35+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -2219,18 +2219,6 @@ msgid "Wavo quit while recording it. Finish transcribes what was recorded."
 msgstr ""
 "O Wavo foi encerrado durante a gravação. “Concluir” transcreve o que foi "
 "gravado."
-
-#: src/window/meetings.rs
-#, rust-format
-msgid "{app} · {length}"
-msgstr "{app} · {length}"
-
-#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
-#. Parakeet v3".
-#: src/window/meetings.rs
-#, rust-format
-msgid "{text} · {model}"
-msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format

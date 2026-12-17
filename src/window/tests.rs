@@ -2194,7 +2194,7 @@ fn a_meeting_is_transcribed_again_by_a_chosen_model() {
   h.app_mut().history_done(&req);
   h.frame();
   h.frame();
-  assert!(h.a11y().contains("· GigaAM v3\""), "{}", h.a11y());
+  assert!(h.a11y().contains("· GigaAM v3 · "), "the model before the length: {}", h.a11y());
   click(&mut h, Id::of("more"));
   let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
   assert_eq!(again_items(&menu), checked("GigaAM v3"));

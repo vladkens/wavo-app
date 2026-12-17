@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:29+0200\n"
+"POT-Creation-Date: 2026-12-17 06:35+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -2174,18 +2174,6 @@ msgstr "转写失败。点按“重试”可再次转写。"
 #: src/window/meetings.rs
 msgid "Wavo quit while recording it. Finish transcribes what was recorded."
 msgstr "Wavo 在录制时退出了。“完成”会转写已录制的内容。"
-
-#: src/window/meetings.rs
-#, rust-format
-msgid "{app} · {length}"
-msgstr "{app} · {length}"
-
-#. Translators: a meeting's subtitle and the model that transcribed it: "Zoom · 55s ·
-#. Parakeet v3".
-#: src/window/meetings.rs
-#, rust-format
-msgid "{text} · {model}"
-msgstr "{text} · {model}"
 
 #: src/window/meetings.rs
 #, rust-format
