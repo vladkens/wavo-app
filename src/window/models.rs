@@ -1089,7 +1089,7 @@ impl Wavo {
       });
       let Some(m) = model else { return };
       let (label, does) = match &state {
-        _ if self.dictates(m) => (t!("In Use"), None),
+        _ if self.on_disk(m) && self.dictates(m) => (t!("In Use"), None),
         _ if self.on_disk(m) => (t!("Use"), Some(Act::Use(m))),
         Some(Download::Running { .. } | Download::Preparing) => {
           (t!("Stop"), Some(Act::Stop(vec![m])))

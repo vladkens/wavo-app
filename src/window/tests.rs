@@ -1547,6 +1547,26 @@ fn add_model_downloads_a_file_as_wavos_downloads() {
   assert_eq!(fake.log().downloads, [m.name, m.name], "Retry");
 }
 
+/// A file a keyboard layout's row names but that is not on disk downloads from Add Model.
+#[test]
+fn add_model_downloads_a_file_a_layout_names() {
+  let home = Home::new("window-add-layout", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let m = dev_model(DEV_FILES[1]);
+  let rows = [("ru".to_owned(), Some(m.name.to_owned()))].into();
+  let language = crate::settings::KEYBOARD.into();
+  let mut h =
+    home.harness(&fake, Settings { language, keyboard_models: rows, ..Settings::default() });
+  add_model(&mut h, DEV_LINK);
+  h.key(NamedKey::Enter, Modifiers::empty());
+  fake.log().check = Some(dev_found());
+  h.frame();
+  assert_eq!(found_button(&h, DEV_FILES[1]).as_deref(), Some("Download"), "{}", h.a11y());
+  click(&mut h, Id::of(("found", DEV_FILES[1])).key("act"));
+  assert_eq!(fake.log().downloads, [m.name]);
+  assert_eq!(found_button(&h, DEV_FILES[1]).as_deref(), Some("Stop"));
+}
+
 /// A custom model on disk is listed first under every language it knows, marked Custom with its
 /// repository on hover, said as based on wavo's model; Use uses it by its custom name, as
 /// General's Model does; its menu shows it on Hugging Face and deletes it once it's not in use;
