@@ -29,8 +29,9 @@ const LONG_MS: u64 = 60_000;
 const NO_MIC_MS: u64 = 5000;
 /// A voice that speaks less than this in all, and less than [STRAY_SHARE] of "Them", is the
 /// diarizer's slip, not someone: a word split off another's turn ("Can you hear" / "me? Yup").
+/// wavo's rule, which drops them itself from 0.10; a meeting's turns from before keep them.
 const STRAY_MS: u64 = 5000;
-const STRAY_SHARE: f64 = 0.05;
+const STRAY_SHARE: f64 = 0.02;
 
 /// The settings the transcript follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
