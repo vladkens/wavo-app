@@ -437,6 +437,7 @@ fn chosen(main: &mut Main, action: Action) {
       with_window(Wavo::show_waiting);
     }
     Action::Open => open_window(main, None),
+    Action::MeetingTime => open_window(main, Some(Page::Meetings)),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
     Action::Warning(Warn::Accessibility | Warn::Microphone) => {
@@ -453,7 +454,6 @@ fn chosen(main: &mut Main, action: Action) {
     | Action::MicNote
     | Action::ModelChosen
     | Action::NoModels
-    | Action::MeetingTime
     | Action::MeetingNote
     | Action::Warning(Warn::Status) => {}
   }

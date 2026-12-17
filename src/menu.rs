@@ -46,7 +46,7 @@ pub enum Action {
   /// Pause My Microphone turned on, or off again; also `wavo-app meeting pause-mic` and
   /// `resume-mic`: "Me" records silence, or the microphone again.
   PauseMic(bool),
-  /// How long the meeting has been recording.
+  /// How long the meeting has been recording: opens it in the window.
   MeetingTime,
   /// How far the meeting's transcription is.
   MeetingNote,
@@ -292,7 +292,7 @@ pub fn menu(
   (found, pick, keyboard): (&[Found], &Pick, bool),
   update: Option<&State>,
 ) -> Menu<Action> {
-  let title = format!("{} {}", crate::INFO.name(), crate::VERSION);
+  let title = format!("{} {}", crate::INFO.name(), version());
   let state = state(status);
   let header = [Some(title.as_str()), hotkey, state.as_deref()].into_iter().flatten();
   let header = header.collect::<Vec<_>>().join(" · ");
@@ -311,7 +311,7 @@ pub fn menu(
   match &status.meeting {
     None => items.push(Item::button(Action::RecordMeeting, &t!("Record Meeting"))),
     Some(m) => items.extend([
-      Item::button(Action::MeetingTime, &meeting_time(m)).enabled(false),
+      Item::button(Action::MeetingTime, &meeting_time(m)),
       Item::button(Action::StopMeeting, &t!("Stop Recording")),
       Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
     ]),
@@ -434,12 +434,17 @@ fn state(status: &Status) -> Option<String> {
   Some(state.to_string())
 }
 
-/// `● Recording 12:05`, above Stop Recording; Pause My Microphone's check says when the
-/// microphone is paused.
+/// `🔴 Recording 12:05`, above Stop Recording, the dot red as the HUD's: a menu's text takes no
+/// colour, an emoji keeps its own. Pause My Microphone's check says when the microphone is paused.
 fn meeting_time(m: &MeetingStatus) -> String {
   let time = clock(m.began.elapsed());
   // Translators: the menu's line while a meeting records, with its time so far.
-  t!("● Recording {time}", time).to_string()
+  format!("🔴 {}", t!("Recording {time}", time))
+}
+
+/// `v0.5.0`, the release a build comes from: the header has no room for a dev build's commit.
+fn version() -> &'static str {
+  crate::VERSION.split('-').next().unwrap_or(crate::VERSION)
 }
 
 /// `12:34`, or `1:02:13` from an hour on.
@@ -543,7 +548,7 @@ mod tests {
     let mut s = Status::default();
     let items = plain(&s, &[], Some(&State::Idle));
     let want = [
-      (Some(Action::Header), format!("Wavo {}", crate::VERSION)),
+      (Some(Action::Header), format!("Wavo {}", version())),
       (None, String::new()),
       (Some(Action::RecordMeeting), "Record Meeting".to_owned()),
       (None, String::new()),
@@ -614,13 +619,8 @@ mod tests {
     let mics = (&devices[..], &wave, false);
     let pick = Pick::default();
     let items = menu(Some("⌥Space"), &s, &list, mics, (&[], &pick, false), None).items().to_vec();
-    // The header as long as the build's version lets it be (a dirty build's runs longer).
-    let header = format!("Wavo {} · ⌥Space · Recording…", crate::VERSION);
-    let label = items[0].label();
-    match header.chars().count() <= LABEL {
-      true => assert_eq!(*label, header),
-      false => assert!(label.starts_with("Wavo v") && label.contains("⌥Space"), "{label}"),
-    }
+    // The release's version, whole: a dev build's commit and -dirty would cut the state off.
+    assert_eq!(items[0].label(), format!("Wavo {} · ⌥Space · Recording…", version()));
     assert_eq!(
       (items[1].label(), items[9].label()),
       ("⚠︎ Allow Accessibility…", "Download a Speech Model…")
@@ -819,17 +819,16 @@ mod tests {
     assert_eq!(got, [(Warn::Status, "No sound from other apps for 2 minutes", false)]);
     let want = [(Action::StopMeeting, false), (Action::PauseMic(true), false)];
     assert_eq!(meeting(&items(&s, &list)), want);
-    // On top, under the warnings: the time, disabled, then the two.
+    // On top, under the warnings: the time, which opens the meeting, then the two.
     let got = items(&s, &list);
     assert_eq!(
       labels(&got[3..6]),
       [
-        (Some(Action::MeetingTime), "● Recording 1:05".into()),
+        (Some(Action::MeetingTime), "🔴 Recording 1:05".into()),
         (Some(Action::StopMeeting), "Stop Recording".into()),
         (Some(Action::PauseMic(true)), "Pause My Microphone".into()),
       ]
     );
-    assert!(!got[3].is_enabled(), "the time");
     assert_eq!(state(&s), None, "the header has no meeting");
     assert_eq!(icon(&s, &list), Icon::Meeting, "over the warning");
     s.state = Phase::Recording;
