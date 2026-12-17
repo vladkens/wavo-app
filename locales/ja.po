@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Japanese\n"
@@ -1276,7 +1276,7 @@ msgid "Close"
 msgstr "閉じる"
 
 #: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/permissions.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "再試行"
 
@@ -2510,18 +2510,6 @@ msgstr "台湾華語と英語"
 msgid "Ukrainian and English"
 msgstr "ウクライナ語と英語"
 
-#: src/window/models.rs src/window/permissions.rs
-msgid "Download"
-msgstr "ダウンロード"
-
-#: src/window/models.rs
-msgid "Use"
-msgstr "使用"
-
-#: src/window/models.rs
-msgid "In Use"
-msgstr "使用中"
-
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
 msgstr ""
@@ -2551,12 +2539,24 @@ msgid "{text} · in use when done"
 msgstr "{text} · 完了後に使用"
 
 #: src/window/models.rs
-msgid " · no punctuation"
-msgstr " · 句読点なし"
-
-#: src/window/models.rs
 msgid "Runs on the Apple Neural Engine"
 msgstr "Apple Neural Engineで動作"
+
+#: src/window/models.rs
+msgid "Retry Download"
+msgstr "ダウンロードを再試行"
+
+#: src/window/models.rs src/window/permissions.rs
+msgid "Download"
+msgstr "ダウンロード"
+
+#: src/window/models.rs
+msgid "In Use"
+msgstr "使用中"
+
+#: src/window/models.rs
+msgid "Use"
+msgstr "使用"
 
 #: src/window/models.rs
 msgid "Other models"
@@ -2586,16 +2586,6 @@ msgid_plural "{n} more"
 msgstr[0] "ほか{n}個"
 
 #: src/window/models.rs
-msgid "Without punctuation"
-msgstr "句読点なし"
-
-#: src/window/models.rs
-#, rust-format
-msgid "{n} more, they write lowercase"
-msgid_plural "{n} more, they write lowercase"
-msgstr[0] "ほか{n}個（小文字のみ）"
-
-#: src/window/models.rs
 #, rust-format
 msgid "{n} on disk"
 msgid_plural "{n} on disk"
@@ -2622,14 +2612,6 @@ msgstr "音声入力が終わるまで使用中"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "モデルのページ"
-
-#: src/window/models.rs
-msgid "Stop Download"
-msgstr "ダウンロードを停止"
-
-#: src/window/models.rs
-msgid "Retry Download"
-msgstr "ダウンロードを再試行"
 
 #: src/window/models.rs
 #, rust-format
@@ -2679,6 +2661,10 @@ msgstr "使用中の{model}は残ります。"
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "使用中の{models}と{last}は残ります。"
+
+#: src/window/models.rs
+msgid "Writes in lowercase, without punctuation"
+msgstr "小文字のみ、句読点なしで書き起こします"
 
 #: src/window/models.rs
 msgid "Stop the Download"

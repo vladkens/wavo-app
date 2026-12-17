@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -1276,7 +1276,7 @@ msgid "Close"
 msgstr "Закрыть"
 
 #: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/permissions.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "Повторить"
 
@@ -2544,18 +2544,6 @@ msgstr "Тайваньский мандаринский и английский"
 msgid "Ukrainian and English"
 msgstr "Украинский и английский"
 
-#: src/window/models.rs src/window/permissions.rs
-msgid "Download"
-msgstr "Загрузить"
-
-#: src/window/models.rs
-msgid "Use"
-msgstr "Использовать"
-
-#: src/window/models.rs
-msgid "In Use"
-msgstr "Используется"
-
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
 msgstr "Модели пока нет. Загрузите рекомендуемую, чтобы начать диктовать."
@@ -2583,12 +2571,24 @@ msgid "{text} · in use when done"
 msgstr "{text} · выбрана"
 
 #: src/window/models.rs
-msgid " · no punctuation"
-msgstr " · без знаков препинания"
-
-#: src/window/models.rs
 msgid "Runs on the Apple Neural Engine"
 msgstr "Работает на Apple Neural Engine"
+
+#: src/window/models.rs
+msgid "Retry Download"
+msgstr "Повторить загрузку"
+
+#: src/window/models.rs src/window/permissions.rs
+msgid "Download"
+msgstr "Загрузить"
+
+#: src/window/models.rs
+msgid "In Use"
+msgstr "Используется"
+
+#: src/window/models.rs
+msgid "Use"
+msgstr "Использовать"
 
 #: src/window/models.rs
 msgid "Other models"
@@ -2624,18 +2624,6 @@ msgstr[1] "Ещё {n} модели"
 msgstr[2] "Ещё {n} моделей"
 
 #: src/window/models.rs
-msgid "Without punctuation"
-msgstr "Без знаков препинания"
-
-#: src/window/models.rs
-#, rust-format
-msgid "{n} more, they write lowercase"
-msgid_plural "{n} more, they write lowercase"
-msgstr[0] "Ещё {n} модель, пишет строчными"
-msgstr[1] "Ещё {n} модели, пишут строчными"
-msgstr[2] "Ещё {n} моделей, пишут строчными"
-
-#: src/window/models.rs
 #, rust-format
 msgid "{n} on disk"
 msgid_plural "{n} on disk"
@@ -2666,14 +2654,6 @@ msgstr "Используется до конца диктовки"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "Страница модели"
-
-#: src/window/models.rs
-msgid "Stop Download"
-msgstr "Остановить загрузку"
-
-#: src/window/models.rs
-msgid "Retry Download"
-msgstr "Повторить загрузку"
 
 #: src/window/models.rs
 #, rust-format
@@ -2733,6 +2713,10 @@ msgstr "{model} используется и останется."
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "{models} и {last} используются и останутся."
+
+#: src/window/models.rs
+msgid "Writes in lowercase, without punctuation"
+msgstr "Пишет строчными буквами, без знаков препинания"
 
 #: src/window/models.rs
 msgid "Stop the Download"

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1265,7 +1265,7 @@ msgid "Close"
 msgstr "关闭"
 
 #: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/permissions.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "重试"
 
@@ -2478,18 +2478,6 @@ msgstr "台湾华语和英语"
 msgid "Ukrainian and English"
 msgstr "乌克兰语和英语"
 
-#: src/window/models.rs src/window/permissions.rs
-msgid "Download"
-msgstr "下载"
-
-#: src/window/models.rs
-msgid "Use"
-msgstr "使用"
-
-#: src/window/models.rs
-msgid "In Use"
-msgstr "使用中"
-
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
 msgstr "还没有模型。下载推荐的模型即可开始听写。"
@@ -2517,12 +2505,24 @@ msgid "{text} · in use when done"
 msgstr "{text} · 完成后使用"
 
 #: src/window/models.rs
-msgid " · no punctuation"
-msgstr " · 无标点"
-
-#: src/window/models.rs
 msgid "Runs on the Apple Neural Engine"
 msgstr "在 Apple Neural Engine 上运行"
+
+#: src/window/models.rs
+msgid "Retry Download"
+msgstr "重试下载"
+
+#: src/window/models.rs src/window/permissions.rs
+msgid "Download"
+msgstr "下载"
+
+#: src/window/models.rs
+msgid "In Use"
+msgstr "使用中"
+
+#: src/window/models.rs
+msgid "Use"
+msgstr "使用"
 
 #: src/window/models.rs
 msgid "Other models"
@@ -2552,16 +2552,6 @@ msgid_plural "{n} more"
 msgstr[0] "另有 {n} 个"
 
 #: src/window/models.rs
-msgid "Without punctuation"
-msgstr "无标点"
-
-#: src/window/models.rs
-#, rust-format
-msgid "{n} more, they write lowercase"
-msgid_plural "{n} more, they write lowercase"
-msgstr[0] "另有 {n} 个，输出全为小写"
-
-#: src/window/models.rs
 #, rust-format
 msgid "{n} on disk"
 msgid_plural "{n} on disk"
@@ -2588,14 +2578,6 @@ msgstr "使用中，直到听写结束"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "模型页面"
-
-#: src/window/models.rs
-msgid "Stop Download"
-msgstr "停止下载"
-
-#: src/window/models.rs
-msgid "Retry Download"
-msgstr "重试下载"
 
 #: src/window/models.rs
 #, rust-format
@@ -2645,6 +2627,10 @@ msgstr "{model} 正在使用，将保留。"
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "{models} 和 {last} 正在使用，将保留。"
+
+#: src/window/models.rs
+msgid "Writes in lowercase, without punctuation"
+msgstr "全为小写，不带标点"
 
 #: src/window/models.rs
 msgid "Stop the Download"

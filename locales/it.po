@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 05:52+0200\n"
+"POT-Creation-Date: 2026-12-17 06:29+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Italian\n"
@@ -1280,7 +1280,7 @@ msgid "Close"
 msgstr "Chiudi"
 
 #: src/updater.rs src/window/general.rs src/window/meetings.rs
-#: src/window/models.rs src/window/permissions.rs
+#: src/window/permissions.rs
 msgid "Retry"
 msgstr "Riprova"
 
@@ -2544,18 +2544,6 @@ msgstr "Mandarino taiwanese e inglese"
 msgid "Ukrainian and English"
 msgstr "Ucraino e inglese"
 
-#: src/window/models.rs src/window/permissions.rs
-msgid "Download"
-msgstr "Scarica"
-
-#: src/window/models.rs
-msgid "Use"
-msgstr "Usa"
-
-#: src/window/models.rs
-msgid "In Use"
-msgstr "In uso"
-
 #: src/window/models.rs
 msgid "No model yet. Download the recommended one to start dictating."
 msgstr ""
@@ -2584,12 +2572,24 @@ msgid "{text} · in use when done"
 msgstr "{text} · in uso al termine"
 
 #: src/window/models.rs
-msgid " · no punctuation"
-msgstr " · senza punteggiatura"
-
-#: src/window/models.rs
 msgid "Runs on the Apple Neural Engine"
 msgstr "Gira sull’Apple Neural Engine"
+
+#: src/window/models.rs
+msgid "Retry Download"
+msgstr "Riprova download"
+
+#: src/window/models.rs src/window/permissions.rs
+msgid "Download"
+msgstr "Scarica"
+
+#: src/window/models.rs
+msgid "In Use"
+msgstr "In uso"
+
+#: src/window/models.rs
+msgid "Use"
+msgstr "Usa"
 
 #: src/window/models.rs
 msgid "Other models"
@@ -2622,17 +2622,6 @@ msgstr[0] "Altro {n}"
 msgstr[1] "Altri {n}"
 
 #: src/window/models.rs
-msgid "Without punctuation"
-msgstr "Senza punteggiatura"
-
-#: src/window/models.rs
-#, rust-format
-msgid "{n} more, they write lowercase"
-msgid_plural "{n} more, they write lowercase"
-msgstr[0] "Altro {n}, scrive in minuscolo"
-msgstr[1] "Altri {n}, scrivono in minuscolo"
-
-#: src/window/models.rs
 #, rust-format
 msgid "{n} on disk"
 msgid_plural "{n} on disk"
@@ -2661,14 +2650,6 @@ msgstr "In uso fino al termine della dettatura"
 #: src/window/models.rs
 msgid "Model Page"
 msgstr "Pagina del modello"
-
-#: src/window/models.rs
-msgid "Stop Download"
-msgstr "Interrompi download"
-
-#: src/window/models.rs
-msgid "Retry Download"
-msgstr "Riprova download"
 
 #: src/window/models.rs
 #, rust-format
@@ -2722,6 +2703,10 @@ msgstr "{model} è in uso e resta."
 #, rust-format
 msgid "{models} and {last} are in use and stay."
 msgstr "{models} e {last} sono in uso e restano."
+
+#: src/window/models.rs
+msgid "Writes in lowercase, without punctuation"
+msgstr "Scrive in minuscolo, senza punteggiatura"
 
 #: src/window/models.rs
 msgid "Stop the Download"
