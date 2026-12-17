@@ -103,9 +103,7 @@ const MODEL_KEYBOARD_HELP: Localized = t!(
 );
 /// How far a keyboard language sits in from the Language row's name.
 const KEYBOARD_INDENT: f32 = 16.0;
-const FN_NOTE: Localized = t!(
-  "Set System Settings › Keyboard › “Press 🌐 key to” to “Do Nothing”, or macOS acts on it too."
-);
+const FN_NOTE: Localized = t!("In Keyboard Settings, set “Press 🌐 key to” to “Do Nothing”.");
 const SECURE_INPUT_NOTE: Localized = t!(
   "Secure Input is on (a password field, or a terminal’s Secure \
   Keyboard Entry): the shortcut works through a backup path, and Esc may not cancel."
@@ -149,6 +147,21 @@ fn legacy(r: Retention) -> Option<Tag<'static, Retention>> {
     _ => return None,
   };
   Some(Tag::new(r, label.as_str()))
+}
+
+/// What keeps the shortcut from working ([Wavo::shortcut_mark]) in `s`, after its icon: an ⓘ, or a
+/// warning's triangle in its colour.
+pub(super) fn shortcut_note(ui: &mut Ui, mark: Mark, s: TextStyle) {
+  let t = ui.theme();
+  let (icon, ink, note) = match mark {
+    Mark::None => return,
+    Mark::Info(note) => (Icon::INFO.stroke(1.6), t.secondary(), note),
+    Mark::Warning(note) => (Icon::WARNING, t.warning(), note),
+  };
+  ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Start), |ui| {
+    ui.icon(icon, 14.0, ink);
+    ui.id("shortcut-note").text(note, s);
+  });
 }
 
 /// The languages of keyboard `layouts` ([super::Shell::keyboard_layouts]), each once by its name,
@@ -431,11 +444,15 @@ impl Wavo {
   }
 
   /// The recorder and its reset; a cleared value keeps the hotkey: the app needs one.
+  /// The shortcut, and under it what keeps it from working.
   fn shortcut_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let mark = self.shortcut_mark();
-    ui.form_row(fs, FormRow::new(marked(t!("Dictation shortcut"), mark, None)), |ui| {
-      self.shortcut(ui);
-    });
+    let mut row = FormRow::new(t!("Dictation shortcut"));
+    if !matches!(mark, Mark::None) {
+      row = row.footer(move |ui: &mut Ui, s: TextStyle| shortcut_note(ui, mark, s));
+    }
+
+    ui.form_row(fs, row, |ui| self.shortcut(ui));
   }
 
   /// What keeps the shortcut from working, or works against it: a single key no administrator
@@ -513,10 +530,11 @@ impl Wavo {
     let dirs = [self.home.join(RECORDINGS_DIR), self.home.join(meeting::FOLDER)];
     let dir = dirs.into_iter().find(|d| d.is_dir()).unwrap_or_else(|| self.home.clone());
     let mut reveal = false;
+    // The link on a line of its own, the row's, as System Settings' links under a description.
     let caption = |ui: &mut Ui, s: TextStyle| {
-      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+      ui.col(Style::new().w(grow()).gap(2.0).align(Align::Start, Align::Start), |ui| {
         ui.text(t!("Meetings stay until you delete them."), s);
-        let show = t!("Show in {app}", app = open::file_manager());
+        let show = t!("Show Recordings in {app}", app = open::file_manager());
         let ui = ui.help(&paths::display(&dir));
         reveal = ui.id("reveal-data").link(show.as_str()).clicked;
       });
