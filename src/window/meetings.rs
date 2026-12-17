@@ -15,20 +15,21 @@ use std::time::Duration;
 
 use nimbo::a11y::Role;
 use nimbo::{
-  Align, AttributedString, Attributes, BorderedProminentButtonStyle, Button, ButtonRole, CMD,
-  Cursor, Font, Icon, Id, Item, Key, List, Menu, NamedKey, Point, Rect, Selection, Style,
-  TextStyle, ToolbarItemPlacement, Ui, UnitPoint, Weight, alpha, grow, px, t, tn,
+  Align, BorderedProminentButtonStyle, Button, ButtonRole, CMD, Cursor, Font, Icon, Id, Item, Key,
+  List, Menu, NamedKey, Point, Rect, Selection, Style, TextStyle, ToolbarItemPlacement, Ui,
+  UnitPoint, Weight, alpha, grow, px, t, tn,
 };
 use tracing::warn;
 use wavo::hub::{self, ModelInfo};
 
 use super::dictations::{
-  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, ROWS, STACK, body, compact, copy_icon, date_of,
-  day_head, day_note, day_title, empty_page, empty_state, folded, hairline, inks, item_error,
-  list_foot, list_frames, meta_style, models_menu, more_button, nothing_found, pull_down,
-  quiet_page, row_h, row_line, search_field, show_in, size_since, thousands, title_block,
-  to_second,
+  BAR_RULE, DiskSize, Foot, GREY_ROWS, HEAD_H, MARK, PAGE_MARK, ROWS, STACK, body, compact,
+  copy_icon, date_of, day_head, day_note, day_title, empty_page, empty_state, folded, found_line,
+  hairline, inks, item_error, list_foot, list_frames, marked, meta_style, models_menu,
+  nothing_found, pull_down, quiet_page, row_h, row_line, row_room, search_field, show_in,
+  size_since, thousands, title_block, to_second,
 };
+use super::icons::{icon_button, more_button};
 use super::models::{Download, pretty, size_text};
 use super::{Ask, Delete, PAGE_X, Page, Wavo};
 use crate::history::{Local, local_time, now_ms};
@@ -44,8 +45,6 @@ const NAME: &str = "voice-name";
 pub(super) const AGAIN_SEVERAL: &str = "again-several";
 pub(super) const VOICES: &str = "voices";
 pub(super) const MORE_VOICES: &str = "more-voices";
-/// The yellow of a search's match, as Preview's and Safari's find.
-const MARK: [f32; 4] = [1.0, 0.85, 0.3, 1.0];
 /// How long a note about the whole list stands under it.
 const NOTE_TIME: Duration = Duration::from_secs(6);
 /// How far a voice's ground and a line's (a match's, a dictation's) reach past its text, which
@@ -63,11 +62,18 @@ struct Listed {
   dir: PathBuf,
   key: u64,
   manifest: Manifest,
-  /// Its first line said, and the transcript folded for a search.
-  first: String,
+  /// What was said, line by line ([said]), and the transcript folded for a search.
+  said: Vec<String>,
   text: String,
   /// Its transcript is on disk.
   transcript: bool,
+}
+
+impl Listed {
+  /// Its first line said: its row's title.
+  fn first(&self) -> &str {
+    self.said.first().map_or("", String::as_str)
+  }
 }
 
 /// The meeting shown, read whole.
@@ -104,6 +110,8 @@ pub(super) struct Meetings {
   /// search, the read).
   found: Vec<usize>,
   keys: Vec<u64>,
+  /// Each one's first line said where the search is found, if in one: what its row shows.
+  lines: Vec<Option<usize>>,
   found_for: Option<(String, u64)>,
   pub(super) selected: Selection,
   open: Option<Open>,
@@ -170,8 +178,8 @@ impl Meetings {
           let text = fs::read_to_string(dir.join(meeting::TRANSCRIPT));
           let transcript = text.is_ok();
           let text = text.unwrap_or_default();
-          let first = text.lines().find_map(said).unwrap_or_default();
-          Listed { key: key(&dir), dir, manifest, first, text: folded(&text), transcript }
+          let said = text.lines().filter_map(said).collect();
+          Listed { key: key(&dir), dir, manifest, said, text: folded(&text), transcript }
         })
         .collect();
       list.sort_by_key(|l| std::cmp::Reverse(l.manifest.started_at));
@@ -192,6 +200,13 @@ impl Meetings {
     let all = self.list.iter().enumerate();
     self.found = all.filter(|(_, l)| q.is_empty() || l.text.contains(&q)).map(|(i, _)| i).collect();
     self.keys = self.found.iter().map(|&i| self.list[i].key).collect();
+    let line = |l: &Listed| l.said.iter().position(|s| !q.is_empty() && folded(s).contains(&q));
+    self.lines = self.found.iter().map(|&i| line(&self.list[i])).collect();
+    // Another search marks its own in the meeting shown.
+    if other {
+      (self.hit, self.reveal) = ((!q.is_empty()).then(|| q.clone()), true);
+    }
+
     let keys: HashSet<u64> = self.keys.iter().copied().collect();
     self.selected.retain(|k| keys.contains(&k));
     let at = if other { Some(0) } else { at };
@@ -343,32 +358,6 @@ pub(super) fn chip_id(p: &Person) -> Id {
 
 pub(super) fn part_id(key: u64, part: usize) -> Id {
   Id::of(("part", key, part))
-}
-
-/// `text` with every match of `query` (folded, as the search) on the search's yellow.
-fn marked(text: &str, query: &str) -> AttributedString {
-  let mut s = AttributedString::new();
-  let lower = folded(text);
-  // Folding keeps the length in chars, not always in bytes: matches by chars.
-  let (chars, q): (Vec<char>, Vec<char>) = (text.chars().collect(), query.chars().collect());
-  let low: Vec<char> = lower.chars().collect();
-  let (mut i, mut from) = (0, 0);
-  while !q.is_empty() && low.len() == chars.len() && i + q.len() <= low.len() {
-    if low[i..i + q.len()] != q[..] {
-      i += 1;
-      continue;
-    }
-
-    let plain: String = chars[from..i].iter().collect();
-    let hit: String = chars[i..i + q.len()].iter().collect();
-    s.push(&plain, Attributes::new());
-    s.push(&hit, Attributes::new().background(MARK).color([0.11, 0.11, 0.12, 1.0]));
-    (i, from) = (i + q.len(), i + q.len());
-  }
-
-  let rest: String = chars[from..].iter().collect();
-  s.push(&rest, Attributes::new());
-  s
 }
 
 // MARK: Acts
@@ -562,7 +551,8 @@ impl Wavo {
 
     let starts: Vec<usize> = days.iter().map(|d| d.0).collect();
     let (grey, status) = (!lit, &self.status);
-    let Meetings { list, selected, search, found, keys, .. } = m;
+    let (query, room) = (folded(m.search.trim()), row_room(ui, LIST));
+    let Meetings { list, selected, search, found, keys, lines, .. } = m;
     let head = |ui: &mut Ui, g: usize| {
       let (_, title, n, ms) = &days[g];
       day_head(ui, title, &day_note(*n, *ms as i64));
@@ -594,10 +584,10 @@ impl Wavo {
         }
         (None, State::Failed) => t!("The transcript failed").to_string(),
         (None, State::Interrupted | State::Recording) => t!("Unfinished recording").to_string(),
-        (None, State::Done) if l.first.is_empty() => t!("Nothing was said").to_string(),
-        (None, State::Done) => l.first.clone(),
+        (None, State::Done) if l.first().is_empty() => t!("Nothing was said").to_string(),
+        (None, State::Done) => l.first().to_owned(),
       };
-      let quiet = live.is_none() && l.manifest.state == State::Done && l.first.is_empty();
+      let quiet = live.is_none() && l.manifest.state == State::Done && l.first().is_empty();
       let ink = if quiet { dim } else { ink };
       recording |= live.is_some();
       ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Center), |ui| {
@@ -606,7 +596,15 @@ impl Wavo {
           ui.el(Style::new().w(px(7.0)).h(px(7.0)).radius(3.5).bg(dot));
         }
 
-        row_line(ui, t.label().color(ink), &title, meta.color(dim), &when);
+        // A search's line: the title while it shows the match, else where it is said.
+        let (style, meta) = (t.label().color(ink), meta.color(dim));
+        let room = room - ui.measure(&when, meta);
+        let said = lines[row.index].filter(|_| live.is_none() && l.manifest.state == State::Done);
+        let line = said.and_then(|k| found_line(ui, &l.said[k], &query, k == 0, style, room));
+        match line {
+          Some(line) => row_line(ui, style, &line, meta, &when),
+          None => row_line(ui, style, &title, meta, &when),
+        }
       });
     });
     if recording {
@@ -712,7 +710,7 @@ impl Wavo {
         let Some(l) = self.meetings.shown() else { return };
         let text = l.manifest.state == State::Done && l.transcript;
         let ui2 = ui.help(&copied).a11y_label(&copied).disabled(!text);
-        if ui2.id("copy").icon_button(copy).clicked {
+        if icon_button(ui2.id("copy"), copy).clicked {
           act = Some(Act::Copy(vec![l.dir.clone()]));
         }
 
@@ -1349,7 +1347,7 @@ impl Wavo {
                     }
 
                     match !query.is_empty() && folded(text).contains(&query) {
-                      true => ui.selectable_text(&marked(text, &query), body),
+                      true => ui.selectable_text(&marked(text, &query, PAGE_MARK), body),
                       false => ui.selectable_text(text.as_str(), body),
                     };
                   });

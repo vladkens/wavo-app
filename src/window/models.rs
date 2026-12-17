@@ -19,14 +19,14 @@ use std::time::{Duration, Instant};
 use nimbo::a11y::Role;
 use nimbo::{
   Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, Item, LinePattern, List,
-  ListResponse, Localized, Menu, Picker, PlainButtonStyle, Point, Rect, Selection, Style,
+  ListResponse, Localized, Menu, Picker, PlainButtonStyle, Point, Quad, Rect, Selection, Style,
   TextStyle, Tone, Ui, alpha, grow, open, paths, px, t, tn,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
 use super::dictations::{GREY_ROWS, ROWS, inks, lit, search_box};
-use super::{Ask, Delete, PAGE_X, Tab, Wavo};
+use super::{Ask, Delete, PAGE_X, Tab, Wavo, icons};
 use crate::engine;
 use crate::history::fold;
 use crate::session::label;
@@ -46,10 +46,9 @@ const FOLD: u64 = 1 << 32;
 /// row's sides inside it.
 const INSET: f32 = 6.0;
 const ROW_X: f32 = 10.0;
-/// The box of a row's icons, theirs and ⋯'s, their ink 20 points across: nimbo's circles stroked
-/// [STROKE] wide fall on whole pixels in it.
+/// The box a row's icon is a button in, theirs and ⋯'s, its glyph the window's one size
+/// ([icons::ICON]) in the middle.
 const GLYPH: f32 = 24.0;
-const STROKE: f32 = 1.5;
 /// A bolt, as SF Symbols' bolt.fill, after a speed.
 const BOLT: Icon = Icon::filled("M14.24 1.78 6.68 13.26H12.14L10.46 22.22 18.02 10.74H12.56Z");
 pub(super) const CHEVRON_DOWN: Icon = Icon::new("m6 9 6 6 6-6").symbol("chevron.down");
@@ -679,7 +678,7 @@ impl Wavo {
       speed(ui, m, look);
       act = self.model_end(ui, look, m, state.as_ref());
       let more = Id::of(("more", m.name));
-      let clicked = glyph(ui, more, Icon::MORE, look.dim, t!("More").as_str());
+      let clicked = glyph(ui, more, Icon::MORE, look.dim, None);
       let at = clicked.then(|| ui.rect(more)).flatten();
       let at = at.map(|b| Point::new(b.x, b.y + b.h + 4.0));
       let menu = || match several.iter().any(|x| x.name == m.name) {
@@ -764,24 +763,25 @@ impl Wavo {
       Some(Download::Preparing) => stop_ring(ui, look, m, None),
       Some(Download::Failed(_)) => {
         let tip = t!("Retry Download");
-        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, &tip);
+        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, Some(&tip));
         get.then(|| Act::Download(vec![m]))
       }
       None if !self.on_disk(m) => {
         let tip = t!("Download");
-        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, &tip);
+        let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, Some(&tip));
         get.then(|| Act::Download(vec![m]))
       }
       None if self.dictates(m) => {
         let (id, tip) = (Id::of(("in-use", m.name)), t!("In Use"));
-        let draw = move |f: &mut Frame, r: Rect| Icon::CHECK_CIRCLE.draw(f, r, accent);
-        let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).hit();
-        ui.help(tip.as_str()).with_id(id).canvas(s, draw);
+        let draw = move |f: &mut Frame, r: Rect| icons::draw(f, r, Icon::CHECK_CIRCLE, accent);
+        let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).center().hit();
+        ui.help(tip.as_str()).with_id(id).row(s, |ui| icons::glyph(ui, id, draw));
         ui.a11y_label(&tip).a11y(id, Role::StaticText);
         None
       }
       None => {
-        let used = glyph(ui, Id::of(("use", m.name)), Icon::CIRCLE, look.dim, t!("Use").as_str());
+        let (id, tip) = (Id::of(("use", m.name)), t!("Use"));
+        let used = glyph(ui, id, Icon::CIRCLE, look.dim, Some(&tip));
         used.then_some(Act::Use(m))
       }
     }
@@ -1023,47 +1023,57 @@ fn stop_ring(ui: &mut Ui, look: Look, m: &'static ModelInfo, k: Option<f32>) -> 
     false => (t.accent(), t.line()),
   };
   let tip = t!("Stop the Download");
-  // Its ink as wide as the other icons'.
-  let draw = move |f: &mut Frame, r: Rect| {
-    ring(f, Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), k, inks, true)
-  };
-  let stop = button(ui, Id::of(("stop", m.name)), &tip, draw);
+  let draw = move |f: &mut Frame, r: Rect| ring(f, r, icons::STROKE, k, inks, true);
+  let stop = button(ui, Id::of(("stop", m.name)), Some(&tip), draw);
   stop.then(|| Act::Stop(vec![m]))
 }
 
-/// A row's icon button: `icon` stroked [STROKE] wide in `ink`, `tip` its name and its hover.
-fn glyph(ui: &mut Ui, id: Id, icon: Icon, ink: Color, tip: &str) -> bool {
-  button(ui, id, tip, move |f: &mut Frame, r: Rect| icon.stroke(STROKE).draw(f, r, ink))
+/// A row's icon button: `icon` in the window's one size ([icons::draw]) in `ink`; `tip` its name
+/// and its hover, none for the ⋯, named "More": what it is shows.
+fn glyph(ui: &mut Ui, id: Id, icon: Icon, ink: Color, tip: Option<&str>) -> bool {
+  button(ui, id, tip, move |f: &mut Frame, r: Rect| icons::draw(f, r, icon, ink))
 }
 
-/// A button `draw` draws in a box [GLYPH] square, fainter while pressed; `tip` its name and its
-/// hover.
-fn button(ui: &mut Ui, id: Id, tip: &str, draw: impl Fn(&mut Frame, Rect) + 'static) -> bool {
+/// A button in a box [GLYPH] square, `draw` drawing its glyph ([icons::glyph]) in the middle,
+/// fainter while pressed; `tip` its name and its hover, or named "More" with none.
+fn button(
+  ui: &mut Ui,
+  id: Id,
+  tip: Option<&str>,
+  draw: impl Fn(&mut Frame, Rect) + 'static,
+) -> bool {
   let down = ui.pressed(id);
   let label = move |ui: &mut Ui, _: TextStyle| {
-    let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).opacity(if down { 0.5 } else { 1.0 });
-    ui.canvas(s, draw);
+    let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).center();
+    ui.row(s.opacity(if down { 0.5 } else { 1.0 }), |ui| icons::glyph(ui, id, draw));
   };
-  ui.button_style(&PlainButtonStyle).help(tip).a11y_label(tip).with_id(id).button(label).clicked
+  let ui = ui.button_style(&PlainButtonStyle);
+  let ui = match tip {
+    Some(tip) => ui.help(tip).a11y_label(tip),
+    None => ui.a11y_label(&t!("More")),
+  };
+  ui.with_id(id).button(label).clicked
 }
 
-/// A download's ring in `r`: the track, the share `k` done from the top clockwise (a quarter
-/// turning while it has none), and with `stop` a stop square in the middle.
+/// A download's ring filling `r`, `width` wide inside it: the track, the share `k` done from the
+/// top clockwise (a quarter turning while it has none), and with `stop` a stop square in the
+/// middle.
 pub(super) fn ring(
   f: &mut Frame,
   r: Rect,
+  width: f32,
   k: Option<f32>,
   (ink, track): (Color, Color),
   stop: bool,
 ) {
-  let (cx, cy, rad) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0 - 2.0);
+  let (cx, cy, rad) = (r.x + r.w / 2.0, r.y + r.h / 2.0, (r.w - width) / 2.0);
   let arc = |from: f32, to: f32| -> Vec<Point> {
     let n = ((to - from) * 40.0).ceil().max(2.0) as usize;
     let at = |i: usize| from + (to - from) * i as f32 / n as f32;
     let point = |a: f32| Point::new(cx + rad * (a * TAU).sin(), cy - rad * (a * TAU).cos());
     (0..=n).map(at).map(point).collect()
   };
-  f.polyline(&arc(0.0, 1.0), 2.0, track);
+  f.quad(Quad::new(r, [0.0; 4]).radius(r.w / 2.0).border(width, track));
   let (from, to) = match k {
     Some(k) => (0.0, k.clamp(0.02, 1.0)),
     None => {
@@ -1072,7 +1082,7 @@ pub(super) fn ring(
       (turn, turn + 0.25)
     }
   };
-  f.polyline(&arc(from, to), 2.0, ink);
+  f.polyline(&arc(from, to), width, ink);
   if stop {
     f.rect(Rect::new(cx - 3.0, cy - 3.0, 6.0, 6.0), ink, 1.2);
   }

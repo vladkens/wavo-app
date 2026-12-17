@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 06:43+0200\n"
+"POT-Creation-Date: 2026-12-17 07:15+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -1574,10 +1574,6 @@ msgstr "Exportado: {size}"
 msgid "since {since}"
 msgstr "desde {since}"
 
-#: src/window/dictations.rs src/window/models.rs
-msgid "More"
-msgstr "Mais"
-
 #: src/window/dictations.rs
 msgid "Copied"
 msgstr "Copiado"
@@ -2190,6 +2186,10 @@ msgstr "{name} não está conectado e não há outro microfone"
 #: src/window/general.rs
 msgid "Only a Bluetooth mic: the sound is worse"
 msgstr "Só um microfone Bluetooth: o som é pior"
+
+#: src/window/icons.rs src/window/models.rs
+msgid "More"
+msgstr "Mais"
 
 #: src/window/meetings.rs
 msgid "Open Transcript"
