@@ -1,10 +1,10 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The menu bar icon and menu: a header with the app, the hotkey and the state; the warnings, most
-//! opening where they are fixed, and an update found or going on; Record Meeting, or the meeting's
-//! time, Stop Recording and Pause My Microphone; Copy Last Dictation, the microphone and the model;
-//! Open Wavo; Quit Wavo. Dictating is the key's; the dictations, the meetings and the settings are
-//! the window's.
+//! The menu bar icon and menu: a header with the app, the hotkey and the state, which opens the
+//! window; the warnings, most opening where they are fixed, and an update found or going on;
+//! Record Meeting, or the meeting's time, Stop Recording and Pause My Microphone; Copy Last
+//! Dictation, the microphone and the model; Quit Wavo. Dictating is the key's; the dictations, the
+//! meetings and the settings are the window's.
 
 use std::time::Duration;
 
@@ -24,11 +24,9 @@ use crate::window::{
 /// A model on a GPU emulated on the CPU; wavo's whole warning is in the log.
 pub const SOFTWARE_GPU: Localized = t!("Slow transcription: install the GPU's driver");
 
-/// What the tray menu's items do ([crate::app] runs them); the header, the time and the notes do
-/// nothing.
+/// What the tray menu's items do ([crate::app] runs them); the notes do nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-  Header,
   Warning(Warn),
   CopyLast,
   /// A microphone, by its place among the choices ([mic_choices]).
@@ -50,7 +48,7 @@ pub enum Action {
   MeetingTime,
   /// How far the meeting's transcription is.
   MeetingNote,
-  /// The window.
+  /// The window: the header, `Wavo 0.5.0 · ⌥Space · Ready`.
   Open,
   /// The update's row under the warnings while it has news: it opens the update's window.
   Update,
@@ -285,10 +283,10 @@ pub fn failed_when(f: &Failed, now: i64) -> String {
 
 // MARK: Menu
 
-/// The header (`Wavo 0.5.0 · ⌥Space · Recording…`, the `hotkey` as the platform names it); the
-/// warnings and the update's news, each opening where it is fixed; Record Meeting, or the
-/// meeting's time, Stop Recording and Pause My Microphone, and how far the last one's transcript
-/// is; Copy Last Dictation, the microphone and the model; Open Wavo; Quit Wavo. `mics`: the
+/// The header (`Wavo 0.5.0 · ⌥Space · Recording…`, the `hotkey` as the platform names it), which
+/// opens the window; the warnings and the update's news, each opening where it is fixed; Record
+/// Meeting, or the meeting's time, Stop Recording and Pause My Microphone, and how far the last
+/// one's transcript is; Copy Last Dictation, the microphone and the model; Quit Wavo. `mics`: the
 /// devices, the one saved and whether the lid is closed; `models`: those downloaded, the pick and
 /// whether the keyboard layout picks one instead; `update`: the updater's state, `None` in a build
 /// that doesn't update.
@@ -305,7 +303,7 @@ pub fn menu(
   let header = [Some(title.as_str()), hotkey, state.as_deref()].into_iter().flatten();
   let header = header.collect::<Vec<_>>().join(" · ");
   // Labels fit the menu's width by themselves (nimbo's Item::button).
-  let mut items = vec![Item::button(Action::Header, &header).enabled(false)];
+  let mut items = vec![Item::button(Action::Open, &header)];
   for w in warnings {
     // Downloading a first model is a step of the setup, not a problem.
     let mark = if w.id == Warn::Download { "" } else { "⚠︎ " };
@@ -347,7 +345,6 @@ pub fn menu(
   items.extend([
     Item::submenu(&model, models),
     Item::Divider,
-    Item::button(Action::Open, &t!("Open {name}", name)),
     // A tray menu's keys work only in macOS's; Windows' and Linux's would show keys that do
     // nothing.
     if cfg!(target_os = "macos") { quit.key(Shortcut::char('q').cmd()) } else { quit },
@@ -555,14 +552,14 @@ mod tests {
     }
   }
 
-  /// With nothing to say: the header; Record Meeting; Copy Last Dictation, the microphone and the
-  /// model; Open Wavo and Quit Wavo.
+  /// With nothing to say: the header, which opens the window; Record Meeting; Copy Last
+  /// Dictation, the microphone and the model; Quit Wavo.
   #[test]
   fn the_menu_in_its_order() {
     let mut s = Status::default();
     let items = plain(&s, &[], Some(&State::Idle));
     let want = [
-      (Some(Action::Header), format!("Wavo {}", version())),
+      (Some(Action::Open), format!("Wavo {}", version())),
       (None, String::new()),
       (Some(Action::RecordMeeting), "Record Meeting".to_owned()),
       (None, String::new()),
@@ -570,11 +567,10 @@ mod tests {
       (None, "System Default".into()),
       (None, "No Model".into()),
       (None, String::new()),
-      (Some(Action::Open), "Open Wavo".into()),
       (Some(Action::Quit), "Quit Wavo".into()),
     ];
     assert_eq!(labels(&items), want);
-    assert!(!items[0].is_enabled(), "the header");
+    assert!(items[0].is_enabled(), "the header opens the window");
     assert!(!items[4].is_enabled(), "no dictation yet");
     let quit = items.last().unwrap().shortcut();
     assert_eq!(quit.is_some(), cfg!(target_os = "macos"), "⌘Q in macOS's menu only");

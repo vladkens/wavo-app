@@ -450,8 +450,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
-    Action::Header
-    | Action::MicNote
+    Action::MicNote
     | Action::ModelChosen
     | Action::NoModels
     | Action::MeetingNote
