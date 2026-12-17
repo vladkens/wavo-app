@@ -1476,7 +1476,8 @@ impl window::Shell for AppShell {
       match hub.remove(model.name) {
         Ok(freed) => {
           info!("deleted {} ({freed:?} bytes)", model.name);
-          let chosen = |q: &str| hub::lookup(q).is_ok_and(|m| m.name == model.name);
+          let chosen =
+            |q: &str| q == model.name || hub::lookup(q).is_ok_and(|m| m.name == model.name);
           handle.edit_settings(move |s| s.model = s.model.take().filter(|q| !chosen(q)));
           handle.check_model();
         }

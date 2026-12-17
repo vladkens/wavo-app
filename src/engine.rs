@@ -35,7 +35,8 @@ pub fn models() -> impl Iterator<Item = &'static ModelInfo> {
   hub::MODELS.iter().filter(|m| !m.diarization() && !m.vad())
 }
 
-/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order, with their files.
+/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order then the custom ones by
+/// name, with their files.
 pub fn downloaded(hub: &Hub) -> Vec<(&'static ModelInfo, PathBuf)> {
   hub.downloaded().into_iter().filter(|(m, _)| !m.diarization() && !m.vad()).collect()
 }

@@ -14,9 +14,9 @@ use nimbo::{
   t,
 };
 use tracing::info;
-use wavo::hub::{self, ModelInfo};
+use wavo::hub::ModelInfo;
 
-use super::models::{pretty, rank, recommended, shown};
+use super::models::{names, pretty, rank, recommended, shown};
 use super::{Mark, PAGE_X, Tab, Wavo, marked, pick};
 use crate::audio::{self, Auto, Choice, Microphone, Transport};
 use crate::history::Retention;
@@ -333,16 +333,13 @@ impl Wavo {
     labels.extend(models.iter().map(|m| pretty(m)));
     let at = match self.settings.keyboard_models.get(lang).and_then(Option::as_ref) {
       None => 0,
-      Some(c) => {
-        let name = hub::lookup(c).ok().map(|m| m.name);
-        match models.iter().position(|m| name == Some(m.name)) {
-          Some(i) => i + 1,
-          None => {
-            labels.push(t!("{name} (not on disk)", name = shown(&label(c))));
-            labels.len() - 1
-          }
+      Some(c) => match models.iter().position(|m| names(c, m)) {
+        Some(i) => i + 1,
+        None => {
+          labels.push(t!("{name} (not on disk)", name = shown(&label(c))));
+          labels.len() - 1
         }
-      }
+      },
     };
 
     labels.push(t!("Download More…").to_string());

@@ -768,6 +768,37 @@ mod tests {
     assert_eq!(sub.last().unwrap().0, Some(Action::Models), "a way to download one");
   }
 
+  /// A model of someone's own is in the menu by its file's name and picked by wavo's name for it;
+  /// once its file is gone the menu says so, as for one of wavo's.
+  #[test]
+  fn a_custom_model_is_in_the_model_menu() {
+    let home = crate::testing::TempDir::new("menu-custom");
+    let hub = hub::Hub::at(home.path().join("hub"));
+    let gguf = crate::testing::tiny_gguf();
+    let file = crate::testing::custom(&hub, "someone/Custom-GGUF", "custom-Q8_0.gguf", &gguf);
+    let name = "someone/Custom-GGUF/custom-Q8_0.gguf";
+    let model = |hub: &hub::Hub| {
+      let found = crate::engine::downloaded(hub);
+      let pick = Pick::new(hub, Some(name), &found);
+      let s = Status::default();
+      let items = menu(None, &s, &[], NO_MICS, (&found, &pick, false), None).items().to_vec();
+      let (title, sub) = model_menu(&items);
+      let sub: Vec<_> =
+        sub.iter().map(|i| (i.action().cloned(), i.label().to_owned(), i.is_on())).collect();
+      (title.to_owned(), sub)
+    };
+
+    let (title, sub) = model(&hub);
+    assert_eq!(title, "custom-Q8_0");
+    assert_eq!(sub[0], (Some(Action::Model(hub.lookup(name).unwrap().name)), title, true));
+    assert_eq!(hub.lookup(name).unwrap().name, name);
+
+    std::fs::remove_file(file).unwrap();
+    let (title, sub) = model(&hub);
+    assert_eq!(title, "custom-Q8_0 (not on disk)");
+    assert_eq!(sub[0], (Some(Action::ModelChosen), title, false));
+  }
+
   /// With the keyboard layout's language the layout picks the model: the menu says so, its models
   /// are no switch, All Models… still opens Models.
   #[test]

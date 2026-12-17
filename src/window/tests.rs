@@ -190,6 +190,12 @@ impl Home {
     Self { dir, hub }
   }
 
+  /// The custom model `file` of [DEV] on disk, as wavo makes it.
+  fn custom(&self, file: &str) -> &'static ModelInfo {
+    crate::testing::custom(&self.hub, DEV, file, &crate::testing::tiny_gguf());
+    self.hub.lookup(&format!("{DEV}/{file}")).unwrap()
+  }
+
   fn harness(&self, fake: &Fake, settings: Settings) -> Harness<Wavo> {
     fake.log().settings = settings.clone();
     let shell = Box::new(fake.clone());
@@ -368,9 +374,9 @@ fn confirm(h: &mut Harness<Wavo>) {
   click(h, Id::of(CONFIRM).key("action"));
 }
 
+/// The row of a model by any of wavo's names for it, a custom one's by its own.
 fn model_row(name: &str) -> Id {
-  let m = hub::lookup(name).unwrap();
-  Id::of(("model", m.name))
+  Id::of(("model", hub::lookup(name).map_or(name, |m| m.name)))
 }
 
 /// The four tabs fit the settings pane of the narrowest window in every language, each segment at
@@ -861,8 +867,9 @@ fn record_calls_shows_disabled_where_calls_arent_told() {
 
 /// The models listed top to bottom, folds as `›`.
 fn listed(h: &Harness<Wavo>) -> Vec<&'static str> {
+  let all = engine::models().chain(h.app().customs());
   let mut rows: Vec<(f32, &str)> =
-    (engine::models()).filter_map(|m| Some((h.rect(model_row(m.name))?.y, m.name))).collect();
+    all.filter_map(|m| Some((h.rect(model_row(m.name))?.y, m.name))).collect();
   for f in 0..2u8 {
     rows.extend(h.rect(Id::of(("fold", f))).map(|r| (r.y, "›")));
   }
@@ -1321,6 +1328,104 @@ fn the_row_icons_download_stop_and_use() {
   click(&mut h, use_v3);
   assert_eq!(fake.log().settings.model.as_deref(), Some("gigaam-v3"));
   assert!(h.rect(Id::of(("in-use", "gigaam-v3"))).is_some() && h.rect(use_v3).is_none());
+}
+
+/// The custom models of the tests: GigaAM-Dev's repository, [crate::testing::tiny_gguf] as its
+/// files.
+const DEV: &str = "alesha-pro/GigaAM-Dev-GGUF";
+const DEV_FILES: [&str; 2] = ["GigaAM-Dev-10K-Q8_0.gguf", "GigaAM-Dev-Q8_0.gguf"];
+
+/// The custom model `file` of [DEV] as wavo makes it, from a cache of its own, not the window's.
+fn dev_model(file: &str) -> &'static ModelInfo {
+  let remote = TempDir::new("window-hub-remote");
+  let hub = Hub::at(remote.path());
+  crate::testing::custom(&hub, DEV, file, &crate::testing::tiny_gguf());
+  hub.lookup(&format!("{DEV}/{file}")).unwrap()
+}
+
+/// A custom model on disk is listed first under every language it knows, marked Custom with its
+/// repository on hover, said as based on wavo's model; Use uses it by its custom name, as
+/// General's Model does; its menu shows it on Hugging Face and deletes it once it's not in use.
+#[test]
+fn a_custom_model_is_listed_used_and_deleted() {
+  let home = Home::new("window-custom", &["gigaam-v3", "parakeet-v3"]);
+  let m = home.custom(DEV_FILES[1]);
+  assert_eq!(m.name, "alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf");
+  let fake = Fake::default();
+  let mut h =
+    home.harness(&fake, Settings { model: Some("gigaam-v3".into()), ..Settings::default() });
+  h.set_native_menus(true);
+  models_tab(&mut h, "ru");
+  let row = model_row(m.name);
+  assert_eq!(listed(&h)[0], m.name);
+  assert!(h.rect(row.key("custom")).is_some(), "the badge");
+  let line = r#"row "GigaAM-Dev-Q8_0 Based on GigaAM v3 CTC · Russian · 175 KB · ANE""#;
+  assert!(h.a11y().lines().any(|l| l.trim() == line), "{}", h.a11y());
+  assert!(h.a11y().contains(r#"desc "From alesha-pro/GigaAM-Dev-GGUF on Hugging Face""#));
+  models_tab(&mut h, "en");
+  assert!(h.rect(row).is_none(), "not under a language it doesn't know");
+  models_tab(&mut h, "ru");
+  h.app_mut().models.search = "custom".into();
+  h.frame();
+  h.frame();
+  assert_eq!(listed(&h), [m.name], "found as custom");
+  h.app_mut().models.search.clear();
+  h.frame();
+
+  click(&mut h, Id::of(("use", m.name)));
+  assert_eq!(fake.log().settings.model.as_deref(), Some(m.name));
+  assert!(h.rect(Id::of(("in-use", m.name))).is_some());
+  assert_eq!(h.app().pick.active.map(|i| h.app().found[i].0.name), Some(m.name));
+  assert_eq!(h.app().model_note(), None);
+
+  let labels = |menu: &Menu<usize>| -> Vec<(String, bool)> {
+    menu.items().iter().map(|i| (i.label().to_owned(), i.is_enabled())).collect()
+  };
+  click(&mut h, Id::of(("more", m.name)));
+  let (_, menu) = h.context_menu(None).expect("the ⋯ menu");
+  let items = labels(&menu);
+  assert_eq!(items[1], ("Show on Hugging Face".to_owned(), true));
+  assert_eq!(items.last().unwrap(), &("Delete…".to_owned(), false), "in use");
+  h.frame();
+
+  models_tab(&mut h, "ru");
+  click(&mut h, Id::of(("use", "gigaam-v3")));
+  let r = h.rect(row).unwrap();
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  h.context_menu(Some("Show on Hugging Face")).expect("the row's menu");
+  h.frame();
+  h.frame();
+  assert_eq!(fake.log().urls, ["https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF"]);
+  h.right_click(r.x + 40.0, r.y + r.h / 2.0);
+  h.frame();
+  h.context_menu(Some("Delete…")).expect("the row's menu");
+  h.frame();
+  h.frame();
+  let ask = h.app().ask.as_ref().expect("the dialog");
+  assert_eq!(ask.title, "Delete GigaAM-Dev-Q8_0?");
+  confirm(&mut h);
+  assert_eq!(fake.log().deleted, [m.name]);
+}
+
+/// A custom model chosen whose file is gone is as a built-in one that is: another transcribes,
+/// and the note and General's Model say which, by the custom model's name.
+#[test]
+fn a_custom_model_gone_is_as_a_built_in_one_gone() {
+  let home = Home::new("window-custom-gone", &["parakeet-v3"]);
+  let m = dev_model(DEV_FILES[1]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings { model: Some(m.name.into()), ..Settings::default() });
+  let note = h.app().model_note();
+  assert_eq!(
+    note.as_deref(),
+    Some("GigaAM-Dev-Q8_0 is not on disk: Parakeet v3 transcribes instead.")
+  );
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  assert!(h.a11y().contains("GigaAM-Dev-Q8_0 (not on disk)"), "{}", h.a11y());
+  models_tab(&mut h, "");
+  assert!(h.rect(model_row(m.name)).is_none(), "neither on disk nor downloading");
 }
 
 /// The models that write without punctuation come after the others, in the list whatever the
@@ -3521,10 +3626,20 @@ fn models_every_state_renders() {
     h.frame();
     shot(&mut h, &format!("folds-{look}"));
 
-    let mut h = open(&three, &Fake::default(), settings);
+    let mut h = open(&three, &Fake::default(), settings.clone());
     h.app_mut().models.search = "nothing like it".into();
     h.frame();
     shot(&mut h, &format!("no-match-{look}"));
+
+    // A custom model in use, first in the list, its menu open.
+    let custom = Home::new("window-models-custom", &["parakeet-v3", "gigaam-v3"]);
+    let m = custom.custom(DEV_FILES[1]);
+    let used = Settings { model: Some(m.name.into()), ..settings };
+    let mut h = open(&custom, &Fake::default(), used);
+    shot(&mut h, &format!("custom-{look}"));
+    click(&mut h, Id::of(("more", m.name)));
+    h.frame();
+    shot(&mut h, &format!("custom-menu-{look}"));
 
     let keyboard = Settings { language: crate::settings::KEYBOARD.into(), ..Settings::default() };
     let mut h = open(&three, &Fake::default(), keyboard);

@@ -157,7 +157,7 @@ impl Wavo {
 
   /// The model dictations go to: on disk, downloading with how far, or the one to download.
   fn model_step(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let chosen = self.chosen().and_then(|n| hub::lookup(n).ok());
+    let chosen = self.chosen_model();
     let active = self.active().map(|f| f.0);
     let model: &'static ModelInfo = match (chosen, active) {
       (Some(m), _) => m,

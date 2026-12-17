@@ -58,8 +58,12 @@ pub type Found = (&'static ModelInfo, PathBuf);
 
 /// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`, `Qwen3-ASR 1.7B`: a
 /// model's name to read, its family's as the family spells it unless the name starts with
-/// another.
+/// another; a custom model's file, `GigaAM-Dev-Q8_0`.
 pub fn pretty(m: &ModelInfo) -> String {
+  if m.custom() {
+    return file_title(&m.file());
+  }
+
   let words: Vec<&str> = m.name.split('-').collect();
   let family: Vec<&str> = m.family.split('-').collect();
   let theirs =
@@ -79,15 +83,29 @@ pub fn pretty(m: &ModelInfo) -> String {
   words.join(" ")
 }
 
+/// A file's name without its folder and `.gguf`: `GigaAM-Dev-Q8_0`.
+fn file_title(file: &str) -> String {
+  let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+  let gguf = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(".gguf");
+  if gguf { name[..name.len() - 5].to_owned() } else { name.to_owned() }
+}
+
 /// `word` with its first letter in capitals: `Tiny.en`.
 fn capital(word: &str) -> String {
   let mut c = word.chars();
   c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-/// A chosen model's name to read: [pretty] where wavo knows it, else as it is (a file).
+/// A chosen model's name to read: [pretty] where wavo knows it, else its file's ([label]), a
+/// custom model's as [pretty] says it.
 pub(super) fn shown(name: &str) -> String {
-  hub::lookup(name).map_or_else(|_| name.to_owned(), pretty)
+  hub::lookup(name).map_or_else(|_| label(name), pretty)
+}
+
+/// Whether `choice`, a name the settings keep, names `m`: its name, or any name wavo has for it.
+/// Never reads the cache: a custom model is chosen by its own name.
+pub(super) fn names(choice: &str, m: &ModelInfo) -> bool {
+  choice == m.name || hub::lookup(choice).is_ok_and(|x| x.name == m.name)
 }
 
 /// `740 MB`, `16.0 GB`; `48 KB` under a megabyte (an empty history's archive).
@@ -180,7 +198,11 @@ fn finds(search: &str, m: &ModelInfo) -> bool {
 
   // In the app's language and in English, as the models' own descriptions are.
   let names = |c: &&str| [language_name(c), english_name(c)];
-  let langs: Vec<String> = m.langs.iter().flat_map(names).collect();
+  let mut langs: Vec<String> = m.langs.iter().flat_map(names).collect();
+  if m.custom() {
+    langs.extend([t!("Custom").to_string(), "custom".into()]);
+  }
+
   let text = [&pretty(m), m.full_name, m.name, m.family, m.maker, m.languages].join(" ");
   let text = fold(&(text + " " + &langs.join(" ")));
   search.split_whitespace().all(|w| text.contains(w))
@@ -333,15 +355,46 @@ const MODEL_LANGUAGES: [Localized; 13] = [
   t!("Ukrainian and English"),
 ];
 
-/// The languages `m` knows as wavo says them, in the app's language.
-pub(super) fn model_languages(m: &ModelInfo) -> &'static str {
-  let known = MODEL_LANGUAGES.iter().find(|l| l.key() == m.languages);
-  known.map_or(m.languages, |l| l.as_str())
+/// The languages `m` knows as wavo says them, in the app's language; a custom model's that are
+/// none of those, by their names up to three, else how many.
+pub(super) fn model_languages(m: &ModelInfo) -> String {
+  if let Some(l) = MODEL_LANGUAGES.iter().find(|l| l.key() == m.languages) {
+    return l.as_str().to_owned();
+  }
+
+  match m.langs.len() {
+    _ if !m.custom() => m.languages.to_owned(),
+    // Translators: a custom model's file names no language.
+    0 => t!("Languages not listed").to_string(),
+    1..=3 => m.langs.iter().map(|c| language_name(c)).collect::<Vec<_>>().join(", "),
+    n => tn!("{n} language", "{n} languages", n),
+  }
 }
 
-/// A model's key in the list: its place in wavo's.
+/// A custom model's key in the list: past every model's of wavo and every fold's.
+const CUSTOM: u64 = 1 << 33;
+
+/// A model's key in the list: its place in wavo's; a custom model's from its name.
 pub(super) fn model_key(m: &ModelInfo) -> u64 {
+  if m.custom() {
+    // FNV-1a: the same key for the same name in every run.
+    let hash = m
+      .name
+      .bytes()
+      .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    return CUSTOM | hash & 0xffff_ffff;
+  }
+
   hub::MODELS.iter().position(|x| x.name == m.name).unwrap_or_default() as u64
+}
+
+/// What a custom model is: the model of wavo's it is a version of, else its family.
+fn custom_kind(m: &ModelInfo) -> String {
+  match m.base() {
+    // Translators: a custom model, a fine-tune or another quantization of wavo's model.
+    Some(base) => t!("Based on {model}", model = pretty(base)),
+    None => m.family.to_owned(),
+  }
 }
 
 // MARK: Page
@@ -457,6 +510,11 @@ impl Wavo {
     self.found.iter().any(|f| f.0.name == m.name)
   }
 
+  /// The custom models on disk, by name.
+  pub(super) fn customs(&self) -> Vec<&'static ModelInfo> {
+    self.found.iter().map(|f| f.0).filter(|m| m.custom()).collect()
+  }
+
   /// The search and the language, the notes, the list and the models on disk under it.
   pub(super) fn models(&mut self, ui: &mut Ui) {
     let t = ui.theme();
@@ -528,19 +586,21 @@ impl Wavo {
     }
   }
 
-  /// The models of `lang` that the search finds, by [rank] with `best` first and those without
+  /// The models of `lang` that the search finds: the custom ones first, by name, those that list
+  /// no language with every language; then wavo's by [rank] with `best` first and those without
   /// punctuation after the rest; while it finds all, the ones of a [Fold] under its row. Where a
   /// model goes doesn't hang on whether it is on disk, downloading or used: the list never moves
   /// under the person.
   fn lines(&mut self, lang: &'static str, best: Option<&str>) -> Vec<Line> {
     let search = self.models.search.trim().to_owned();
-    let mut shown: Vec<&'static ModelInfo> = engine::models()
-      .filter(|m| lang.is_empty() || m.langs.contains(&lang))
-      .filter(|m| finds(&search, m))
-      .collect();
+    let of = |m: &&'static ModelInfo| lang.is_empty() || m.langs.contains(&lang);
+    let customs = self.customs().into_iter().filter(|m| of(m) || m.langs.is_empty());
+    let customs: Vec<Line> = customs.filter(|m| finds(&search, m)).map(Line::Model).collect();
+    let mut shown: Vec<&'static ModelInfo> =
+      engine::models().filter(of).filter(|m| finds(&search, m)).collect();
     shown.sort_by_key(|m| (Some(m.name) != best, !m.punctuated, rank(lang, best, m)));
     if !search.is_empty() {
-      return shown.into_iter().map(Line::Model).collect();
+      return customs.into_iter().chain(shown.into_iter().map(Line::Model)).collect();
     }
 
     let measured = shown.iter().any(|m| measure(lang, m).is_some());
@@ -549,8 +609,8 @@ impl Wavo {
       _ if measured && measure(lang, m).is_none() => Some(Fold::Other),
       _ => None,
     };
-    let mut lines: Vec<Line> =
-      shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)).collect();
+    let mut lines = customs;
+    lines.extend(shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)));
     for f in [Fold::Other, Fold::Poor] {
       let them: Vec<&'static ModelInfo> =
         shown.iter().copied().filter(|m| fold(m) == Some(f)).collect();
@@ -679,6 +739,14 @@ impl Wavo {
               ui.control_size(ControlSize::Small).badge(t!("Recommended"), Tone::Neutral);
             });
           }
+
+          // Where it comes from on its hover.
+          if m.custom() {
+            let repo = t!("From {repo} on Hugging Face", repo = m.repo());
+            ui.help(&repo).with_id(id.key("custom")).row(Style::new().hit(), |ui| {
+              ui.control_size(ControlSize::Small).badge(t!("Custom"), Tone::Neutral);
+            });
+          }
         });
         self.model_caption(ui, look, id, m, lang, state.as_ref());
       });
@@ -733,6 +801,10 @@ impl Wavo {
 
     let ane = self.shell.has_neural_engine() && m.neural_engine();
     ui.row(Style::new().w(grow()).clip(), |ui| {
+      if m.custom() {
+        ui.text(format!("{} · ", custom_kind(m)), s);
+      }
+
       match wer_text(lang, m) {
         Some(wer) => {
           let ui = ui.with_id(id.key("wer")).help(errors_per(lang).as_str());
@@ -869,9 +941,11 @@ impl Wavo {
   }
 
   /// A model's menu, its ⋯'s and its row's: what its icon doesn't do. Show in Finder, Model
-  /// Page; Delete…, off with the reason over it while in use; not on disk, Model Page alone.
+  /// Page (a custom model's Show on Hugging Face, its repository); Delete…, off with the reason
+  /// over it while in use; not on disk, Model Page alone.
   fn model_menu(&self, m: &'static ModelInfo) -> Menu<Act> {
-    let card = Item::button(Act::Card(m), t!("Model Page").as_str());
+    let page = if m.custom() { t!("Show on Hugging Face") } else { t!("Model Page") };
+    let card = Item::button(Act::Card(m), page.as_str());
     if !self.on_disk(m) {
       return Menu::new(vec![card]);
     }
@@ -1239,6 +1313,10 @@ mod tests {
     assert_eq!(name("whisper-large-v3"), "Whisper Large v3");
     assert_eq!(name("qwen3-asr-0.6b"), "Qwen3-ASR 0.6B");
     assert_eq!(name("cohere-v2-nano"), "Cohere v2 Nano");
+    assert_eq!(
+      ["Dev-Q8_0.gguf", "sub/Dev.GGUF", "Dev"].map(file_title),
+      ["Dev-Q8_0", "Dev", "Dev"]
+    );
   }
 
   /// The recommended model first, the measured ones by their errors, then the rest, those made

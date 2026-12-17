@@ -969,7 +969,11 @@ pub(super) fn models_menu<A>(
   pick: impl Fn(&'static str) -> A,
 ) -> Menu<A> {
   let item = |m: &&'static ModelInfo| match check {
-    Some(used) => Item::toggle(pick(m.name), &models::pretty(m), m.name == used),
+    // A dictation keeps its model's file's name, which a custom model's label is.
+    Some(used) => {
+      let on = m.name == used || label(m.name) == used;
+      Item::toggle(pick(m.name), &models::pretty(m), on)
+    }
     None => Item::button(pick(m.name), &models::pretty(m)),
   };
   Menu::new(models.iter().map(item).collect())
