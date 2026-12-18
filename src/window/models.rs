@@ -1409,18 +1409,20 @@ struct Job {
 }
 
 /// The app's downloads by model name, each on a thread of its own through [Hub::pull_model],
-/// which resumes a broken download; they outlive the window.
+/// which resumes a broken download; they outlive the window. A custom model's download stopped
+/// keeps it listed, as a built-in model's row stays, for its part to resume.
 #[derive(Clone, Default)]
-pub struct Downloads(Arc<Mutex<HashMap<&'static str, Job>>>);
+pub struct Downloads(Arc<Mutex<HashMap<&'static str, Job>>>, Arc<Mutex<Vec<&'static ModelInfo>>>);
 
 impl Downloads {
   pub fn get(&self, name: &str) -> Option<Download> {
     self.0.lock().unwrap().get(name).map(|j| j.state.clone())
   }
 
-  /// The models downloading, or whose download failed.
+  /// The models downloading, or whose download failed; the custom ones stopped.
   pub fn models(&self) -> Vec<&'static ModelInfo> {
-    self.0.lock().unwrap().values().map(|j| j.model).collect()
+    let stopped = self.1.lock().unwrap().clone();
+    self.0.lock().unwrap().values().map(|j| j.model).chain(stopped).collect()
   }
 
   /// The download whose cancel is `cancel` goes on as `state` (`None` ends it), unless a cancel
@@ -1440,8 +1442,10 @@ impl Downloads {
   /// Forgets the download or its failure at once; its thread stops before its next chunk and
   /// leaves the part for the next one to resume.
   pub fn cancel(&self, name: &str) {
-    if let Some(job) = self.0.lock().unwrap().remove(name) {
-      job.cancel.store(true, Ordering::Relaxed);
+    let Some(job) = self.0.lock().unwrap().remove(name) else { return };
+    job.cancel.store(true, Ordering::Relaxed);
+    if job.model.custom() {
+      self.1.lock().unwrap().push(job.model);
     }
   }
 
@@ -1458,6 +1462,8 @@ impl Downloads {
       let state = Download::Running { done: 0, total: model.size, rate: None };
       jobs.insert(model.name, Job { model, state, cancel: cancel.clone() });
     }
+
+    self.1.lock().unwrap().retain(|m| m.name != model.name);
 
     let downloads = self.clone();
     let work = move || {
@@ -1592,6 +1598,34 @@ pub type Import = Transfer<Imported>;
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// A custom model's download stopped keeps it listed, its part to resume; a built-in one's row
+  /// is there anyway. Downloaded again, it is listed as that download.
+  #[test]
+  fn a_custom_models_stopped_download_stays_listed() {
+    let dir = crate::testing::TempDir::new("models-stopped");
+    let hub = Hub::at(dir.path());
+    crate::testing::custom(&hub, "org/repo", "a.gguf", &crate::testing::tiny_gguf());
+    let custom = hub.lookup("org/repo/a.gguf").unwrap();
+    let downloads = Downloads::default();
+    for m in [custom, hub::lookup("parakeet-v3").unwrap()] {
+      let state = Download::Running { done: 0, total: m.size, rate: None };
+      downloads.0.lock().unwrap().insert(m.name, Job { model: m, state, cancel: Arc::default() });
+      downloads.cancel(m.name);
+    }
+
+    let names = |d: &Downloads| d.models().iter().map(|m| m.name).collect::<Vec<_>>();
+    assert_eq!(names(&downloads), [custom.name]);
+    assert_eq!(downloads.get(custom.name), None);
+    // On disk already: no network.
+    downloads.pull(hub.clone().prepare(false), custom, |_| ());
+    let t = std::time::Instant::now();
+    while downloads.get(custom.name).is_some() && t.elapsed() < Duration::from_secs(10) {
+      std::thread::sleep(Duration::from_millis(1));
+    }
+
+    assert_eq!(names(&downloads), Vec::<&str>::new(), "on disk now");
+  }
 
   #[test]
   fn names_read_as_words() {
