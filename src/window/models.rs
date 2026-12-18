@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use nimbo::a11y::Role;
 use nimbo::{
   Align, ButtonRole, Color, ControlSize, FormStyle, Frame, Icon, Id, Item, LinePattern, List,
-  ListResponse, Localized, Menu, Picker, PlainButtonStyle, Point, Quad, Rect, Selection, Style,
-  TextStyle, Tone, Ui, alpha, grow, open, paths, px, t, tn,
+  Localized, Menu, Picker, PlainButtonStyle, Point, Quad, Rect, Selection, Style, TextStyle, Tone,
+  Ui, alpha, grow, open, paths, px, t, tn,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -412,7 +412,7 @@ pub(super) struct Models {
   pub(super) search: String,
   /// The language picked, `""` for all; `None` follows the dictation language.
   pub(super) lang: Option<&'static str>,
-  pub(super) sel: Selection,
+  pub(super) sel: Selection<u64>,
   /// Whether a language's fold shows its models: the person's click, else at first whether it
   /// holds one on disk, downloading or chosen.
   open: HashMap<(Fold, &'static str), bool>,
@@ -548,7 +548,7 @@ impl Wavo {
     let pick = best_for(lang);
     let lines = self.lines(lang, pick.as_ref().map(|p| p.0));
     let mut act = None;
-    ui.id(("page", Tab::Models as u8)).col(Style::new().grow(), |ui| {
+    ui.id(("page", Tab::Models as u8)).col(Style::new().w(grow()).h(grow()), |ui| {
       let head = Style::new().w(grow()).pads([6.0, PAGE_X, 10.0, PAGE_X]).gap(8.0);
       ui.col(head, |ui| {
         self.models_head(ui, lang, lines.len());
@@ -572,7 +572,7 @@ impl Wavo {
 
       match lines.is_empty() {
         true => {
-          let s = Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]).center();
+          let s = Style::new().w(grow()).h(grow()).pads([0.0, PAGE_X, 40.0, PAGE_X]).center();
           let text = t.label().color(t.secondary());
           ui.col(s, |ui| ui.id("no-model-matches").text(t!("No model matches"), text));
         }
@@ -591,8 +591,7 @@ impl Wavo {
     let langs = languages();
     let mut cur = lang;
     let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center);
-    let mut picked = false;
-    ui.row(row, |ui| {
+    let picked = ui.row(row, |ui| {
       ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
         let prompt = t!("Search models");
         search_box(ui, SEARCH, &mut self.models.search, prompt.as_str(), Some(found));
@@ -605,9 +604,9 @@ impl Wavo {
         }
       }
 
-      picked = p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed;
+      p.show(ui.a11y_label(&t!("Language")).id(LANG)).changed
     });
-    if picked {
+    if picked.inner {
       self.models.lang = Some(cur);
     }
   }
@@ -675,8 +674,8 @@ impl Wavo {
     let key = |i: usize| keys[i];
     let (h, speed) = (row_h(ui, fs), speed_w(ui));
     let mut sel = std::mem::take(&mut self.models.sel);
-    let picked = |sel: &Selection| -> Vec<&'static ModelInfo> {
-      lines.iter().filter(|l| sel.contains(l.key())).filter_map(Line::model).collect()
+    let picked = |sel: &Selection<u64>| -> Vec<&'static ModelInfo> {
+      lines.iter().filter(|l| sel.contains(&l.key())).filter_map(Line::model).collect()
     };
     let several = Some(picked(&sel)).filter(|them| them.len() > 1).unwrap_or_default();
     let used = self.active().map(|f| f.0.name);
@@ -696,14 +695,13 @@ impl Wavo {
     let plate = fs.group().w(grow()).pads([INSET; 4]);
     let list = List::new(lines.len(), h).key(&key).multi().selection(&mut sel).style(plate);
     let list = list.row_style(Style::new().w(grow()));
-    let room = Style::new().grow().pads([0.0, PAGE_X, 6.0, PAGE_X]);
-    let mut r = ListResponse::default();
-    ui.col(room, |ui| {
+    let room = Style::new().w(grow()).h(grow()).pads([0.0, PAGE_X, 6.0, PAGE_X]);
+    let r = ui.col(room, |ui| {
       // In the accent while the focus is on the list or its search.
       let on = lit(ui, &[LIST, SEARCH], false);
       let ui =
         ui.list_style(if on { &ROWS } else { &GREY_ROWS }).a11y_label(&t!("Models")).id(LIST);
-      r = list.show(ui, |ui, row| {
+      list.show(ui, |ui, row| {
         let (ink, dim) = inks(ui, row, !on);
         let (label, caption) = (fs.label().color(ink), fs.caption().color(dim));
         let lit = row.selected && on;
@@ -721,10 +719,10 @@ impl Wavo {
           Line::Fold(f, them, open) => this.fold_line(ui, look, *f, them, *open, lang),
         };
         act = did.or(act.take());
-      });
+      })
     });
 
-    let chosen = picked(&sel);
+    let (r, chosen) = (r.inner, picked(&sel));
     self.models.sel = sel;
     let here: Vec<&'static ModelInfo> =
       chosen.iter().copied().filter(|m| self.on_disk(m)).collect();
@@ -988,11 +986,10 @@ impl Wavo {
         ui.text(t!("Add a Model from Hugging Face"), TextStyle::new(t.bold(), t.text()));
         let row = Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center);
         ui.row(row, |ui| {
-          let mut submitted = false;
-          ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
-            let r = ui.autofocus().id(LINK).text_field(&mut field, "huggingface.co/owner/repo");
-            (submitted, cancelled) = (r.submitted, r.cancelled);
+          let link = ui.col(Style::new().w(grow()).min_w(0.0), |ui| {
+            ui.autofocus().id(LINK).text_field(&mut field, "huggingface.co/owner/repo")
           });
+          cancelled = link.inner.cancelled;
           // As wide as its longest label: the field stays as it is while it checks.
           let labels = [t!("Check"), t!("Checking…")];
           let font = TextStyle::new(t.font(), t.text());
@@ -1002,7 +999,7 @@ impl Wavo {
           ui.row(slot.align(Align::End, Align::Center), |ui| {
             let label = labels[usize::from(checking)].as_str();
             let clicked = ui.disabled(off).id(CHECK).button(label).clicked;
-            if (clicked || submitted) && !off {
+            if (clicked || link.inner.submitted) && !off {
               act = Some(Act::Check);
             }
           });

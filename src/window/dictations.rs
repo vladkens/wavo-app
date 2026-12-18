@@ -79,7 +79,7 @@ pub(super) struct Dictations {
   typed: Option<(String, Duration)>,
   playing: Option<(i64, Playback)>,
   /// The dictations selected, by id: the one shown at the right, or how many.
-  pub(super) selected: Selection,
+  pub(super) selected: Selection<i64>,
   /// When something was copied ([Ui::now]): the Copy button shows a check for [COPIED_TIME].
   copied: Option<Duration>,
   /// What went wrong with a dictation: said at the right under its title while it shows.
@@ -144,13 +144,13 @@ impl Dictations {
     // All of them: 86k entries read in about 0.1 s.
     match history.db.get_page(&key.0, i64::MAX as usize) {
       Ok(entries) => {
-        let key = |i: usize| self.entries[i].id as u64;
+        let key = |i: usize| self.entries[i].id;
         let at = if other { Some(0) } else { self.selected.cursor_index(self.entries.len(), &key) };
-        let read: HashSet<u64> = entries.iter().map(|e| e.id as u64).collect();
-        self.selected.retain(|k| read.contains(&k));
+        let read: HashSet<i64> = entries.iter().map(|e| e.id).collect();
+        self.selected.retain(|k| read.contains(k));
         if let Some(i) = at.filter(|_| self.selected.is_empty() && !entries.is_empty()) {
           let i = i.min(entries.len() - 1);
-          self.selected.select(entries[i].id as u64, i);
+          self.selected.select(entries[i].id);
         }
 
         (self.days, self.entries) = (days(&entries), entries);
@@ -178,16 +178,16 @@ impl Dictations {
     match self.selected.len() {
       0 => Vec::new(),
       1 => self.shown().into_iter().collect(),
-      _ => self.entries.iter().filter(|e| self.selected.contains(e.id as u64)).collect(),
+      _ => self.entries.iter().filter(|e| self.selected.contains(&e.id)).collect(),
     }
   }
 
   /// The dictation shown: the one selected.
   fn shown(&self) -> Option<&Entry> {
-    let [id] = self.selected.keys().collect::<Vec<_>>()[..] else { return None };
-    let at = self.selected.cursor_index(self.entries.len(), &|i| self.entries[i].id as u64);
-    let hint = at.map(|i| &self.entries[i]).filter(|e| e.id as u64 == id);
-    hint.or_else(|| self.entries.iter().find(|e| e.id as u64 == id))
+    let &id = self.selected.selected()?;
+    let at = self.selected.cursor_index(self.entries.len(), &|i| self.entries[i].id);
+    let hint = at.map(|i| &self.entries[i]).filter(|e| e.id == id);
+    hint.or_else(|| self.entries.iter().find(|e| e.id == id))
   }
 
   /// The recording playing ended, or could not play: the speakers are let go.
@@ -500,7 +500,7 @@ impl ListStyle for Rows {
 }
 
 /// A row's two inks, its text's and its meta's: white on the accent.
-pub(super) fn inks(ui: &Ui, row: nimbo::Row, grey: bool) -> (nimbo::Color, nimbo::Color) {
+pub(super) fn inks<K>(ui: &Ui, row: nimbo::Row<K>, grey: bool) -> (nimbo::Color, nimbo::Color) {
   let t = ui.theme();
   match row.selected && !grey {
     true => (ui.controls_theme().on_accent(), alpha(ui.controls_theme().on_accent(), 0.8)),
@@ -523,7 +523,7 @@ pub(super) fn row_h(ui: &mut Ui) -> f32 {
 /// A sidebar list's box, its rows' selection at the sidebar's inset, and a row's box, its text
 /// [ROW_X] further in, as the day heads' and the line under the list.
 pub(super) fn list_frames() -> (Style, Style) {
-  let frame = Style::new().grow().pads([0.0, INSET, 8.0, INSET]);
+  let frame = Style::new().w(grow()).h(grow()).pads([0.0, INSET, 8.0, INSET]);
   let row = Style::new().w(grow()).pads([0.0, ROW_X, 0.0, ROW_X]);
   (frame, row.align(Align::Start, Align::Center))
 }
@@ -759,7 +759,7 @@ pub(super) fn empty_page(ui: &mut Ui, icon: Icon, title: &str, text: &str) {
 
 fn empty(ui: &mut Ui, icon: Icon, title: &str, text: &str, more: Option<impl FnOnce(&mut Ui)>) {
   let t = ui.theme();
-  let s = Style::new().grow().pad(40.0).gap(8.0).align(Align::Center, Align::Center);
+  let s = Style::new().w(grow()).h(grow()).pad(40.0).gap(8.0).align(Align::Center, Align::Center);
   ui.col(s, |ui| {
     let circle =
       Style::new().w(px(52.0)).h(px(52.0)).radius(26.0).bg(alpha(t.text(), 0.06)).center();
@@ -784,7 +784,9 @@ fn empty(ui: &mut Ui, icon: Icon, title: &str, text: &str, more: Option<impl FnO
 /// A page with nothing to show but a word: `No dictation selected`, in the middle.
 pub(super) fn quiet_page(ui: &mut Ui, text: &str) {
   let t = ui.theme();
-  ui.col(Style::new().grow().center(), |ui| ui.text(text, t.body().color(t.secondary())));
+  ui.col(Style::new().w(grow()).h(grow()).center(), |ui| {
+    ui.text(text, t.body().color(t.secondary()))
+  });
 }
 
 // MARK: Search
@@ -1205,7 +1207,7 @@ impl Wavo {
       let (day, r, ms) = &days[g];
       day_head(ui, &day_title(*day, now), &day_note(r.len(), *ms));
     };
-    let key = |i: usize| entries[i].id as u64;
+    let key = |i: usize| entries[i].id;
     let (h, (frame, row_style)) = (row_h(ui), list_frames());
     let rows = List::new(entries.len(), h).key(&key).multi().clicked_row().selection(selected);
     let rows = rows.sections(&starts, HEAD_H, &head).style(frame);
@@ -1331,7 +1333,7 @@ impl Wavo {
     // The page at least as high as the pane: a press under the text selects from its end.
     let pane = ui.rect(Id::of(TEXT)).map_or(0.0, |r| r.h);
     let id = Id::of(("text", e.id));
-    ui.id(TEXT).scroll_area(Style::new().grow(), |ui| {
+    ui.id(TEXT).scroll_area(Style::new().w(grow()).h(grow()), |ui| {
       let s = Style::new().w(grow()).min_h(pane).pads([14.0, PAGE_X, 24.0, PAGE_X]);
       ui.id("dictation-page").selection_area(s, |ui| {
         ui.col(Style::new().w(grow()).max_w(500.0), |ui| match found {
@@ -1712,7 +1714,7 @@ pub(super) fn search_box(
 /// (the page says how to make one).
 pub(super) fn nothing_found(ui: &mut Ui, searched: bool) {
   let t = ui.theme();
-  let s = Style::new().grow().pads([16.0, INSET + ROW_X, 16.0, INSET + ROW_X]);
+  let s = Style::new().w(grow()).h(grow()).pads([16.0, INSET + ROW_X, 16.0, INSET + ROW_X]);
   ui.col(s.align(Align::Center, Align::Start), |ui| {
     if searched {
       ui.text(t!("Nothing found"), t.label().color(t.secondary()));

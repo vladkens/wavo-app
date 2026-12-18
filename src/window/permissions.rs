@@ -59,7 +59,8 @@ impl Wavo {
     let fs = fs.with_tile(Style::new().w(px(22.0)).h(px(22.0)).center());
     let t = ui.theme();
     let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(6.0);
-    ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+    let fill = Style::new().w(grow()).h(grow());
+    ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, fill, |ui| {
       ui.col(page, |ui| {
         let intro = t!(
           "Hold a key, speak, let go — the text lands where you type.\nWavo needs these to work. \
@@ -206,7 +207,7 @@ impl Wavo {
       let line = move |ui: &mut Ui, s: TextStyle| {
         let line = Style::new().w(grow()).gap(10.0).pads([4.0, 0.0, 0.0, 0.0]);
         ui.row(line.align(Align::Start, Align::Center), |ui| {
-          ui.col(Style::new().w(px(200.0)), |ui| ui.progress(*k));
+          ui.frame(px(200.0), None).progress(*k);
           ui.text(text, s.line_limit(1));
         });
       };

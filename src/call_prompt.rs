@@ -123,14 +123,15 @@ fn view(ui: &mut Ui, ask: &Ask, left: Option<u64>) -> Option<Answer> {
   let mut answer = None;
   let shadow = Shadow::new(4.0, 16.0, t.shadow());
   let card = Style::new()
-    .grow()
+    .w(grow())
+    .h(grow())
     .pads([14.0, 16.0, 14.0, 16.0])
     .gap(4.0)
     .bg(t.dialog_fill())
     .border(1.0, t.line())
     .radius(14.0)
     .shadow(shadow);
-  ui.col(Style::new().grow().pad(MARGIN), |ui| {
+  ui.col(Style::new().w(grow()).h(grow()).pad(MARGIN), |ui| {
     ui.id(CARD).col(card, |ui| {
       ui.text(&title, TextStyle::new(t.bold(), t.text()).line_limit(1));
       ui.text(&text, t.muted().line_limit(1));

@@ -573,7 +573,7 @@ impl App for Wavo {
 
   fn view(&mut self, ui: &mut Ui) {
     let (t, bar) = (ui.theme(), ui.toolbar_height());
-    ui.col(Style::new().grow().bg(t.bg()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.bg()), |ui| {
       let mut side = self.side;
       let split = Split::navigation().ratio(&mut side).min(SIDE_MIN, DETAIL_MIN);
       split.max(SIDE_MAX, f32::INFINITY).show(ui.id("split"), |ui, pane| match pane {
@@ -714,7 +714,7 @@ impl Wavo {
     }
 
     let t = ui.theme();
-    ui.col(Style::new().grow().bg(t.panel()), |ui| {
+    ui.col(Style::new().w(grow()).h(grow()).bg(t.panel()), |ui| {
       ui.toolbar(|ui| {
         ui.toolbar_item(ToolbarItemPlacement::Navigation, |ui| {
           let on = self.tab.is_some();
@@ -744,10 +744,12 @@ impl Wavo {
 
   /// The settings in place of the list's item, or the item.
   fn detail(&mut self, ui: &mut Ui, bar: f32) {
-    ui.col(Style::new().grow().pads([bar, 0.0, 0.0, 0.0]), |ui| match (self.tab, self.topic) {
-      (Some(tab), _) => self.settings_page(ui, tab),
-      (None, Topic::Dictations) => self.dictation_page(ui),
-      (None, Topic::Meetings) => self.meeting_page(ui),
+    ui.col(Style::new().w(grow()).h(grow()).pads([bar, 0.0, 0.0, 0.0]), |ui| {
+      match (self.tab, self.topic) {
+        (Some(tab), _) => self.settings_page(ui, tab),
+        (None, Topic::Dictations) => self.dictation_page(ui),
+        (None, Topic::Meetings) => self.meeting_page(ui),
+      }
     });
   }
 

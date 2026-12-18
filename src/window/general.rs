@@ -173,8 +173,8 @@ impl Wavo {
   /// The seven settings in four plates, the version and the links at the page's foot.
   pub(super) fn general(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
-    let page = Style::new().grow().pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
-    ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+    let page = Style::new().w(grow()).h(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
+    ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
       ui.col(page, |ui| {
         self.update_plate(ui);
         ui.form_section(&fs, "", |ui| {
@@ -215,11 +215,10 @@ impl Wavo {
       None => Mark::Info(MIC_HELP.as_str()),
     };
     let row = FormRow::new(marked(t!("Microphone"), mark, Some(Id::of("mic-row").key("info"))));
-    let mut picked = None;
-    ui.id("mic-row").form_row(fs, row, |ui| {
-      ui.col(Style::new().max_w(320.0), |ui| picked = pick(ui, "mic", &labels, at, &[1]));
+    let picked = ui.id("mic-row").form_row(fs, row, |ui| {
+      ui.col(Style::new().max_w(320.0), |ui| pick(ui, "mic", &labels, at, &[1])).inner
     });
-    if let Some(i) = picked {
+    if let Some(i) = picked.inner {
       let choice = mics[i].1.clone();
       self.edit(move |s| s.microphone = choice.clone());
     }
@@ -294,8 +293,7 @@ impl Wavo {
       });
     }
 
-    let mut picked = None;
-    ui.form_row(fs, row, |ui| picked = pick(ui, "lang", &labels, at, &[head]));
+    let picked = ui.form_row(fs, row, |ui| pick(ui, "lang", &labels, at, &[head])).inner;
     if let Some(i) = picked {
       let code = langs[i].1.clone();
       // Keyboard layout starts a language not seen before on its best model downloaded; one the
@@ -403,15 +401,13 @@ impl Wavo {
     let name = if keyboard { t!("Default model") } else { t!("Model") };
     let row = FormRow::new(marked(name, mark, Some(Id::of("model-row").key("info"))));
     let none = self.found.is_empty() && self.pick.other.is_none();
-    let mut picked = None;
-    ui.form_row(fs, row, |ui| {
-      if !none {
-        picked = pick(ui, "model", &labels, at, &[labels.len() - 2]);
-      } else if ui.id("download-model").button(t!("Download a Model…")).clicked {
-        picked = Some(labels.len() - 1);
+    let picked = ui.form_row(fs, row, |ui| match none {
+      false => pick(ui, "model", &labels, at, &[labels.len() - 2]),
+      true => {
+        ui.id("download-model").button(t!("Download a Model…")).clicked.then(|| labels.len() - 1)
       }
     });
-    match picked {
+    match picked.inner {
       Some(i) if i + 1 == labels.len() => self.tab = Some(Tab::Models),
       Some(i) if i < self.found.len() => self.use_model(self.found[i].0.name),
       _ => {}
@@ -626,7 +622,7 @@ impl Wavo {
         row = row.caption(move |ui: &mut Ui, s: TextStyle| {
           let line = Style::new().w(grow()).gap(10.0).align(Align::Start, Align::Center);
           ui.row(line, |ui| {
-            ui.col(Style::new().w(px(200.0)), |ui| ui.progress(Some(f32::from(done) / 100.0)));
+            ui.frame(px(200.0), None).progress(Some(f32::from(done) / 100.0));
             ui.id("plate-percent").text(format!("{done}%"), s.line_limit(1));
           });
         });
@@ -676,9 +672,7 @@ impl Wavo {
       }
 
       let link = |ui: &mut Ui, id: Id, label: &str| {
-        let mut clicked = false;
-        ui.row(whole, |ui| clicked = ui.with_id(id).link(label).clicked);
-        clicked
+        ui.row(whole, |ui| ui.with_id(id).link(label).clicked).inner
       };
       // The update's window, as the menu's Check for Updates… opens it.
       if check && link(ui, Id::of("updates"), &t!("Check for Updates")) {

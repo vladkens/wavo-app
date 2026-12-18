@@ -460,7 +460,7 @@ mod tests {
   use std::time::Instant;
 
   use nimbo::tray::LABEL;
-  use nimbo::{Appearance, Event, Harness, Id, Point, Style, Ui};
+  use nimbo::{Appearance, Event, Harness, Id, Point, Style, Ui, grow};
   use shipo::Release;
   use wavo::hub;
 
@@ -971,7 +971,9 @@ mod tests {
       let id = Id::of("tray");
       let at = (!ui.menu_open(id)).then(|| Point::new(12.0, 12.0));
       let menu = self.0.clone();
-      ui.col(Style::new().grow().bg(ui.theme().bg()), |ui| _ = ui.context_menu_at(id, at, || menu));
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg()), |ui| {
+        _ = ui.context_menu_at(id, at, || menu)
+      });
     }
   }
 

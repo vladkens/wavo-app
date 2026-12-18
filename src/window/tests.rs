@@ -949,7 +949,7 @@ fn click_model(h: &mut Harness<Wavo>, name: &str, mods: Modifiers) {
 /// The models selected, by name.
 fn selected(h: &Harness<Wavo>) -> Vec<&'static str> {
   let sel = &h.app().models.sel;
-  hub::MODELS.iter().filter(|m| sel.contains(models::model_key(m))).map(|m| m.name).collect()
+  hub::MODELS.iter().filter(|m| sel.contains(&models::model_key(m))).map(|m| m.name).collect()
 }
 
 /// Settings › Models on `lang` (`""` for all languages).
@@ -2874,7 +2874,7 @@ fn a_dictation_menu_holds_its_actions() {
   // A right-click outside the selection is that row's alone, the selection as it was.
   click_with(&mut h, dictation_row(ids[0]), Modifiers::empty(), true);
   assert_eq!(menu_items(&h), items);
-  assert_eq!(h.app().dictations.selected.keys().collect::<Vec<_>>(), [ids[1] as u64]);
+  assert_eq!(h.app().dictations.selected.selected(), Some(&ids[1]));
   h.click_menu_item(&show);
   h.frame();
   // Its own recording, not the shown one's.
@@ -3413,7 +3413,7 @@ fn a_meeting_starts_and_stops_in_the_window() {
   h.app_mut().update(&Settings::default(), &recording(&live, false), 0);
   h.frame();
   h.frame();
-  assert!(h.app().meetings.selected.contains(meetings::key(&live)), "the new one shown");
+  assert!(h.app().meetings.selected.contains(&meetings::key(&live)), "the new one shown");
   let tree = h.a11y();
   assert!(tree.contains("button \"Pause My Microphone\""), "{tree}");
   assert!(!tree.contains("static text \":\""), "the clock one text: {tree}");
@@ -3458,7 +3458,7 @@ fn a_recording_a_search_hides_takes_no_selection() {
   for mic_paused in [false, true] {
     h.app_mut().update(&Settings::default(), &recording(&live, mic_paused), 0);
     h.frame();
-    assert_eq!(h.app().meetings.selected.keys().collect::<Vec<_>>(), [key]);
+    assert_eq!(h.app().meetings.selected.selected(), Some(&key));
     h.app_mut().meetings.search.clear();
     h.frame();
   }

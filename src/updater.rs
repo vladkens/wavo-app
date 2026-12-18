@@ -337,7 +337,7 @@ fn view(ui: &mut Ui, state: &State) -> Option<Act> {
   };
 
   let mut act = None;
-  let page = Style::new().grow().pads([20.0, 20.0, 16.0, 20.0]).gap(12.0).bg(t.bg());
+  let page = Style::new().w(grow()).h(grow()).pads([20.0, 20.0, 16.0, 20.0]).gap(12.0).bg(t.bg());
   ui.col(page, |ui| {
     ui.row(Style::new().w(grow()).gap(16.0), |ui| {
       ui.image(ICON, Style::new().w(px(64.0)).h(px(64.0)));

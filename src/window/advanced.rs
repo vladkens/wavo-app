@@ -91,7 +91,7 @@ impl Wavo {
     let fs = FormStyle::plates(&ui.theme());
     // The sections' titles keep them apart.
     let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]);
-    ui.id(("page", Tab::Advanced as u8)).form_scroll(&fs, Style::new().grow(), |ui| {
+    ui.id(("page", Tab::Advanced as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
       ui.col(page, |ui| {
         ui.form_section(&fs, t!("Dictation"), |ui| self.dictation_rows(ui, &fs));
         ui.form_section(&fs, t!("HUD"), |ui| self.hud_rows(ui, &fs));

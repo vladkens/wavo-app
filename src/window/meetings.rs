@@ -158,7 +158,7 @@ pub(super) struct Meetings {
   /// Each one's first line said where the search is found, if in one: what its row shows.
   lines: Vec<Option<usize>>,
   found_for: Option<(String, u64)>,
-  pub(super) selected: Selection,
+  pub(super) selected: Selection<u64>,
   open: Option<Open>,
   /// The voices being named and the line of theirs the popover quotes, and the name typed.
   naming: Option<Naming>,
@@ -252,11 +252,11 @@ impl Meetings {
     }
 
     let keys: HashSet<u64> = self.keys.iter().copied().collect();
-    self.selected.retain(|k| keys.contains(&k));
+    self.selected.retain(|k| keys.contains(k));
     let at = if other { Some(0) } else { at };
     if let Some(i) = at.filter(|_| self.selected.is_empty() && !self.keys.is_empty()) {
       let i = i.min(self.keys.len() - 1);
-      self.selected.select(self.keys[i], i);
+      self.selected.select(self.keys[i]);
     }
 
     self.found_for = Some(key);
@@ -264,13 +264,13 @@ impl Meetings {
 
   /// The meeting shown: the one selected.
   fn shown(&self) -> Option<&Listed> {
-    let [k] = self.selected.keys().collect::<Vec<_>>()[..] else { return None };
+    let &k = self.selected.selected()?;
     self.list.iter().find(|l| l.key == k)
   }
 
   /// The selected meetings, newest first.
   fn chosen(&self) -> Vec<&Listed> {
-    self.list.iter().filter(|l| self.selected.contains(l.key)).collect()
+    self.list.iter().filter(|l| self.selected.contains(&l.key)).collect()
   }
 
   /// The selected meetings' folders, newest first.
@@ -289,7 +289,7 @@ impl Meetings {
     self.starting = false;
     let Some(i) = self.found.iter().position(|&i| self.list[i].dir == dir) else { return };
     self.selected.clear();
-    self.selected.select(self.keys[i], i);
+    self.selected.select(self.keys[i]);
   }
 
   /// The folders' size is being measured on its thread.
@@ -801,7 +801,7 @@ impl Wavo {
     let (mut stop, mut pause) = (false, false);
     let (s, y) = match said {
       true => (Style::new().w(grow()).pads([20.0, PAGE_X, 20.0, PAGE_X]), Align::Start),
-      false => (Style::new().grow().pads([0.0, PAGE_X, 40.0, PAGE_X]), Align::Center),
+      false => (Style::new().w(grow()).h(grow()).pads([0.0, PAGE_X, 40.0, PAGE_X]), Align::Center),
     };
     ui.col(s.gap(20.0).align(Align::Center, y), |ui| {
       ui.row(Style::new().gap(14.0).align(Align::Center, Align::Center), |ui| {
@@ -899,8 +899,7 @@ impl Wavo {
     };
     let text = t!("The text by speaker appears here when it’s done.");
     empty_state(ui, HOURGLASS, &title, &text, |ui| {
-      let bar =
-        |ui: &mut Ui, k: Option<f32>| ui.col(Style::new().w(px(220.0)), |ui| ui.progress(k));
+      let bar = |ui: &mut Ui, k: Option<f32>| ui.frame(px(220.0), None).progress(k);
       let s = Style::new().gap(6.0).align(Align::Center, Align::Start);
       ui.col(s, |ui| match (percent, &state) {
         (Some(p), _) => _ = bar(ui, Some(f32::from(p) / 100.0)),
@@ -1372,7 +1371,7 @@ impl Wavo {
     let m = &mut self.meetings;
     let Some(o) = &m.open else { return };
     if o.rows.is_empty() {
-      let s = Style::new().grow().pad(40.0).align(Align::Center, Align::Center);
+      let s = Style::new().w(grow()).h(grow()).pad(40.0).align(Align::Center, Align::Center);
       ui.col(s, |ui| ui.text(t!("Nothing was said"), t.label().color(t.secondary())));
       return;
     }
@@ -1401,7 +1400,7 @@ impl Wavo {
     // until they fill the page.
     let s = match o.live {
       true => Style::new().w(grow()),
-      false => Style::new().grow(),
+      false => Style::new().w(grow()).h(grow()),
     };
     if o.live {
       ui.default_scroll_anchor(UnitPoint::BOTTOM);
@@ -1556,7 +1555,7 @@ impl Wavo {
     let waiting = |l: &Listed| matches!(l.manifest.state, State::Stopped | State::Transcribing);
     if let Some(i) = m.list.iter().rposition(waiting) {
       m.search.clear();
-      m.selected.select(m.list[i].key, i);
+      m.selected.select(m.list[i].key);
     }
   }
 }
