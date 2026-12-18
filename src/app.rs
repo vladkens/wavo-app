@@ -1027,12 +1027,9 @@ impl App {
   #[cfg(target_os = "macos")]
   fn call(&mut self, now: Instant, samples: &[Sample]) -> Option<Call> {
     let u = self.update.as_ref()?;
-    let ignored = &u.settings.meetings_ignored_apps;
-    let call = self.calls.step(now, samples, u.status.meeting.is_some(), ignored);
-    if self.calls.on && self.notice.as_ref().is_some_and(|n| n.ask == Ask::Stop) {
-      self.close_notice();
-    }
-
+    let recording = u.status.meeting.is_some();
+    let call = self.calls.step(now, samples, recording, &u.settings.meetings_ignored_apps);
+    self.settle_notice(recording);
     call
   }
 
@@ -1043,15 +1040,11 @@ impl App {
     }
   }
 
-  /// A question that no longer holds goes: whether to record while a meeting records, a stop's
-  /// countdown while none does.
+  /// A question that no longer holds ([Ask::holds]) goes.
   #[cfg(target_os = "macos")]
   fn settle_notice(&mut self, recording: bool) {
-    let stale = self.notice.as_ref().is_some_and(|n| match n.ask {
-      Ask::Record(_) => recording,
-      Ask::Stop => !recording,
-    });
-    if stale {
+    let on = self.calls.on;
+    if self.notice.as_ref().is_some_and(|n| !n.ask.holds(on, recording)) {
       self.close_notice();
     }
   }

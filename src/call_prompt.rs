@@ -37,6 +37,17 @@ pub enum Ask {
   Stop,
 }
 
+impl Ask {
+  /// Whether it still asks anything with a call `on` and a meeting `recording`: to record a call
+  /// that goes on unrecorded, to stop a recording whose call ended.
+  pub fn holds(&self, on: bool, recording: bool) -> bool {
+    match self {
+      Ask::Record(_) => on && !recording,
+      Ask::Stop => !on && recording,
+    }
+  }
+}
+
 /// What the person chose; the time running out is Not Now for [Ask::Record], Stop Now for
 /// [Ask::Stop].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,6 +204,19 @@ mod tests {
       assert!(h.click_id(Id::of(id)), "{id}");
       assert_eq!(*answers.borrow(), [answer], "{id}");
     }
+  }
+
+  /// The question to record goes with its call, unanswered, or once a meeting records; the
+  /// countdown, with a call back or the recording stopped.
+  #[test]
+  fn a_question_holds_while_its_call_does() {
+    let record = Ask::Record(ZOOM.into());
+    assert!(record.holds(true, false));
+    assert!(!record.holds(false, false), "the call ended unanswered");
+    assert!(!record.holds(true, true), "recorded by hand");
+    assert!(Ask::Stop.holds(false, true));
+    assert!(!Ask::Stop.holds(true, true), "a call back");
+    assert!(!Ask::Stop.holds(false, false), "stopped by hand");
   }
 
   /// The end counts the seconds down, a frame asked for at each; Keep Recording and Stop Now.
