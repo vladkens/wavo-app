@@ -1664,6 +1664,24 @@ fn a_custom_model_gone_is_as_a_built_in_one_gone() {
   assert!(h.rect(model_row(m.name)).is_none(), "neither on disk nor downloading");
 }
 
+/// A custom model chosen whose file is gone, with no other on disk: the note doesn't send to a
+/// row Models doesn't have, as it does for wavo's model.
+#[test]
+fn a_custom_model_gone_alone_asks_for_a_model() {
+  let home = Home::new("window-custom-gone-alone", &[]);
+  let note = |model: &str| {
+    let settings = Settings { model: Some(model.into()), ..Settings::default() };
+    home.harness(&Fake::default(), settings).app().model_note()
+  };
+  let custom = note(dev_model(DEV_FILES[1]).name);
+  assert_eq!(
+    custom.as_deref(),
+    Some("GigaAM-Dev-Q8_0 is not on disk: download a model in Models.")
+  );
+  let wavos = note("parakeet-v3");
+  assert_eq!(wavos.as_deref(), Some("Parakeet v3 is not on disk: download it again in Models."));
+}
+
 /// The models that write without punctuation come after the others, in the list whatever the
 /// language or the search, a triangle after the name saying so on its hover.
 #[test]

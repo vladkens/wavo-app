@@ -433,7 +433,11 @@ impl Wavo {
           t!("{chosen} is downloading: {model} transcribes until then.", chosen, model)
         }
         Some(model) => t!("{chosen} is not on disk: {model} transcribes instead.", chosen, model),
-        None => t!("{chosen} is not on disk: download it again in Models.", chosen),
+        None if hub::lookup(gone).is_ok() => {
+          t!("{chosen} is not on disk: download it again in Models.", chosen)
+        }
+        // A custom model or a file of its own: Models has no row for it.
+        None => t!("{chosen} is not on disk: download a model in Models.", chosen),
       });
     }
 
