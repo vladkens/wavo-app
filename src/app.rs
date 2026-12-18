@@ -35,6 +35,10 @@ use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
+#[cfg(target_os = "macos")]
+use crate::call_detect::{Call, Calls, Sample};
+#[cfg(target_os = "macos")]
+use crate::call_prompt::{self, Answer, Ask, Notice, OFFER_FOR, STOP_IN};
 use crate::history::{self, History};
 use crate::hud::{self, Hud, Mode, Show};
 use crate::menu::{self, Action, Icon, Warn, Warning};
@@ -131,14 +135,29 @@ struct App {
   quitting: bool,
   /// Held while a meeting records.
   awake: Option<Activity>,
-  /// The calls other apps are in, which may press Record Meeting and Stop Recording.
+  /// The calls other apps are in, which ask to record or press Record Meeting, and count down to
+  /// Stop Recording.
   #[cfg(target_os = "macos")]
-  calls: crate::call_detect::Calls,
+  calls: Calls,
+  /// The call's notice that shows ([call_prompt]).
+  #[cfg(target_os = "macos")]
+  notice: Option<Shown>,
+  /// The notices shown so far: a timer answers only the one it was set for.
+  #[cfg(target_os = "macos")]
+  notices: u64,
   /// Secure Input was on at the last refresh: looked at again every [ACCESS_POLL] until it is off,
   /// as nothing tells when it ends. The lock screen after a sleep turns it on, and a refresh then
   /// (a timer due during the sleep) left the warning icon until the menu opened.
   secure_poll: bool,
   session: Session,
+}
+
+/// A call's notice on screen: its window, what it asks and its number.
+#[cfg(target_os = "macos")]
+struct Shown {
+  window: Window<Notice>,
+  ask: Ask,
+  id: u64,
 }
 
 /// The HUD's window, the screen edge it was opened at and whether it has room for the live text.
@@ -307,6 +326,10 @@ fn start(
     awake: None,
     #[cfg(target_os = "macos")]
     calls: Default::default(),
+    #[cfg(target_os = "macos")]
+    notice: None,
+    #[cfg(target_os = "macos")]
+    notices: 0,
     secure_poll: false,
     session,
   };
@@ -374,28 +397,92 @@ fn start(
   Ok(())
 }
 
-/// Each look at the apps' sound goes through the call rule, which presses what the menu has; the
-/// reader hears back whether a call was on at the look before, as the main thread steps it later.
+/// Each look at the apps' sound goes through the call rule, whose starts and ends go to [called];
+/// the reader hears back whether a call was on at the look before, as the main thread steps it
+/// later.
 #[cfg(target_os = "macos")]
 fn watch_calls() {
   let on = Arc::new(AtomicBool::new(false));
   let watched = crate::call_detect::macos::watch(move |now, samples| {
     let seen = on.clone();
     proxy().post(move |main| {
-      let action = with_app(|app| {
-        let action = app.call(now, &samples);
+      let call = with_app(|app| {
+        let call = app.call(now, &samples);
         seen.store(app.calls.on, Ordering::Relaxed);
-        action
+        call
       });
-      if let Some(Some(action)) = action {
-        info!("calls: {action:?}");
-        chosen(main, action);
+      if let Some(Some(call)) = call {
+        info!("calls: {call:?}");
+        called(main, call);
       }
     });
     on.load(Ordering::Relaxed)
   });
   if let Err(e) = watched {
     warn!("calls: {e}");
+  }
+}
+
+/// A call's start asks whether to record it or records it, as Settings › General's Record calls
+/// says; the end of the call a recording saw counts down to its stop.
+#[cfg(target_os = "macos")]
+fn called(main: &mut Main, call: Call) {
+  let settings = with_app(|app| {
+    let s = &app.update.as_ref()?.settings;
+    Some((s.meetings_calls, s.meetings_stop_with_call, s.hud_position))
+  });
+  let Some(Some((calls, stop, hud))) = settings else { return };
+  match call {
+    Call::Started(app) => match calls {
+      settings::OnCall::Ask => notify(main, Ask::Record(app), hud),
+      settings::OnCall::Always => chosen(main, Action::RecordMeeting),
+      settings::OnCall::Never => {}
+    },
+    Call::Ended if stop => notify(main, Ask::Stop, hud),
+    Call::Ended => {}
+  }
+}
+
+/// Shows the notice of `ask` in place of any other; its time running out answers it.
+#[cfg(target_os = "macos")]
+fn notify(main: &mut Main, ask: Ask, hud: HudPosition) {
+  let Some(id) = with_app(|app| {
+    app.close_notice();
+    app.notices += 1;
+    app.notices
+  }) else {
+    return;
+  };
+
+  let answer = move |a| proxy().post(move |main| answered(main, id, a));
+  let window = main.open(&call_prompt::config(hud), Notice::new(ask.clone(), answer));
+  window.front();
+  let (wait, timeout) = match ask {
+    Ask::Record(_) => (OFFER_FOR, Answer::NotNow),
+    Ask::Stop => (STOP_IN, Answer::Stop),
+  };
+  proxy().after(wait, move |main| answered(main, id, timeout));
+  with_app(|app| app.notice = Some(Shown { window, ask, id }));
+}
+
+/// The answer to the notice `id`, the person's or its time's: the notice goes and the answer acts.
+/// One gone already, or replaced, does nothing.
+#[cfg(target_os = "macos")]
+fn answered(main: &mut Main, id: u64, answer: Answer) {
+  let ask = with_app(|app| {
+    let shown = app.notice.take_if(|n| n.id == id)?;
+    shown.window.close();
+    Some(shown.ask)
+  });
+  let Some(Some(ask)) = ask else { return };
+  info!("calls: {answer:?} to {ask:?}");
+  match (answer, ask) {
+    (Answer::Record, _) => chosen(main, Action::RecordMeeting),
+    (Answer::Stop, _) => chosen(main, Action::StopMeeting),
+    (Answer::Never, Ask::Record(app)) => {
+      with_app(|a| a.handle.edit_settings(move |s| s.meetings_ignored_apps.push(app)));
+    }
+    (Answer::Never | Answer::NotNow | Answer::Keep, _) => {}
   }
 }
 
@@ -831,6 +918,9 @@ impl App {
       _ => {}
     }
 
+    #[cfg(target_os = "macos")]
+    self.settle_notice(status.meeting.is_some());
+
     let _ = self.hotkeys.set(&[Hotkey::parse(&update.settings.hotkey).ok()]); // its error shows in the menu
     self.hotkeys.escape(status.state != Phase::Idle);
     let shown = self.hud.window.with(|h| h.mode()).unwrap_or(Mode::Hidden);
@@ -932,12 +1022,31 @@ impl App {
     }
   }
 
-  /// The rule's button for a look at the apps' sound, as the settings and the meeting are now.
+  /// A call's start or end at a look at the apps' sound, as the meeting and the ignored apps are
+  /// now. A call back during the countdown keeps the recording.
   #[cfg(target_os = "macos")]
-  fn call(&mut self, now: Instant, samples: &[crate::call_detect::Sample]) -> Option<Action> {
+  fn call(&mut self, now: Instant, samples: &[Sample]) -> Option<Call> {
     let u = self.update.as_ref()?;
-    let settings = (u.settings.meetings_record_calls, u.settings.meetings_stop_with_call);
-    self.calls.step(now, samples, u.status.meeting.is_some(), settings)
+    let recording = u.status.meeting.is_some();
+    let call = self.calls.step(now, samples, recording, &u.settings.meetings_ignored_apps);
+    self.settle_notice(recording);
+    call
+  }
+
+  #[cfg(target_os = "macos")]
+  fn close_notice(&mut self) {
+    if let Some(n) = self.notice.take() {
+      n.window.close();
+    }
+  }
+
+  /// A question that no longer holds ([Ask::holds]) goes.
+  #[cfg(target_os = "macos")]
+  fn settle_notice(&mut self, recording: bool) {
+    let on = self.calls.on;
+    if self.notice.as_ref().is_some_and(|n| !n.ask.holds(on, recording)) {
+      self.close_notice();
+    }
   }
 
   /// A meeting records.

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: French\n"
@@ -138,6 +138,44 @@ msgstr "Aucun son de {device} : vérifiez le micro"
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "impossible de sauvegarder l’enregistrement : {e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "Appel sur {app}"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "L’enregistrer comme réunion ?"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "Appel terminé"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "L’enregistrement s’arrête dans {n} s."
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "Jamais pour cette app"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "Pas maintenant"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "Enregistrer"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "Continuer l’enregistrement"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "Arrêter maintenant"
 
 #: src/engine.rs
 #, rust-format
@@ -1389,7 +1427,7 @@ msgid "Plain"
 msgstr "Uni"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "Jamais"
 
@@ -1930,15 +1968,18 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "Un appel, c’est une app autre que Wavo qui utilise le micro et joue du son "
 "pendant 5 s.\n"
 "\n"
-"Wavo appuie alors sur « Enregistrer la réunion », sauf si une réunion est "
-"déjà en cours d’enregistrement.\n"
+"Wavo demande alors s’il faut l’enregistrer, ou l’enregistre aussitôt avec "
+"« Toujours », sauf si une réunion est déjà en cours d’enregistrement. Avec "
+"« Jamais sur … » dans la question, Wavo ignore les appels de cette app.\n"
 "\n"
 "Un enregistrement que vous arrêtez pendant un appel ne reprend qu’avec "
 "l’appel suivant."
@@ -1946,15 +1987,15 @@ msgstr ""
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"Quand l’app de l’appel n’a ni utilisé le micro ni joué de son depuis 20 s, "
-"Wavo appuie sur « Arrêter l’enregistrement », même si vous avez lancé "
-"l’enregistrement vous-même.\n"
+"Quand l’app de l’appel n’a ni utilisé le micro ni joué de son depuis 20 s, "
+"l’enregistrement s’arrête 15 s plus tard, même si vous l’avez lancé vous-"
+"même : « Continuer l’enregistrement » le poursuit.\n"
 "\n"
 "La sourdine ne termine pas l’appel, car son app joue toujours du son. Un "
 "autre son de l’app, comme une vidéo dans le même navigateur, le prolonge "
@@ -1966,6 +2007,15 @@ msgid ""
 msgstr ""
 "Wavo ne détecte pas encore les appels sur ce système. Les pull requests sont "
 "les bienvenues."
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "Demander à chaque fois"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "Toujours"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2082,23 +2132,37 @@ msgid "Open at login"
 msgstr "Ouvrir à la connexion"
 
 #: src/window/general.rs
+msgid "Only on macOS for now."
+msgstr "Pour l’instant, uniquement sur macOS."
+
+#: src/window/general.rs
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr ""
+"Demande quand un appel commence dans n’importe quelle app, et arrête "
+"l’enregistrement à la fin de l’appel."
+
+#: src/window/general.rs
 msgid "Starts with a call in any app and stops when the call ends."
 msgstr ""
 "Démarre avec un appel dans n’importe quelle app et s’arrête à la fin de "
 "l’appel."
 
 #: src/window/general.rs
-msgid "Only on macOS for now."
-msgstr "Pour l’instant, uniquement sur macOS."
-
-#: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "Enregistrer les appels automatiquement"
+msgid "Record calls"
+msgstr "Enregistrer les appels"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "Bêta"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "Ne plus demander"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "Demander à nouveau"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2254,10 +2318,10 @@ msgstr "l’icône de Wavo dans la zone de notification"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
 "Votre micro et vos interlocuteurs, transcrits par intervenant. Lancez-en une "
-"ici ou depuis {place}, ou activez « Enregistrer les appels automatiquement »."
+"ici ou depuis {place}."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"

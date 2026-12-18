@@ -22,7 +22,7 @@ use crate::audio::{self, Auto, Choice, Microphone, Transport};
 use crate::history::Retention;
 use crate::mic_start;
 use crate::session::label;
-use crate::settings::{Activation, KEYBOARD, Settings, language_name};
+use crate::settings::{Activation, KEYBOARD, OnCall, Settings, language_name};
 use crate::updater::{self, Act, State as Update};
 
 const SOURCE: &str = "https://github.com/vladkens/wavo-app";
@@ -93,18 +93,28 @@ const LONE_KEY_NOTE: Localized = t!(
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
   "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \
-  then presses Record Meeting, unless a meeting already records.\n\nA recording you stop during \
-  a call starts again only with the next call."
+  then asks whether to record it, or records it at once with Always, unless a meeting already \
+  records. Never for an app in the question leaves its calls alone.\n\nA recording you stop \
+  during a call starts again only with the next call."
 );
 const STOP_WITH_CALL_HELP: Localized = t!(
-  "Once the call’s app has neither used the microphone nor played sound for 20 s, Wavo presses \
-  Stop Recording, also when you started the recording yourself.\n\nA mute doesn’t end the call, as \
-  its app still plays sound. Other sound from it, like a video in the same browser, keeps the call \
-  going too."
+  "Once the call’s app has neither used the microphone nor played sound for 20 s, the recording \
+  stops 15 s later, also when you started it yourself: Keep Recording keeps it going.\n\nA mute \
+  doesn’t end the call, as its app still plays sound. Other sound from it, like a video in the \
+  same browser, keeps the call going too."
 );
 // Under the call rule where calls aren't told ([Wavo::calls]): Windows, Linux.
 const NOT_HERE: Localized =
   t!("Wavo doesn’t detect calls on this system yet. Pull requests are welcome.");
+
+fn calls() -> [Tag<'static, OnCall>; 3] {
+  [
+    // Translators: whether to record a call when it starts.
+    Tag::new(OnCall::Ask, t!("Ask each time").as_str()),
+    Tag::new(OnCall::Always, t!("Always").as_str()),
+    Tag::new(OnCall::Never, t!("Never").as_str()),
+  ]
+}
 
 fn retentions() -> [Tag<'static, Retention>; 4] {
   [
@@ -489,8 +499,9 @@ impl Wavo {
     });
   }
 
-  /// Record calls automatically, a beta: where calls are told ([Wavo::calls], macOS), its switch;
-  /// elsewhere the row shows disabled, with its stored value, and says it isn't built there yet.
+  /// Record calls, a beta: where calls are told ([Wavo::calls], macOS), its choice; elsewhere the
+  /// row shows disabled, with its stored value, and says it isn't built there yet. The apps never
+  /// asked about follow, with Ask Again.
   fn record_calls_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let here = self.calls;
     let mut help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
@@ -498,23 +509,49 @@ impl Wavo {
       help = format!("{help}\n\n{NOT_HERE}");
     }
 
-    let caption = match here {
-      true => t!("Starts with a call in any app and stops when the call ends."),
-      false => t!("Only on macOS for now."),
+    let mut cur = self.settings.meetings_calls;
+    let caption = match (here, cur) {
+      (false, _) => Some(t!("Only on macOS for now.")),
+      (true, OnCall::Ask) => {
+        Some(t!("Asks when a call starts in any app, and stops when it ends."))
+      }
+      (true, OnCall::Always) => {
+        Some(t!("Starts with a call in any app and stops when the call ends."))
+      }
+      (true, OnCall::Never) => None,
     };
     let name = move |ui: &mut Ui, s: TextStyle| {
-      ui.text(t!("Record calls automatically"), s);
+      ui.text(t!("Record calls"), s);
       // Translators: a tag after a setting's name: it works, but is still being finished.
       ui.control_size(ControlSize::Small).id("beta").badge(t!("Beta"), Tone::Neutral);
       _ = ui.help(&help).with_id(Id::of("record-calls-row").key("info"));
       ui.info_button();
     };
-    ui.form_row(fs, FormRow::new(name).caption(caption), |ui| {
-      let mut on = self.settings.meetings_record_calls;
-      if ui.disabled(!here).id("record-calls").toggle(&mut on, ()).changed {
-        self.edit(move |s| s.meetings_record_calls = on);
+    let row = FormRow::new(name);
+    let row = match caption {
+      Some(caption) => row.caption(caption),
+      None => row,
+    };
+    ui.form_row(fs, row, |ui| {
+      if ui.disabled(!here).id("record-calls").picker(&mut cur, &calls()).changed {
+        info!("settings: record calls {cur:?}");
+        self.edit(move |s| s.meetings_calls = cur);
       }
     });
+
+    #[cfg(any(target_os = "macos", test))]
+    if !self.settings.meetings_ignored_apps.is_empty() {
+      let names: Vec<String> =
+        self.settings.meetings_ignored_apps.iter().map(|a| crate::call_detect::name(a)).collect();
+      let names = names.join(", ");
+      let row = FormRow::new(t!("Never asked about")).caption(names.as_str());
+      ui.form_row(fs, row, |ui| {
+        if ui.id("ask-again").button(t!("Ask Again").as_str()).clicked {
+          info!("settings: calls of every app asked about again");
+          self.edit(|s| s.meetings_ignored_apps.clear());
+        }
+      });
+    }
   }
 
   /// How long the dictations stay; its ⓘ says the meetings stay until deleted.

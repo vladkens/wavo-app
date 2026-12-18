@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -136,6 +136,44 @@ msgstr "{device} 没有声音：请检查麦克风"
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "无法保存录音：{e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "{app} 通话中"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "要录制为会议吗？"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "通话已结束"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "录制将在 {n} 秒后停止。"
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "此应用永不录制"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "暂不"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "录制"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "继续录制"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "立即停止"
 
 #: src/engine.rs
 #, rust-format
@@ -1372,7 +1410,7 @@ msgid "Plain"
 msgstr "纯色"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "永不"
 
@@ -1887,27 +1925,30 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "通话是指 Wavo 以外的某个应用使用麦克风并播放声音达 5 秒。\n"
 "\n"
-"这时 Wavo 会按下“录制会议”，除非已在录制会议。\n"
+"这时 Wavo 会询问是否录制，选择“始终”则直接录制；如果已在录制会议，则不做任何"
+"操作。在询问中选择“对…永不”后，Wavo 不再理会该应用的通话。\n"
 "\n"
 "通话中你停止的录制，只会在下一次通话时再开始。"
 
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"通话的应用 20 秒既不使用麦克风也不播放声音后，Wavo 会按下“停止录制”，你自己开"
-"始的录制也一样。\n"
+"通话的应用 20 秒既不使用麦克风也不播放声音时，录制会在 15 秒后停止，你自己开"
+"始的录制也一样；点按“继续录制”可继续录制。\n"
 "\n"
 "静音不会结束通话，因为它的应用仍在播放声音。该应用的其他声音（比如同一浏览器"
 "里的视频）也会让通话继续。"
@@ -1916,6 +1957,15 @@ msgstr ""
 msgid ""
 "Wavo doesn’t detect calls on this system yet. Pull requests are welcome."
 msgstr "Wavo 目前还无法在此系统上检测通话。欢迎提交 Pull Request。"
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "每次询问"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "始终"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2028,21 +2078,33 @@ msgid "Open at login"
 msgstr "登录时打开"
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "任何 App 中开始通话时自动录制，通话结束时停止。"
-
-#: src/window/general.rs
 msgid "Only on macOS for now."
 msgstr "目前仅支持 macOS。"
 
 #: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "自动录制通话"
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr "任何 App 中开始通话时询问，通话结束时停止录制。"
+
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "任何 App 中开始通话时自动录制，通话结束时停止。"
+
+#: src/window/general.rs
+msgid "Record calls"
+msgstr "录制通话"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "测试版"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "不再询问的应用"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "重新询问"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2198,10 +2260,9 @@ msgstr "系统托盘中的 Wavo 图标"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
-"你的麦克风和对方的声音，按说话人记录成文字。可在此处或从{place}开始录制，或打"
-"开“自动录制通话”。"
+"你的麦克风和对方的声音，按说话人记录成文字。可在此处或从{place}开始录制。"
 
 #: src/window/meetings.rs
 msgid "No meetings yet"

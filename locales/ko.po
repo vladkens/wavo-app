@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -138,6 +138,44 @@ msgstr "{device}에서 소리가 없음: 마이크를 확인하세요"
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "녹음을 저장할 수 없음: {e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "{app}에서 통화 중"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "회의로 녹음할까요?"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "통화가 끝났습니다"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "{n}초 후 녹음이 중지됩니다."
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "이 앱에서 안 함"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "나중에"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "녹음"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "계속 녹음"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "지금 중지"
 
 #: src/engine.rs
 #, rust-format
@@ -1380,7 +1418,7 @@ msgid "Plain"
 msgstr "단색"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "안 함"
 
@@ -1900,29 +1938,33 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "통화란 Wavo가 아닌 앱이 5초 동안 마이크를 사용하면서 소리를 재생하는 것입니"
 "다.\n"
 "\n"
-"그러면 Wavo가 ‘회의 녹음’을 누릅니다. 이미 회의를 녹음 중이면 누르지 않습니"
-"다.\n"
+"그러면 Wavo가 녹음할지 묻고, ‘항상’이면 바로 녹음합니다. 이미 회의를 녹음 중"
+"이면 아무것도 하지 않습니다. 질문에서 ‘…에서 안 함’을 선택하면 그 앱의 통화에"
+"는 더 이상 반응하지 않습니다.\n"
 "\n"
 "통화 중에 멈춘 녹음은 다음 통화에서만 다시 시작됩니다."
 
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
-"통화 앱이 20초 동안 마이크를 사용하지 않고 소리도 재생하지 않으면 Wavo가 ‘녹"
-"음 중지’를 누릅니다. 직접 시작한 녹음도 마찬가지입니다.\n"
+"통화 앱이 20초 동안 마이크를 사용하지 않고 소리도 재생하지 않으면 15초 후 녹"
+"음이 중지됩니다. 직접 시작한 녹음도 마찬가지입니다. ‘계속 녹음’을 누르면 녹음"
+"이 이어집니다.\n"
 "\n"
 "음소거해도 통화는 끝나지 않습니다. 앱이 계속 소리를 재생하기 때문입니다. 같"
 "은 브라우저의 동영상처럼 그 앱의 다른 소리도 통화를 이어지게 합니다."
@@ -1933,6 +1975,15 @@ msgid ""
 msgstr ""
 "이 시스템에서는 Wavo가 아직 통화를 감지하지 못합니다. 풀 리퀘스트를 환영합니"
 "다."
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "매번 묻기"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "항상"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2046,21 +2097,33 @@ msgid "Open at login"
 msgstr "로그인 시 열기"
 
 #: src/window/general.rs
-msgid "Starts with a call in any app and stops when the call ends."
-msgstr "어느 앱에서든 통화가 시작되면 녹음하고 통화가 끝나면 중지합니다."
-
-#: src/window/general.rs
 msgid "Only on macOS for now."
 msgstr "현재는 macOS에서만 지원됩니다."
 
 #: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "통화 자동 녹음"
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr "어느 앱에서든 통화가 시작되면 묻고, 통화가 끝나면 녹음을 중지합니다."
+
+#: src/window/general.rs
+msgid "Starts with a call in any app and stops when the call ends."
+msgstr "어느 앱에서든 통화가 시작되면 녹음하고 통화가 끝나면 중지합니다."
+
+#: src/window/general.rs
+msgid "Record calls"
+msgstr "통화 녹음"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "베타"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "묻지 않는 앱"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "다시 묻기"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2216,10 +2279,10 @@ msgstr "시스템 트레이의 Wavo 아이콘"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
 "내 마이크와 상대방의 소리를 화자별로 받아 적습니다. 여기 또는 {place}에서 시"
-"작하거나 ‘통화 자동 녹음’을 켜세요."
+"작하세요."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"

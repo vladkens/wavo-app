@@ -244,7 +244,7 @@ pub struct Wavo {
   devices: Vec<audio::Device>,
   /// A laptop's lid is closed: its built-in microphone hears nothing ([audio::automatic]).
   lid_closed: bool,
-  /// Calls are told here ([crate::call_detect], macOS): Record calls automatically works;
+  /// Calls are told here ([crate::call_detect], macOS): Record calls works;
   /// elsewhere it shows, disabled.
   calls: bool,
   /// [Shell::keyboard_layouts].

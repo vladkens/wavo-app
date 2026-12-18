@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 02:08+0200\n"
+"POT-Creation-Date: 2026-12-18 02:18+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Spanish\n"
@@ -138,6 +138,44 @@ msgstr "No llega sonido de {device}: revisa el micrófono"
 #, rust-format
 msgid "the recording could not be saved: {e}"
 msgstr "no se pudo guardar la grabación: {e}"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "Call in {app}"
+msgstr "Llamada en {app}"
+
+#: src/call_prompt.rs
+msgid "Record it as a meeting?"
+msgstr "¿Grabarla como reunión?"
+
+#: src/call_prompt.rs
+msgid "The call ended"
+msgstr "La llamada ha terminado"
+
+#: src/call_prompt.rs
+#, rust-format
+msgid "The recording stops in {n} s."
+msgstr "La grabación se detiene en {n} s."
+
+#: src/call_prompt.rs
+msgid "Never for This App"
+msgstr "Nunca para esta app"
+
+#: src/call_prompt.rs
+msgid "Not Now"
+msgstr "Ahora no"
+
+#: src/call_prompt.rs
+msgid "Record"
+msgstr "Grabar"
+
+#: src/call_prompt.rs
+msgid "Keep Recording"
+msgstr "Seguir grabando"
+
+#: src/call_prompt.rs
+msgid "Stop Now"
+msgstr "Detener ahora"
 
 #: src/engine.rs
 #, rust-format
@@ -1390,7 +1428,7 @@ msgid "Plain"
 msgstr "Liso"
 
 #. Translators: when to unload the model.
-#: src/window/advanced.rs
+#: src/window/advanced.rs src/window/general.rs
 msgid "Never"
 msgstr "Nunca"
 
@@ -1925,15 +1963,18 @@ msgid ""
 "A call is an app other than Wavo that uses the microphone and plays sound "
 "for 5 s.\n"
 "\n"
-"Wavo then presses Record Meeting, unless a meeting already records.\n"
+"Wavo then asks whether to record it, or records it at once with Always, "
+"unless a meeting already records. Never for an app in the question leaves "
+"its calls alone.\n"
 "\n"
 "A recording you stop during a call starts again only with the next call."
 msgstr ""
 "Una llamada es una app distinta de Wavo que usa el micrófono y reproduce "
 "sonido durante 5 s.\n"
 "\n"
-"Entonces Wavo pulsa “Grabar reunión”, salvo que ya se esté grabando una "
-"reunión.\n"
+"Entonces, salvo que ya se esté grabando una reunión, Wavo pregunta si "
+"grabarla, o con “Siempre” la graba al momento. Con “Nunca para …” en la "
+"pregunta, Wavo deja en paz las llamadas de esa app.\n"
 "\n"
 "Una grabación que detengas durante una llamada vuelve a empezar solo con la "
 "siguiente llamada."
@@ -1941,15 +1982,15 @@ msgstr ""
 #: src/window/general.rs
 msgid ""
 "Once the call’s app has neither used the microphone nor played sound for 20 "
-"s, Wavo presses Stop Recording, also when you started the recording "
-"yourself.\n"
+"s, the recording stops 15 s later, also when you started it yourself: Keep "
+"Recording keeps it going.\n"
 "\n"
 "A mute doesn’t end the call, as its app still plays sound. Other sound from "
 "it, like a video in the same browser, keeps the call going too."
 msgstr ""
 "Cuando la app de la llamada lleva 20 s sin usar el micrófono ni reproducir "
-"sonido, Wavo pulsa “Detener grabación”, también si iniciaste tú la "
-"grabación.\n"
+"sonido, la grabación se detiene 15 s después, también si la iniciaste tú: "
+"“Seguir grabando” hace que continúe.\n"
 "\n"
 "Silenciar el micrófono no termina la llamada, porque su app sigue "
 "reproduciendo sonido. Otro sonido de la app, como un vídeo en el mismo "
@@ -1961,6 +2002,15 @@ msgid ""
 msgstr ""
 "Wavo aún no detecta llamadas en este sistema. Las pull requests son "
 "bienvenidas."
+
+#. Translators: whether to record a call when it starts.
+#: src/window/general.rs
+msgid "Ask each time"
+msgstr "Preguntar cada vez"
+
+#: src/window/general.rs
+msgid "Always"
+msgstr "Siempre"
 
 #. Translators: how long to keep the dictations.
 #: src/window/general.rs
@@ -2076,22 +2126,36 @@ msgid "Open at login"
 msgstr "Abrir al iniciar sesión"
 
 #: src/window/general.rs
+msgid "Only on macOS for now."
+msgstr "Por ahora, solo en macOS."
+
+#: src/window/general.rs
+msgid "Asks when a call starts in any app, and stops when it ends."
+msgstr ""
+"Pregunta cuando empieza una llamada en cualquier app y detiene la grabación "
+"cuando esta termina."
+
+#: src/window/general.rs
 msgid "Starts with a call in any app and stops when the call ends."
 msgstr ""
 "Empieza con una llamada en cualquier app y se detiene cuando esta termina."
 
 #: src/window/general.rs
-msgid "Only on macOS for now."
-msgstr "Por ahora, solo en macOS."
-
-#: src/window/general.rs
-msgid "Record calls automatically"
-msgstr "Grabar llamadas automáticamente"
+msgid "Record calls"
+msgstr "Grabar llamadas"
 
 #. Translators: a tag after a setting's name: it works, but is still being finished.
 #: src/window/general.rs
 msgid "Beta"
 msgstr "Beta"
+
+#: src/window/general.rs
+msgid "Never asked about"
+msgstr "No preguntar más"
+
+#: src/window/general.rs
+msgid "Ask Again"
+msgstr "Volver a preguntar"
 
 #: src/window/general.rs
 msgid "Meetings stay until you delete them."
@@ -2247,10 +2311,10 @@ msgstr "el icono de Wavo en la bandeja del sistema"
 #, rust-format
 msgid ""
 "Your microphone and the other side, written down by speaker. Start one here "
-"or from {place}, or turn on Record calls automatically."
+"or from {place}."
 msgstr ""
 "Tu micrófono y la otra parte, transcritos por hablante. Inicia una reunión "
-"aquí o desde {place}, o activa “Grabar llamadas automáticamente”."
+"aquí o desde {place}."
 
 #: src/window/meetings.rs
 msgid "No meetings yet"
