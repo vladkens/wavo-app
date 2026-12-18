@@ -158,8 +158,9 @@ impl Wavo {
   /// The model dictations go to: on disk, downloading with how far, or the one to download; a
   /// file of its own the settings name, there.
   fn model_step(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let file = self.pick.other.clone().filter(|o| o.1).map(|o| o.0);
     let chosen = self.chosen_model();
+    // Not wavo's model being prepared, which is not among the ready ones meanwhile.
+    let file = self.pick.other.clone().filter(|o| o.1 && chosen.is_none()).map(|o| o.0);
     let active = self.active().map(|f| f.0);
     let model: &'static ModelInfo = match (chosen, active) {
       (Some(m), _) => m,

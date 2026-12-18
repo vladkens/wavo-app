@@ -2384,6 +2384,20 @@ fn permissions_take_a_file_of_its_own_as_the_model() {
   assert_eq!(fake.log().settings.model, Some(path));
 }
 
+/// wavo's model on disk but being prepared for the Neural Engine is no file of its own: the
+/// model step says so.
+#[test]
+fn permissions_show_the_model_being_prepared() {
+  let home = Home::new("window-permissions-preparing", &["parakeet-v3"]);
+  let fake = Fake::default();
+  fake.log().states.insert("parakeet-v3", Download::Preparing);
+  let mut h =
+    home.harness(&fake, Settings { model: Some("parakeet-v3".into()), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Permissions));
+  h.frame();
+  assert!(h.a11y().contains("Preparing for the Neural Engine…"), "{}", h.a11y());
+}
+
 /// A Mac account that isn't an administrator can't allow pasting: no button, and a single key,
 /// which needs it, is no shortcut that works; Try it says so under the key.
 #[test]
