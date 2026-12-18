@@ -517,12 +517,12 @@ mod tests {
   }
 
   /// macOS's system red, the HUD's recording dot's.
-  const RED: [u8; 3] = [255, 59, 48];
+  const RED: nimbo::Color = nimbo::rgb(0xff3b30);
 
   /// An 18-point icon of even-odd paths: a template, but for a meeting's dot in red.
   fn check(icon: TrayIcon, meeting: bool) {
     let TrayIcon::Path { size, paths } = icon else { unreachable!() };
-    let colors: Vec<_> = paths.iter().map(|p| p.rgb).collect();
+    let colors: Vec<_> = paths.iter().map(|p| p.color).collect();
     let want = if meeting { vec![None, Some(RED)] } else { vec![None] };
     assert!(size == 18.0 && paths.iter().all(|p| p.even_odd && !p.d.is_empty()));
     assert_eq!(colors, want, "the wave a template, a meeting's dot red");
