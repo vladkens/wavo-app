@@ -153,7 +153,8 @@ pub trait Shell {
   fn download(&self, _model: &'static ModelInfo) {}
   fn cancel_download(&self, _name: &str) {}
   fn download_state(&self, name: &str) -> Option<Download>;
-  /// The models downloading, or whose download failed: a custom one is listed meanwhile.
+  /// The models downloading, or whose download failed; the custom ones stopped: a custom one is
+  /// listed meanwhile.
   fn downloading(&self) -> Vec<&'static ModelInfo> {
     Vec::new()
   }
