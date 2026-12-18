@@ -2327,6 +2327,24 @@ fn permissions_ask_for_what_is_missing() {
   assert!(h.rect(Id::of("no-tray")).is_some(), "the desktop shows no tray icon");
 }
 
+/// A file of its own as the model is the model step, done: nothing to download in its place.
+#[test]
+fn permissions_take_a_file_of_its_own_as_the_model() {
+  let home = Home::new("window-permissions-file", &[]);
+  let file = home.dir.path().join("my-model.gguf");
+  std::fs::write(&file, crate::testing::tiny_gguf()).unwrap();
+  let path = file.to_string_lossy().into_owned();
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings { model: Some(path.clone()), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Permissions));
+  h.frame();
+  assert!(h.rect(Id::of("permissions-download")).is_none(), "{}", h.a11y());
+  assert!(h.a11y().contains("my-model"), "{}", h.a11y());
+  click(&mut h, Id::of("permissions-change"));
+  assert_eq!(h.app().tab, Some(Tab::Models));
+  assert_eq!(fake.log().settings.model, Some(path));
+}
+
 /// A Mac account that isn't an administrator can't allow pasting: no button, and a single key,
 /// which needs it, is no shortcut that works; Try it says so under the key.
 #[test]

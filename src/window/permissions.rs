@@ -155,8 +155,10 @@ impl Wavo {
     ui.id("no-tray").form_row(fs, row, |_| {});
   }
 
-  /// The model dictations go to: on disk, downloading with how far, or the one to download.
+  /// The model dictations go to: on disk, downloading with how far, or the one to download; a
+  /// file of its own the settings name, there.
   fn model_step(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let file = self.pick.other.clone().filter(|o| o.1).map(|o| o.0);
     let chosen = self.chosen_model();
     let active = self.active().map(|f| f.0);
     let model: &'static ModelInfo = match (chosen, active) {
@@ -164,7 +166,7 @@ impl Wavo {
       (None, Some(m)) => m,
       (None, None) => self.first_model(),
     };
-    let here = self.found.iter().any(|f| f.0.name == model.name);
+    let here = file.is_some() || self.found.iter().any(|f| f.0.name == model.name);
     let state = if here { None } else { self.shell.download_state(model.name) };
     let step = match &state {
       _ if here => Step::Done,
@@ -189,8 +191,10 @@ impl Wavo {
       None => None,
     };
 
-    let name = pretty(model);
-    let what = format!("{} · {}", model_languages(model), size_text(model.size));
+    let (name, what) = match (file, self.settings.model.clone()) {
+      (Some(file), Some(path)) => (file, path),
+      _ => (pretty(model), format!("{} · {}", model_languages(model), size_text(model.size))),
+    };
     let small = fs.caption();
     let label = |ui: &mut Ui, s: TextStyle| {
       ui.text(&name, s.line_limit(1));
