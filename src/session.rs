@@ -1385,19 +1385,19 @@ impl<O: TextOutput> Controller<O> {
     self.prepare();
   }
 
-  /// The outcome, text and error of an engine's result.
-  fn outcome(&self, result: Result<String, EngineError>) -> (Outcome, String, Option<String>) {
+  /// The outcome, text and error of the result of `loaded`'s engine.
+  fn outcome(
+    loaded: Option<&Loaded>,
+    result: Result<String, EngineError>,
+  ) -> (Outcome, String, Option<String>) {
     match result {
       Ok(text) if text.trim().is_empty() => {
-        let note = self.engine.as_ref().and_then(|l| l.info).and_then(understands_only);
+        let note = loaded.and_then(|l| l.info).and_then(understands_only);
         (Outcome::NoText, String::new(), note)
       }
       Ok(text) => (Outcome::Done, text.trim().to_owned(), None),
       Err(EngineError::Load(error)) => {
-        let model = self
-          .engine
-          .as_ref()
-          .map_or(t!("the model").to_string(), |l| loaded_label(l.info, &l.name));
+        let model = loaded.map_or(t!("the model").to_string(), |l| loaded_label(l.info, &l.name));
         (Outcome::NoModel, String::new(), Some(NoModel::LoadFailed { model, error }.to_string()))
       }
       Err(e) => (Outcome::Failed, String::new(), Some(e.to_string())),
@@ -1663,7 +1663,7 @@ impl<O: TextOutput> Controller<O> {
   }
 
   fn on_transcribed(&mut self, result: Result<String, EngineError>) {
-    let (outcome, text, error) = self.outcome(result);
+    let (outcome, text, error) = Self::outcome(self.engine.as_ref(), result);
     let d = self.dictation.as_mut().unwrap();
     let job = d.job.take().unwrap();
     let text = match self.settings.clean_text {
@@ -2308,13 +2308,15 @@ impl<O: TextOutput> Controller<O> {
   }
 
   fn on_retranscribed(&mut self, r: Retranscription, result: Result<String, EngineError>) {
+    // The model that ran it: a model picked, or the dictations'.
+    let picked = self.again_engine.as_ref().filter(|l| l.engine.same(&r.job.engine));
+    let (outcome, text, error) = Self::outcome(picked.or(self.engine.as_ref()), result);
     // A model picked goes with its last entry: its thread drops it once done.
     let picked = self.again_engine.as_ref().map(|l| &l.engine);
     if picked.is_some_and(|e| !self.retranscribing.iter().any(|x| x.job.engine.same(e))) {
       self.again_engine = None;
     }
 
-    let (outcome, text, error) = self.outcome(result);
     info!("entry {}: transcribed again: {outcome:?}", r.entry);
     match outcome {
       Outcome::Done => {
@@ -3468,6 +3470,22 @@ mod tests {
     let gone = Request::Retranscribe(id, Some("whisper-tiny".into()));
     let refused = s.handle.request(gone).unwrap_err();
     assert!(refused.contains("whisper-tiny is not on disk"), "{refused}");
+  }
+
+  /// A model picked for a transcription again that fails to load is the one the error names, not
+  /// the dictations'.
+  #[test]
+  fn a_picked_model_that_fails_names_itself() {
+    let settings = Settings { model: Some("parakeet-v3".into()), ..Settings::default() };
+    let models = ["parakeet-v3", "gigaam-v3"];
+    let s = InProcess::start("session-again-broken", &settings, None, "hello there", &models);
+    fs::write(download(&s.hub, "gigaam-v3"), b"BROKEN").unwrap();
+    let id = s.add_entry(1_000, "текст", &loud(1.0));
+    assert_eq!(s.retranscribed(id, Some("gigaam-v3")).text, "текст");
+    let error = s.update_where("the error", |u| u.status.error.is_some()).status.error.unwrap();
+    let name = |m: &str| label(m);
+    assert!(error.contains(&name("gigaam-v3")), "{error}");
+    assert!(!error.contains(&name("parakeet-v3")), "{error}");
   }
 
   /// A model of someone's own, chosen by wavo's name for it, transcribes as a built-in one does:
