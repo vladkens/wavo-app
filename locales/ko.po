@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 00:57+0200\n"
+"POT-Creation-Date: 2026-12-18 02:08+0200\n"
 "PO-Revision-Date: 2026-11-18 06:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Korean\n"
@@ -2433,6 +2433,11 @@ msgid "{chosen} is not on disk: download it again in Models."
 msgstr "{chosen}이(가) 디스크에 없습니다. ‘모델’에서 다시 다운로드하세요."
 
 #: src/window/mod.rs
+#, rust-format
+msgid "{chosen} is not on disk: download a model in Models."
+msgstr "{chosen}이(가) 디스크에 없습니다. ‘모델’에서 모델을 다운로드하세요."
+
+#: src/window/mod.rs
 msgid "Could not delete the dictations"
 msgstr "받아쓰기를 삭제할 수 없음"
 
@@ -2755,6 +2760,10 @@ msgstr "Wavo는 먼저 각 파일의 헤더를 읽고, 선택한 파일만 다�
 #, rust-format
 msgid "Wavo can’t run it: {e}"
 msgstr "Wavo에서 실행할 수 없음: {e}"
+
+#: src/window/models.rs
+msgid "For meetings: Wavo downloads it when a meeting needs it."
+msgstr "회의용입니다. 회의에 필요할 때 Wavo가 다운로드합니다."
 
 #: src/window/models.rs
 msgid "lowercase, no punctuation"

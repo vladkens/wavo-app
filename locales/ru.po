@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Wavo\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 00:57+0200\n"
+"POT-Creation-Date: 2026-12-18 02:08+0200\n"
 "PO-Revision-Date: 2026-11-15 05:00+0200\n"
 "Last-Translator: vladkens\n"
 "Language-Team: Russian\n"
@@ -2473,6 +2473,11 @@ msgid "{chosen} is not on disk: download it again in Models."
 msgstr "{chosen} нет на диске: загрузите модель снова на вкладке «Модели»."
 
 #: src/window/mod.rs
+#, rust-format
+msgid "{chosen} is not on disk: download a model in Models."
+msgstr "{chosen} нет на диске: загрузите модель на вкладке «Модели»."
+
+#: src/window/mod.rs
 msgid "Could not delete the dictations"
 msgstr "Не удалось удалить диктовки"
 
@@ -2808,6 +2813,10 @@ msgstr ""
 #, rust-format
 msgid "Wavo can’t run it: {e}"
 msgstr "Wavo не может его запустить: {e}"
+
+#: src/window/models.rs
+msgid "For meetings: Wavo downloads it when a meeting needs it."
+msgstr "Для встреч: Wavo загружает её, когда она нужна встрече."
 
 #: src/window/models.rs
 msgid "lowercase, no punctuation"
