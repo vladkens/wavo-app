@@ -374,7 +374,7 @@ pub enum GaveWay {
   Failed(String, String),
 }
 
-// By hand, not thiserror's: xgettext reads no texts in attributes.
+// By hand, not thiserror's: its attribute takes a plain string, not a t!.
 impl fmt::Display for GaveWay {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     let quoted = |name: &str| format!("{name:?}");

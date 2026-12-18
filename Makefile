@@ -10,6 +10,7 @@ prepare:
 
 check:
 	cargo +nightly fmt --check
+	$(I18N) --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
 	$(if $(CROSS),cargo solo clippy $(CARGO_FLAGS) --keep-going --all-targets \
 	  $(addprefix --target ,$(CROSS)) -- -D warnings)
@@ -91,23 +92,13 @@ shots: # the settings window's pages, the update window's and the HUD's states i
 	WAVO_SHOTS=$(CURDIR)/target/shots$(if $(LOCALE),/$(LOCALE)) $(if $(LOCALE),WAVO_SHOTS_LOCALE=$(LOCALE)) \
 	  cargo test $(CARGO_FLAGS) -- every_page_renders every_state_renders
 
-# The catalogs: xgettext reads the texts marked with t! and tn! (and the `// Translators:` comments
-# above them) from the sources without their tests (scripts/i18n-sources.py) into
-# target/messages.pot, msgmerge brings each locales/*.po up to it, msgfmt checks them and counts
-# the texts translated, fuzzy and missing. References name the file without the line, so moved code
-# leaves the catalogs as they are. Needs GNU gettext 0.24 or newer (Rust): `brew install gettext`.
-I18N := target/i18n
+# The translations, every language side by side in locales.toml: scripts/i18n.py (nimbo's; Python
+# 3.11 or newer, nothing else) reads the texts of t! and tn! and their `// Translators:` comments
+# from the code without its tests, and lists what a language lacks; `make check` runs its --check.
+I18N := python3 scripts/i18n.py locales.toml src
 
-i18n: # the marked texts into target/messages.pot, merged into locales/*.po and checked
-	rm -rf $(I18N)
-	python3 scripts/i18n-sources.py src $(I18N)
-	cd $(I18N) && xgettext --language=Rust --keyword='t!:1' --keyword='tn!:1,2' \
-	  --add-comments=Translators --from-code=UTF-8 --sort-by-file --add-location=file --package-name=Wavo \
-	  -o $(CURDIR)/target/messages.pot $$(find src -name '*.rs' | sort)
-	for po in locales/*.po; do \
-	  msgmerge --quiet --update --backup=none --add-location=file $$po target/messages.pot && \
-	  printf '%s: ' $$po && msgfmt -c --statistics -o /dev/null $$po || exit 1; \
-	done
+i18n: # locales.toml from the code: new texts in, gone ones out, sorted, then checked
+	$(I18N)
 
 # WAV fixtures and reference transcripts in target/fixtures/ (scripts/fixtures.py, macOS
 # voices and ffmpeg); regenerated when the script or a text changes.

@@ -111,21 +111,9 @@ const LAUNCHER: Launcher = Launcher::new(Png::icon(ICON))
   .comment("Local dictation: hold a hotkey, speak, and the text lands where you were typing")
   .categories(&["Utility", "Accessibility"]);
 
-/// The app's translations (`make i18n` keeps them): its English texts are the keys.
-const LOCALES: Localizations = &[
-  ("de", include_str!("../locales/de.po")),
-  ("es", include_str!("../locales/es.po")),
-  ("fr", include_str!("../locales/fr.po")),
-  ("it", include_str!("../locales/it.po")),
-  ("ja", include_str!("../locales/ja.po")),
-  ("ko", include_str!("../locales/ko.po")),
-  ("pl", include_str!("../locales/pl.po")),
-  ("pt-BR", include_str!("../locales/pt-BR.po")),
-  ("ru", include_str!("../locales/ru.po")),
-  ("tr", include_str!("../locales/tr.po")),
-  ("uk", include_str!("../locales/uk.po")),
-  ("zh-Hans", include_str!("../locales/zh-Hans.po")),
-];
+/// The app's translations, every language side by side (`make i18n` keeps them): its English
+/// texts are the keys.
+const LOCALES: Localizations = include_str!("../locales.toml");
 
 /// The languages Advanced › Language offers besides the system's, each by its own name: English,
 /// the texts' own, and those of [LOCALES].
@@ -273,20 +261,20 @@ mod tests {
   use super::*;
   use crate::testing::TempDir;
 
-  /// Each language but English has its catalog, every text in it translated and none fuzzy:
-  /// `make i18n` brings them up to the sources.
+  /// Each language but English is in locales.toml, every text translated into it: `make i18n`
+  /// brings the file up to the code, and `make check` checks the rest (scripts/i18n.py --check).
   #[test]
-  fn every_catalog_is_complete() {
+  fn every_language_has_its_translations() {
+    // `[plural]` first, then a table per text, each from its `["…"]` on.
+    let mut tables = LOCALES.split("\n[\"");
+    let plural = tables.next().unwrap_or_default();
+    let texts: Vec<&str> = tables.collect();
+    assert!(!texts.is_empty(), "no texts");
     for (tag, _) in LANGUAGES.iter().filter(|l| l.0 != "en") {
-      let (_, po) = LOCALES.iter().find(|c| c.0 == *tag).expect("a catalog");
-      for entry in po.split("\n\n").skip(1).filter(|e| !e.trim().is_empty()) {
-        assert!(!entry.contains("#, fuzzy"), "{tag}: fuzzy: {entry}");
-        let lines: Vec<&str> = entry.lines().collect();
-        for (i, line) in lines.iter().enumerate() {
-          let next = lines.get(i + 1).is_some_and(|l| l.starts_with('"'));
-          let empty = line.starts_with("msgstr") && line.ends_with(" \"\"") && !next;
-          assert!(!empty, "{tag}: not translated: {entry}");
-        }
+      let has = |table: &str| table.lines().any(|l| l.starts_with(&format!("{tag} = ")));
+      assert!(has(plural), "{tag}: no plural formula");
+      for text in &texts {
+        assert!(has(text), "{tag}: not translated: [\"{}", text.lines().next().unwrap());
       }
     }
   }
@@ -295,17 +283,14 @@ mod tests {
   /// credits keeps them as they are.
   #[test]
   fn every_translation_of_the_credits_keeps_its_names() {
-    // An entry's string, its quoted lines joined: `msgid` or `msgstr`.
-    let field = |entry: &str, name: &str| -> String {
-      let at = entry.lines().skip_while(|l| !l.starts_with(&format!("{name} ")));
-      let mut lines = at.take_while(|l| l.starts_with(name) || l.starts_with('"'));
-      let quoted = |l: &str| l[l.find('"').unwrap() + 1..l.len() - 1].replace("\\\"", "\"");
-      lines.by_ref().map(quoted).collect()
-    };
-    for (tag, po) in LOCALES {
+    struct Blank;
+    impl nimbo::App for Blank {}
+    let mut h = nimbo::Harness::new(Blank, nimbo::Size::new(10.0, 10.0), 1.0);
+    for (tag, _) in LANGUAGES {
+      h.set_locale(nimbo::Locale::Tag(tag), LOCALES);
       for c in CREDITS {
-        let entry = po.split("\n\n").find(|e| field(e, "msgid") == c.text.key());
-        let text = field(entry.unwrap_or_else(|| panic!("{tag}: {}", c.text.key())), "msgstr");
+        let text = c.text.as_str();
+        assert!(tag == "en" || text != c.text.key(), "{tag}: not translated: {text}");
         for (name, _) in c.links {
           assert!(text.contains(name), "{tag}: {name} in {text}");
         }

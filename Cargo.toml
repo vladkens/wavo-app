@@ -25,7 +25,7 @@ plist.NSAudioCaptureUsageDescription = "Wavo records the call's side of a meetin
 plist.LSApplicationCategoryType = "public.app-category.productivity"
 plist.NSSupportsAutomaticTermination = false
 plist.NSSupportsSuddenTermination = false
-# The languages of locales/: macOS lists the app under them in System Settings › General ›
+# The languages of locales.toml: macOS lists the app under them in System Settings › General ›
 # Language & Region › Applications and gives it the first of the person's it has.
 plist.CFBundleLocalizations = ["en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "tr", "uk", "zh-Hans"]
 # MallocSpaceEfficient=1 (libmalloc's src/malloc.c): no large-block cache, empty pages given back
