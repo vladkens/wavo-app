@@ -1547,6 +1547,27 @@ fn add_model_downloads_a_file_as_wavos_downloads() {
   assert_eq!(fake.log().downloads, [m.name, m.name], "Retry");
 }
 
+/// Add Model takes the meetings' own models, the speech detector and the speaker model, for what
+/// they are: no button, as meetings download them.
+#[test]
+fn add_model_leaves_the_meetings_models_to_meetings() {
+  let home = Home::new("window-add-meetings", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h = home.harness(&fake, Settings::default());
+  add_model(&mut h, "gigaam-vad");
+  h.key(NamedKey::Enter, Modifiers::empty());
+  let file =
+    |m: &'static ModelInfo| models::Candidate { file: m.file(), size: m.size, model: Ok(m) };
+  let found = [engine::detector(), engine::diarizer()].map(file);
+  fake.log().check = Some(Check::Found("gigaam-vad".into(), found.to_vec()));
+  h.frame();
+  for c in &found {
+    assert_eq!(found_button(&h, &c.file), None, "{}", h.a11y());
+    let what = h.text(Id::of(("found", c.file.as_str())).key("what"));
+    assert_eq!(what, Some("For meetings: Wavo downloads it when a meeting needs it."));
+  }
+}
+
 /// A file a keyboard layout's row names but that is not on disk downloads from Add Model.
 #[test]
 fn add_model_downloads_a_file_a_layout_names() {

@@ -1062,14 +1062,19 @@ impl Wavo {
 
   /// A file Add Model found: its name; what it is and its size, or why Wavo can't run it, or how
   /// its download goes; and its button in a slot `slot` wide: Download, Stop while it downloads,
-  /// Retry after a failure, Use once on disk, In Use.
+  /// Retry after a failure, Use once on disk, In Use. The speech detector and the speaker model
+  /// say they are meetings', which download them, and have none.
   fn found_file(&self, ui: &mut Ui, c: &Candidate, slot: f32) -> Option<Act> {
     let t = ui.theme();
     let id = Id::of(("found", c.file.as_str()));
     let model = c.model.as_ref().ok().copied();
+    let meetings = model.is_some_and(|m| m.vad() || m.diarization());
     let state = model.filter(|m| !self.on_disk(m)).and_then(|m| self.shell.download_state(m.name));
     let (what, red) = match (&c.model, &state) {
       (Err(e), _) => (t!("Wavo can’t run it: {e}", e), false),
+      (Ok(_), _) if meetings => {
+        (t!("For meetings: Wavo downloads it when a meeting needs it.").to_string(), false)
+      }
       (Ok(_), Some(Download::Running { done, total, rate })) => {
         (progress_text(*done, *total, *rate), false)
       }
@@ -1087,7 +1092,7 @@ impl Wavo {
         ui.with_id(id.key("file")).text(&c.file, TextStyle::new(t.font(), t.text()).line_limit(1));
         ui.help(&what).with_id(id.key("what")).text(&what, small.line_limit(3));
       });
-      let Some(m) = model else { return };
+      let Some(m) = model.filter(|_| !meetings) else { return };
       let (label, does) = match &state {
         _ if self.on_disk(m) && self.dictates(m) => (t!("In Use"), None),
         _ if self.on_disk(m) => (t!("Use"), Some(Act::Use(m))),
