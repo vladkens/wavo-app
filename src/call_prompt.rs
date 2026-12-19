@@ -16,6 +16,7 @@ use crate::call_detect;
 use crate::settings::HudPosition;
 
 /// How long the question of a call's start shows: then it goes, recording nothing.
+#[cfg(target_os = "macos")]
 pub const OFFER_FOR: Duration = Duration::from_secs(30);
 /// How long after the call's end the recording stops.
 pub const STOP_IN: Duration = Duration::from_secs(15);
