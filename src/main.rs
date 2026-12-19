@@ -265,14 +265,11 @@ mod tests {
   /// brings the file up to the code, and `make check` checks the rest (scripts/i18n.py --check).
   #[test]
   fn every_language_has_its_translations() {
-    // `[plural]` first, then a table per text, each from its `["…"]` on.
-    let mut tables = LOCALES.split("\n[\"");
-    let plural = tables.next().unwrap_or_default();
-    let texts: Vec<&str> = tables.collect();
+    // `source` first, then a table per text, each from its `["…"]` on.
+    let texts: Vec<&str> = LOCALES.split("\n[\"").skip(1).collect();
     assert!(!texts.is_empty(), "no texts");
     for (tag, _) in LANGUAGES.iter().filter(|l| l.0 != "en") {
       let has = |table: &str| table.lines().any(|l| l.starts_with(&format!("{tag} = ")));
-      assert!(has(plural), "{tag}: no plural formula");
       for text in &texts {
         assert!(has(text), "{tag}: not translated: [\"{}", text.lines().next().unwrap());
       }

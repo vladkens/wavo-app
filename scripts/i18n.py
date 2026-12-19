@@ -8,29 +8,31 @@ language side by side (nimbo's own `locales.toml`, or an app's), then checked.
   uv run scripts/i18n.py <locales.toml> <src>...          rewrite the file from the code, check it
   uv run scripts/i18n.py --check <locales.toml> <src>...  check only, the file as it is (CI)
 
-<src> is a Rust file, or a folder of them. The file has a `[plural]` table first, each language's
-plural formula (C's, as gettext's `Plural-Forms` has it after `plural=`), whose keys are the file's
-languages in their order; then a table per English string, `t!`'s text or `tn!`'s singular,
-sorted (casefold, then as is), with a string per language for `t!` or an array of the forms the
-formula picks from for `tn!`; a language missing from a table shows the English string:
+<src> is a Rust file, or a folder of them. The file names the language of the code's strings,
+`source` (English, `en`, without it), under which the rewrite writes a comment of the plural forms
+of each language; then a table per source string, `t!`'s text or `tn!`'s first form, sorted
+(casefold, then as is), with a string per language for `t!` or an array of its plural forms for
+`tn!`, in the order CLDR's categories have them (FORMS); a language missing from a table shows the
+source string. The file's languages are those of its tables.
 
-  [plural]
-  de = "n != 1"
-  ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
+  source = "en"
+  # A plural's forms in each language, by CLDR's categories:
+  # de, en: one, other
+  # ru: one, few, many
 
   # Translators: the comment right before the string in the code.
   ["{n} file"]
   de = ["{n} Datei", "{n} Dateien"]
   ru = ["{n} файл", "{n} файла", "{n} файлов"]
 
-The rewrite keeps the comment lines atop the file and `[plural]` as they are, adds an empty table
-for each new string, removes those the code no longer has and prints both, and writes the rest in
-that order; the comments of the tables are the code's. Then, as `--check` does, it lists what is
-wrong and fails: a string missing a language, a plural with another count of forms than its
-formula's, a translation whose `{placeholders}` aren't the English ones or whose `{` or `}` is
-unbalanced (`{{` and `}}` are braces); `--check` also fails on a file other than the rewrite's.
-A plural form the formula takes for fewer than OFTEN counts of 0..1000 (English's one) may leave
-out placeholders, as `msgfmt -c` lets it; the others keep `tn!`'s plural's.
+The rewrite keeps the comment lines atop the file as they are, adds an empty table for each new
+string, removes those the code no longer has and prints both, and writes the rest in that order;
+the comments of the tables are the code's. Then, as `--check` does, it lists what is wrong and
+fails: a `tn!` with another count of forms than the source language's, a string missing a
+language, a plural with another count of forms than its language's, a translation whose
+`{placeholders}` aren't the source's or whose `{` or `}` is unbalanced (`{{` and `}}` are
+braces); `--check` also fails on a file other than the rewrite's. A form fewer than 5 counts
+under 1000 take (English's one) may leave out placeholders, as `msgfmt -c` lets it.
 
 The strings are read by a Rust lexer: comments, doc comments and the items behind `#[cfg(test)]`
 or `#[cfg(all(test, …))]` are left out (an item ends at the `}` that closes its first `{`, else
@@ -42,13 +44,11 @@ import bisect
 import re
 import sys
 import tomllib
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 # An array longer than this on one line goes one form per line.
 WIDTH = 100
-OFTEN = 5
 TAG = "Translators:"
 
 
@@ -58,7 +58,7 @@ class Error(Exception):
 
 @dataclass
 class Msg:
-    plural: str | None
+    plural: list[str] | None
     comments: list[str]
     at: str
 
@@ -201,11 +201,15 @@ def skip(toks: list, i: int) -> int:
 
 def scan(toks: list, path: str, msgs: dict[str, Msg]):
     """Adds the strings of `t!` and `tn!` in `toks` to `msgs`, with their comments."""
-    notes, note, end = {}, [], 0
+    notes, note, end, code = {}, [], 0, 0
     for kind, text, line in toks:
-        if kind == "//" and text.startswith(TAG):
+        if kind != "//" or line == code:
+            code = line if kind != "//" else code
+            continue
+
+        if text.startswith(TAG):
             note, end = [text], line
-        elif kind == "//" and note and line == end + 1:
+        elif note and line == end + 1:
             del notes[end + 1]
             note, end = note + [text], line
         else:
@@ -227,31 +231,37 @@ def scan(toks: list, path: str, msgs: dict[str, Msg]):
             i += 1
             continue
 
-        args = toks[i + 3 : i + 6]
-        kinds = [a[0] for a in args]
-        plural = args[2][1] if kinds == ["str", "p", "str"] and args[1][1] == "," else None
-        if kinds[:1] == ["str"] and (text == "t" or plural is not None):
-            at = args[0][2]
-            add(msgs, args[0][1], plural, notes.pop(at, []), f"{path}:{at}")
+        strs, j = [], i + 3
+        while j < len(toks) and toks[j][0] == "str":
+            strs.append(toks[j][1])
+            if texts[j + 1 : j + 2] != [","]:
+                break
+
+            j += 2
+
+        if strs:
+            at = toks[i + 3][2]
+            add(msgs, strs[0], strs if text == "tn" else None, notes.pop(at, []), f"{path}:{at}")
 
         i += 3
 
 
-def add(msgs: dict[str, Msg], key: str, plural: str | None, comments: list[str], at: str):
+def add(msgs: dict[str, Msg], key: str, plural: list[str] | None, comments: list[str], at: str):
     m = msgs.get(key)
     if m is None:
         msgs[key] = Msg(plural, list(comments), at)
         return
 
     if plural and m.plural and plural != m.plural:
-        sys.exit(f"{at}: {quote(key)} has the plural {quote(plural)}, {m.at} {quote(m.plural)}")
+        listed = lambda f: ", ".join(map(quote, f))
+        sys.exit(f"{at}: {quote(key)} has the forms {listed(plural)}, {m.at} {listed(m.plural)}")
 
     m.plural = m.plural or plural
     m.comments += [c for c in comments if c not in m.comments]
 
 
 def extract(paths: list[Path]) -> dict[str, Msg]:
-    """The strings of `t!` and `tn!` in the Rust files `paths`, by their English key."""
+    """The strings of `t!` and `tn!` in the Rust files `paths`, by their key."""
     msgs = {}
     for path in paths:
         try:
@@ -259,8 +269,8 @@ def extract(paths: list[Path]) -> dict[str, Msg]:
         except Error as e:
             sys.exit(f"{path}:{e}")
 
-    if "plural" in msgs:
-        sys.exit(f'{msgs["plural"].at}: the string "plural" is the [plural] table\'s name')
+    if "source" in msgs:
+        sys.exit(f'{msgs["source"].at}: the string "source" is the source language\'s key')
 
     return msgs
 
@@ -296,8 +306,8 @@ def text_or_forms(v) -> bool:
     return isinstance(v, str) or isinstance(v, list) and all(isinstance(s, str) for s in v)
 
 
-def load(path: Path) -> tuple[str, list[str], dict, dict]:
-    """The file's text, its comment lines atop, `[plural]` and the strings' tables."""
+def load(path: Path) -> tuple[str, list[str], str, dict]:
+    """The file's text, its comment lines atop, its source language and the strings' tables."""
     text = path.read_text() if path.exists() else ""
     try:
         data = tomllib.loads(text)
@@ -307,8 +317,8 @@ def load(path: Path) -> tuple[str, list[str], dict, dict]:
     lines = text.splitlines() + [""]
     top = next(i for i, l in enumerate(lines) if not l.startswith("#"))
     header = lines[:top] if lines[top] == "" else []
-    plural = data.pop("plural", {})
-    bad = [f"[plural] {k}" for k, v in plural.items() if not isinstance(v, str)]
+    source = data.pop("source", "en")
+    bad = [] if isinstance(source, str) else ["source"]
     for key, table in data.items():
         if not isinstance(table, dict):
             bad.append(f"{quote(key)} is not a table")
@@ -319,113 +329,75 @@ def load(path: Path) -> tuple[str, list[str], dict, dict]:
     if bad:
         sys.exit(f"{path}: not a string or an array of strings: {', '.join(bad)}")
 
-    return text, header, plural, data
+    return text, header, source, data
 
 
-def render(header: list[str], plural: dict, msgs: dict[str, Msg], values: dict) -> str:
-    """The file: `header`, `[plural]`, then a table per string of `msgs`, sorted, its languages in
-    `[plural]`'s order (those not in it after them)."""
+def legend(source: str, langs: list[str]) -> list[str]:
+    """The comment under `source`: the categories of each language's plural forms, in order."""
+    by = {}
+    for lang in sorted({source, *langs}, key=order):
+        by.setdefault(", ".join(c for c, _ in forms(lang)), []).append(lang)
+
+    out = ["# A plural's forms in each language, by CLDR's categories:"]
+    return out + [f"# {', '.join(tags)}: {cats}" for cats, tags in by.items()]
+
+
+def render(header: list[str], source: str, msgs: dict[str, Msg], values: dict) -> str:
+    """The file: `header`, `source` and its comment, then a table per string of `msgs`, sorted,
+    its languages sorted."""
+    langs = sorted({lang for key in msgs for lang in values.get(key, {})}, key=order)
     out = [*header, ""] if header else []
-    out += ["[plural]", *(entry(lang, f) for lang, f in plural.items())]
+    out += [f"source = {quote(source)}", *legend(source, langs)]
     for key in sorted(msgs, key=order):
         have = values.get(key, {})
-        langs = [*plural, *(lang for lang in have if lang not in plural)]
         out += ["", *(f"# {c}".rstrip() for c in msgs[key].comments), f"[{quote(key)}]"]
-        out += [entry(lang, have[lang]) for lang in langs if lang in have]
+        out += [entry(lang, have[lang]) for lang in sorted(have, key=order)]
 
     return "\n".join(out) + "\n"
 
 
 # MARK: Checks
 
-FORMULA = re.compile(r"\s*(\d+|n|\|\||&&|[=!<>]=|[-+*/%<>!?:()])")
-LEVELS = (("||",), ("&&",), ("==", "!="), ("<=", ">=", "<", ">"), ("+", "-"), ("*", "/", "%"))
-OPS = {
-    "||": lambda a, b: int(bool(a or b)),
-    "&&": lambda a, b: int(bool(a and b)),
-    "==": lambda a, b: int(a == b),
-    "!=": lambda a, b: int(a != b),
-    "<=": lambda a, b: int(a <= b),
-    ">=": lambda a, b: int(a >= b),
-    "<": lambda a, b: int(a < b),
-    ">": lambda a, b: int(a > b),
-    "+": lambda a, b: a + b,
-    "-": lambda a, b: a - b,
-    "*": lambda a, b: a * b,
-    "/": lambda a, b: int(a / b) if b else 0,
-    "%": lambda a, b: a - b * int(a / b) if b else 0,
+# Each language's plural forms, the CLDR categories counts under 1000 take, in order; a `?` marks
+# one fewer than 5 of those counts take, which may leave out placeholders. `make plurals` writes it
+# (scripts/plurals.py in nimbo).
+FORMS = {
+    "one? other": "af ak am an as asa ast az bal bem bez bg bho bn brx ca ce cgg chr ckb csw da "
+    "de doi dv ee el en eo es et eu fa ff fi fo fr fur fy gl gsw gu guw ha haw hi hu hy ia ie io "
+    "it jgo jmc ka kab kaj kcg kk kkj kl kn kok kok-Latn ks ksb ku ky lb lg lij lld ln mas mg mgo "
+    "ml mn mr nah nb nd ne nl nn nnh no nr nso ny nyn om or os pa pap pcm ps pt pt-PT rm rof rwk "
+    "saq sc scn sd sdh seh si sn so sq ss ssy st sv sw syr ta te teo tg ti tig tk tn tr ts ug ur "
+    "uz ve vec vi vo vun wa wae xh xog yi zu",
+    "zero? one? two? few many other": "ar ars",
+    "one few many": "be ru uk",
+    "zero? one? other": "blo cv ksh lag",
+    "other": "bm bo dz hnj id ig ii ja jbo jv jw kde kea km ko lkt lo ms my nqo osa sah ses sg su "
+    "th to tpi und wo yo yue zh",
+    "one two few other": "br dsb gv hsb sl",
+    "one few other": "bs hr lt sh sr",
+    "one other": "ceb fil is mk tl tzm",
+    "one? few? other": "cs sk",
+    "zero? one? two? few? many? other": "cy",
+    "one? two? few? many? other": "ga",
+    "one? two? few other": "gd",
+    "one? two? other": "he iu naq sat se sma smi smj smn sms",
+    "zero? one? two few many other": "kw",
+    "zero one other": "lv prg",
+    "one? few other": "mo ro shi",
+    "one? two? few many other": "mt",
+    "one? few many": "pl",
+    "one two? few other": "sgs",
 }
+TAGS = {t: k.split() for k, tags in FORMS.items() for t in tags.split()}
 
 
-def form(formula: str, n: int) -> int:
-    """The form C's `formula` picks for `n`, as nimbo evaluates it; ValueError if it doesn't read."""
-    toks, at = [], 0
-    while m := FORMULA.match(formula, at):
-        toks.append(m[1])
-        at = m.end()
+def forms(lang: str) -> list[tuple[str, bool]]:
+    """`lang`'s plural forms by its tag or a shorter one, each a category and whether it is rare."""
+    tag = lang
+    while tag not in TAGS and "-" in tag:
+        tag = tag.rsplit("-", 1)[0]
 
-    if formula[at:].strip():
-        raise ValueError(f"can't read {formula[at:].strip()!r}")
-
-    toks.append("")
-    pos = 0
-
-    def eat(t: str) -> bool:
-        nonlocal pos
-        if toks[pos] != t:
-            return False
-
-        pos += 1
-        return True
-
-    def ternary() -> int:
-        cond = binary(0)
-        if not eat("?"):
-            return cond
-
-        yes = ternary()
-        if not eat(":"):
-            raise ValueError("a ? without its :")
-
-        no = ternary()
-        return yes if cond else no
-
-    def binary(level: int) -> int:
-        if level == len(LEVELS):
-            return unary()
-
-        a = binary(level + 1)
-        while toks[pos] in LEVELS[level]:
-            op = toks[pos]
-            eat(op)
-            a = OPS[op](a, binary(level + 1))
-
-        return a
-
-    def unary() -> int:
-        nonlocal pos
-        if eat("!"):
-            return int(not unary())
-
-        if eat("("):
-            v = ternary()
-            if not eat(")"):
-                raise ValueError("a ( without its )")
-
-            return v
-
-        t = toks[pos]
-        if t != "n" and not t.isdigit():
-            raise ValueError(f"a number or n, not {t or 'the end'!r}")
-
-        pos += 1
-        return n if t == "n" else int(t)
-
-    v = ternary()
-    if toks[pos]:
-        raise ValueError(f"{toks[pos]!r} after the formula")
-
-    return v
+    return [(c.rstrip("?"), c.endswith("?")) for c in TAGS.get(tag, ["other"])]
 
 
 def placeholders(s: str) -> set[str] | None:
@@ -453,57 +425,54 @@ def shown(names: set[str]) -> str:
     return ", ".join(f"{{{x}}}" for x in sorted(names)) or "none"
 
 
-def check(plural: dict, msgs: dict[str, Msg], values: dict) -> list[str]:
-    """What is wrong with the file's translations of `msgs`."""
-    out, strict = [], {}
-    for lang, f in plural.items():
-        try:
-            counts = Counter(form(f, n) for n in range(1001))
-        except ValueError as e:
-            out.append(f"[plural] {lang}: {e}")
-            continue
-
-        if min(counts) < 0:
-            out.append(f"[plural] {lang}: a negative form")
-            continue
-
-        strict[lang] = [counts[j] >= OFTEN for j in range(max(counts) + 1)]
-
+def check(source: str, msgs: dict[str, Msg], values: dict) -> list[str]:
+    """What is wrong with the code's `tn!` and with the file's translations of `msgs`."""
+    out = []
+    langs = sorted({lang for key in msgs for lang in values.get(key, {})}, key=order)
     for key in sorted(msgs, key=order):
         m, have, name = msgs[key], values.get(key, {}), quote(key)
-        english = placeholders(m.plural or key)
-        if english is None or placeholders(key) is None:
-            out.append(f"{name}: the English has an unbalanced {{ or }} ({m.at})")
+        src = m.plural or [key]
+        got = [placeholders(s) for s in src]
+        if None in got:
+            out.append(f"{name}: the source has an unbalanced {{ or }} ({m.at})")
             continue
 
-        missing = [lang for lang in plural if lang not in have]
+        want = set().union(*got)
+        cats = forms(source)
+        if m.plural and len(m.plural) != len(cats):
+            names = ", ".join(c for c, _ in cats)
+            out.append(f"{name}: tn! has {len(m.plural)} forms, {source} {len(cats)}: {names}")
+        elif m.plural:
+            for s, (_, rare), g in zip(m.plural, cats, got):
+                if g != want and not rare:
+                    out.append(f"{name}: tn!'s {quote(s)} has {shown(g)}, not {shown(want)}")
+
+        missing = [lang for lang in langs if lang not in have]
         if missing:
             out.append(f"{name}: no {', '.join(missing)}")
 
-        out += [f"{name}: {lang} is not in [plural]" for lang in have if lang not in plural]
-        for lang, rules in strict.items():
-            v = have.get(lang)
-            if v is None:
-                continue
-
+        for lang, v in have.items():
+            cats = forms(lang)
             if m.plural is None and not isinstance(v, str):
                 out.append(f"{name}: {lang} is an array, not t!'s string")
                 continue
 
-            if m.plural is not None and (isinstance(v, str) or len(v) != len(rules)):
+            if m.plural is not None and (isinstance(v, str) or len(v) != len(cats)):
                 count = "a string" if isinstance(v, str) else f"{len(v)} forms"
-                out.append(f"{name}: {lang} has {count}, not its formula's {len(rules)} forms")
+                names = ", ".join(c for c, _ in cats)
+                out.append(f"{name}: {lang} has {count}, not its {len(cats)}: {names}")
                 continue
 
-            forms = [v] if isinstance(v, str) else v
-            for j, (s, keeps) in enumerate(zip(forms, rules if m.plural else [True])):
-                got, where = placeholders(s), f"{lang}[{j}]" if m.plural else lang
+            for j, s in enumerate([v] if isinstance(v, str) else v):
+                rare = m.plural is not None and cats[j][1]
+                where = f"{lang}[{j}]" if m.plural else lang
+                got = placeholders(s)
                 if s == "":
                     out.append(f"{name}: {where} is empty")
                 elif got is None:
                     out.append(f"{name}: {where} has an unbalanced {{ or }}: {quote(s)}")
-                elif (got != english) if keeps else not (got <= english):
-                    out.append(f"{name}: {where} has {shown(got)}, the English {shown(english)}")
+                elif not (got <= want) if rare else got != want:
+                    out.append(f"{name}: {where} has {shown(got)}, the source {shown(want)}")
 
     return out
 
@@ -520,10 +489,10 @@ def main():
 
     paths = sorted({x for s in a.src for x in ([s] if s.is_file() else s.rglob("*.rs"))})
     msgs = extract(paths)
-    text, header, plural, values = load(a.file)
+    text, header, source, values = load(a.file)
     added = [k for k in sorted(msgs, key=order) if k not in values]
     removed = [k for k in sorted(values, key=order) if k not in msgs]
-    canon = render(header, plural, msgs, values)
+    canon = render(header, source, msgs, values)
     problems = []
     if a.check:
         problems += [f"{quote(k)}: not in the file, but in the code" for k in added]
@@ -540,7 +509,7 @@ def main():
         for k in removed:
             print(f"removed {quote(k)}")
 
-    problems += check(plural, msgs, values)
+    problems += check(source, msgs, values)
     sys.stdout.flush()
     for x in problems:
         print(f"{a.file}: {x}", file=sys.stderr)

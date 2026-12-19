@@ -2,19 +2,11 @@
 # Wavo's strings, by their English text, in each language as macOS names them; `make i18n`
 # keeps this file (scripts/i18n.py).
 
-[plural]
-de = "n != 1"
-es = "n != 1"
-fr = "n > 1"
-it = "n != 1"
-ja = "0"
-ko = "0"
-pl = "n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
-pt-BR = "n > 1"
-ru = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
-tr = "n != 1"
-uk = "n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2"
-zh-Hans = "0"
+source = "en"
+# A plural's forms in each language, by CLDR's categories:
+# de, en, es, fr, it, pt-BR, tr: one, other
+# ja, ko, zh-Hans: other
+# pl, ru, uk: one, few, many
 
 [" · {n} recording not copied"]
 de = [" · {n} Aufnahme nicht kopiert", " · {n} Aufnahmen nicht kopiert"]
