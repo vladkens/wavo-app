@@ -1,18 +1,18 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! Calls, for the Meetings tab's Record calls automatically and Stop recording when the call ends:
-//! they press the menu's Record Meeting and Stop Recording. A call is an app other than Wavo that
-//! records the microphone and plays sound for [START], unbroken; it ends once no app in it has
-//! recorded for [END]. Dictation and voice notes only record, so they are no call, nor is a camera
-//! alone. macOS reads Core Audio's processes ([macos]); Windows and Linux have no calls yet.
+//! Calls, for Settings › General's Record calls: a call's start asks whether to record it or
+//! records it ([crate::call_prompt]), its end stops the recording that saw it. A call is an app
+//! other than Wavo that records the microphone and plays sound for [START], unbroken; it goes on
+//! while an app in it records or plays, as some let the microphone go while muted, and ends once
+//! none has done either for [END]. Dictation and voice notes only record, so they are no call, nor
+//! is a camera alone. macOS reads Core Audio's processes ([macos]); Windows and Linux have no calls
+//! yet.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tracing::info;
-
-use crate::menu::Action;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -29,13 +29,21 @@ pub struct Sample {
   pub output: bool,
 }
 
-/// The rule over timed samples, and the button it presses.
+/// What a step saw: a call started in an app while no meeting records, or the call the recording
+/// saw ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Call {
+  Started(String),
+  Ended,
+}
+
+/// The rule over timed samples.
 #[derive(Debug, Default)]
 pub struct Calls {
   /// The apps that record or are in the call.
   apps: BTreeMap<String, Seen>,
   /// A call was on at the last step.
-  on: bool,
+  pub on: bool,
   /// The meeting recording now saw a call.
   saw_call: bool,
 }
@@ -44,38 +52,39 @@ pub struct Calls {
 struct Seen {
   /// Recording and playing since, unbroken.
   both: Option<Instant>,
-  /// Last seen recording.
-  input: Instant,
+  /// Last seen recording or playing.
+  sound: Instant,
   call: bool,
 }
 
 impl Calls {
-  /// The apps' audio at `now` (an app not in `samples` neither records nor plays), whether a
-  /// meeting records, and the two settings. A call's start records unless a meeting already does;
-  /// its end stops a recording that saw it. A recording stopped during a call starts again only
+  /// The apps' audio at `now` (an app not in `samples` neither records nor plays, nor does one in
+  /// `ignored`) and whether a meeting records. A call's start counts unless a meeting already
+  /// records; its end, if a recording saw it. A recording stopped during a call starts again only
   /// with the next one.
   pub fn step(
     &mut self,
     now: Instant,
     samples: &[Sample],
     recording: bool,
-    (record, stop): (bool, bool),
-  ) -> Option<Action> {
+    ignored: &[String],
+  ) -> Option<Call> {
+    let samples: Vec<&Sample> = samples.iter().filter(|s| !ignored.contains(&s.app)).collect();
     for s in samples.iter().filter(|s| s.input) {
-      self.apps.entry(s.app.clone()).or_insert(Seen { both: None, input: now, call: false });
+      self.apps.entry(s.app.clone()).or_insert(Seen { both: None, sound: now, call: false });
     }
 
     for (app, seen) in &mut self.apps {
       let s = samples.iter().find(|s| s.app == *app);
       let (input, output) = s.map_or((false, false), |s| (s.input, s.output));
-      if input {
-        seen.input = now;
+      if input || output {
+        seen.sound = now;
       }
 
       seen.both = if input && output { seen.both.or(Some(now)) } else { None };
       let call = match seen.call {
         false => seen.both.is_some_and(|t| now.duration_since(t) >= START),
-        true => now.duration_since(seen.input) < END,
+        true => now.duration_since(seen.sound) < END,
       };
       if call != seen.call {
         info!("calls: {app} {}", if call { "is in a call" } else { "left the call" });
@@ -83,16 +92,30 @@ impl Calls {
       }
     }
 
-    self.apps.retain(|_, seen| seen.call || seen.input == now);
+    self.apps.retain(|app, seen| seen.call || samples.iter().any(|s| s.input && s.app == *app));
     let on = self.apps.values().any(|s| s.call);
     let (started, ended) = (on && !self.on, !on && self.on);
     self.on = on;
     self.saw_call = recording && (self.saw_call || on);
     match () {
-      _ if started && record && !recording => Some(Action::RecordMeeting),
-      _ if ended && stop && self.saw_call => Some(Action::StopMeeting),
+      _ if started && !recording => {
+        self.apps.iter().find(|(_, s)| s.call).map(|(app, _)| Call::Started(app.clone()))
+      }
+      _ if ended && self.saw_call => Some(Call::Ended),
       _ => None,
     }
+  }
+}
+
+/// An app's name for the person: its `.app`'s, FaceTime for the daemon its calls record through,
+/// else the id.
+pub fn name(app: &str) -> String {
+  match app {
+    "com.apple.avconferenced" => "FaceTime".into(),
+    _ if app.ends_with(".app") => {
+      Path::new(app).file_stem().unwrap_or_default().to_string_lossy().into()
+    }
+    _ => app.into(),
   }
 }
 
@@ -114,30 +137,29 @@ fn outermost_app(exe: &Path) -> Option<PathBuf> {
 mod tests {
   use super::*;
 
-  const ON: (bool, bool) = (true, true);
-
   fn sample(app: &str, input: bool, output: bool) -> Sample {
     Sample { app: app.into(), input, output }
   }
 
-  /// Steps every 2 s from `t0` through the samples, each with whether a meeting records: the
-  /// seconds a button was pressed at, and which.
-  fn run(
-    calls: &mut Calls,
-    steps: &[(Vec<Sample>, bool)],
-    settings: (bool, bool),
-  ) -> Vec<(u64, Action)> {
+  fn start(app: &str) -> Call {
+    Call::Started(app.into())
+  }
+
+  /// Steps every 2 s from `t0` through the samples, each with whether a meeting records, `ignored`
+  /// the apps left out: the seconds a call started or ended at.
+  fn run(calls: &mut Calls, steps: &[(Vec<Sample>, bool)], ignored: &[&str]) -> Vec<(u64, Call)> {
+    let ignored: Vec<String> = ignored.iter().map(|&a| a.into()).collect();
     let t0 = Instant::now();
-    let mut pressed = Vec::new();
+    let mut seen = Vec::new();
     for (i, (samples, recording)) in steps.iter().enumerate() {
       let at = 2 * i as u64;
       let now = t0 + Duration::from_secs(at);
-      if let Some(action) = calls.step(now, samples, *recording, settings) {
-        pressed.push((at, action));
+      if let Some(call) = calls.step(now, samples, *recording, &ignored) {
+        seen.push((at, call));
       }
     }
 
-    pressed
+    seen
   }
 
   /// `n` steps of the same samples.
@@ -145,10 +167,10 @@ mod tests {
     vec![(samples.to_vec(), recording); n]
   }
 
-  /// An app that records and plays 5 s is a call: Record Meeting; it ends 20 s after the app last
-  /// recorded, the microphone alone kept: Stop Recording, then nothing more.
+  /// An app that records and plays 5 s is a call; it ends 20 s after the app last recorded or
+  /// played, the microphone alone kept: the end of the call the recording saw, then nothing more.
   #[test]
-  fn a_call_records_and_stops() {
+  fn a_call_starts_and_ends() {
     let call = [sample("Helium", true, true)];
     let mut s = steps(4, &call, false);
     s.extend(steps(4, &call, true));
@@ -157,9 +179,8 @@ mod tests {
     s.extend(steps(12, &[], true));
     s.extend(steps(3, &[], false));
     let mut calls = Calls::default();
-    let pressed = run(&mut calls, &s, ON);
     // Both from 0 s, 5 s at 6 s; last recorded at 18 s, 20 s after at 38 s.
-    assert_eq!(pressed, [(6, Action::RecordMeeting), (38, Action::StopMeeting)]);
+    assert_eq!(run(&mut calls, &s, &[]), [(6, start("Helium")), (38, Call::Ended)]);
     assert!(calls.apps.is_empty());
   }
 
@@ -176,24 +197,28 @@ mod tests {
         .concat(),
     ];
     for (i, s) in cases.iter().enumerate() {
-      assert_eq!(run(&mut Calls::default(), s, ON), [], "case {i}");
+      assert_eq!(run(&mut Calls::default(), s, &[]), [], "case {i}");
     }
   }
 
-  /// A meeting recording by hand when the call starts goes on: no second one. Its end stops it,
-  /// as it saw the call; one started after the call's end does not stop by itself.
+  /// A meeting recording by hand when the call starts goes on: no start. Its end ends the
+  /// recording, as it saw the call; one started after the call's end does not.
   #[test]
-  fn a_recording_by_hand_stops_with_the_call_it_saw() {
+  fn a_recording_by_hand_ends_with_the_call_it_saw() {
     let call = [sample("Zoom", true, true)];
     let mut s = steps(5, &call, true);
     s.extend(steps(11, &[], true));
     s.extend(steps(5, &[], true));
-    assert_eq!(run(&mut Calls::default(), &s, ON), [(28, Action::StopMeeting)]);
+    assert_eq!(run(&mut Calls::default(), &s, &[]), [(28, Call::Ended)]);
 
     let mut s = steps(5, &call, false);
     s.extend(steps(11, &[], false));
     s.extend(steps(15, &[], true));
-    assert_eq!(run(&mut Calls::default(), &s, (false, true)), [], "recorded after the call");
+    assert_eq!(
+      run(&mut Calls::default(), &s, &[]),
+      [(6, start("Zoom"))],
+      "recorded after the call"
+    );
   }
 
   /// Stopped by hand during a call, the recording does not start again until the next call.
@@ -205,24 +230,63 @@ mod tests {
     s.extend(steps(10, &call, false));
     s.extend(steps(11, &[], false));
     s.extend(steps(4, &call, false));
-    let pressed = run(&mut Calls::default(), &s, ON);
     // Let go at 32 s, the call over at 52 s; the next both from 56 s, 5 s at 62 s.
-    assert_eq!(pressed, [(6, Action::RecordMeeting), (62, Action::RecordMeeting)]);
+    assert_eq!(run(&mut Calls::default(), &s, &[]), [(6, start("Zoom")), (62, start("Zoom"))]);
   }
 
-  /// Each setting alone: Record calls automatically off records nothing, though a recording by
-  /// hand still stops; Stop recording when the call ends off stops nothing.
+  /// An ignored app's call neither starts nor ends anything; another app's does.
   #[test]
-  fn each_setting_alone() {
-    let call = [sample("Zoom", true, true)];
-    let mut s = steps(5, &call, false);
+  fn an_ignored_app_is_no_call() {
+    let mut s = steps(5, &[sample("Zoom", true, true)], false);
     s.extend(steps(12, &[], false));
-    assert_eq!(run(&mut Calls::default(), &s, (false, true)), []);
+    assert_eq!(run(&mut Calls::default(), &s, &["Zoom"]), []);
 
+    let both = [sample("Zoom", true, true), sample("Slack", true, true)];
+    assert_eq!(
+      run(&mut Calls::default(), &steps(4, &both, false), &["Zoom"]),
+      [(6, start("Slack"))]
+    );
+  }
+
+  /// Muted, the call's app lets the microphone go and plays the others: the call goes on through a
+  /// minute of it and ends 20 s after the app does neither.
+  #[test]
+  fn a_mute_keeps_the_call() {
+    let call = [sample("Zoom", true, true)];
     let mut s = steps(4, &call, false);
     s.extend(steps(2, &call, true));
+    s.extend(steps(30, &[sample("Zoom", false, true)], true));
+    s.extend(steps(5, &call, true));
     s.extend(steps(12, &[], true));
-    assert_eq!(run(&mut Calls::default(), &s, (true, false)), [(6, Action::RecordMeeting)]);
+    // Muted 12–70 s, last played at 80 s: 20 s after at 100 s.
+    assert_eq!(run(&mut Calls::default(), &s, &[]), [(6, start("Zoom")), (100, Call::Ended)]);
+  }
+
+  /// The call ends 20 s after its app neither records nor plays; 18 s of neither don't end it, nor
+  /// does another app's sound keep it.
+  #[test]
+  fn a_call_ends_20_s_after_neither() {
+    let music = || sample("Music", false, true);
+    let mut s = steps(5, &[sample("Zoom", true, true), music()], true);
+    s.extend(steps(9, &[music()], true));
+    s.extend(steps(1, &[sample("Zoom", false, true), music()], true));
+    s.extend(steps(12, &[music()], true));
+    let mut calls = Calls::default();
+    // Neither 10–26 s, played at 28 s, neither again: 20 s after at 48 s.
+    assert_eq!(run(&mut calls, &s, &[]), [(48, Call::Ended)]);
+    assert!(calls.apps.is_empty());
+  }
+
+  /// A recording stopped by hand during a call stays stopped through a mute: unmuted, it's the same
+  /// call, not the next one.
+  #[test]
+  fn a_mute_doesnt_restart_a_stopped_recording() {
+    let call = [sample("Zoom", true, true)];
+    let mut s = steps(4, &call, false);
+    s.extend(steps(2, &call, true));
+    s.extend(steps(15, &[sample("Zoom", false, true)], false));
+    s.extend(steps(10, &call, false));
+    assert_eq!(run(&mut Calls::default(), &s, &[]), [(6, start("Zoom"))]);
   }
 
   /// Two apps in calls: the call goes on while either is in one.
@@ -233,7 +297,7 @@ mod tests {
     s.extend(steps(15, &[sample("Slack", true, true)], true));
     s.extend(steps(11, &[], true));
     // Zoom left at 8 s, Slack last recorded at 36 s: 20 s after at 56 s.
-    assert_eq!(run(&mut Calls::default(), &s, ON), [(56, Action::StopMeeting)]);
+    assert_eq!(run(&mut Calls::default(), &s, &[]), [(56, Call::Ended)]);
   }
 
   #[test]
@@ -247,5 +311,13 @@ mod tests {
       Some("/Applications/zoom.us.app")
     );
     assert_eq!(app("/usr/libexec/avconferenced"), None);
+  }
+
+  #[test]
+  fn an_app_is_named_as_finder_names_it() {
+    assert_eq!(name("/Applications/zoom.us.app"), "zoom.us");
+    assert_eq!(name("/Applications/Microsoft Teams.app"), "Microsoft Teams");
+    assert_eq!(name("com.apple.avconferenced"), "FaceTime");
+    assert_eq!(name("pid 42"), "pid 42");
   }
 }

@@ -35,7 +35,8 @@ pub fn models() -> impl Iterator<Item = &'static ModelInfo> {
   hub::MODELS.iter().filter(|m| !m.diarization() && !m.vad())
 }
 
-/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order, with their files.
+/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order then the custom ones by
+/// name, with their files.
 pub fn downloaded(hub: &Hub) -> Vec<(&'static ModelInfo, PathBuf)> {
   hub.downloaded().into_iter().filter(|(m, _)| !m.diarization() && !m.vad()).collect()
 }
@@ -271,7 +272,7 @@ pub enum EngineError {
   Cancelled,
 }
 
-// By hand, not thiserror's: xgettext reads no texts in attributes.
+// By hand, not thiserror's: its attribute takes a plain string, not a t!.
 impl fmt::Display for EngineError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
@@ -334,6 +335,8 @@ pub struct Engine {
 enum Msg {
   Prewarm,
   Release,
+  /// Only tests drop the model on a request now: the app's menu has no Unload Model.
+  #[cfg(test)]
   Unload,
   Job(Job),
   Cancel(u64),
@@ -410,6 +413,7 @@ impl Engine {
   }
 
   /// Drops the model after the job in progress.
+  #[cfg(test)]
   pub fn unload(&self) {
     self.send(Msg::Unload);
   }
@@ -535,6 +539,7 @@ impl Worker {
     match msg {
       Msg::Prewarm => (self.hold, self.prewarm) = (true, true),
       Msg::Release => self.hold = false,
+      #[cfg(test)]
       Msg::Unload => self.unload = true,
       Msg::Job(job) => {
         self.hold &= job.background || job.preview;

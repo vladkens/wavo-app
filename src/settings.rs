@@ -1,7 +1,10 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! `settings.json` in the data home: a missing file or field is the default; a file that does not
-//! parse is copied to `settings.json.bad` and the defaults are used.
+//! parse is copied to `settings.json.bad` and the defaults are used. The window shows General's
+//! seven and Advanced's eight, the code following each as stored, and only the defaults differ by
+//! mode ([Settings::without_paste]); the rest are fixed (`#[serde(skip)]`): one behaviour for
+//! everyone, whatever an older file says, and not written back.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -43,13 +46,16 @@ pub struct Settings {
   pub keyboard_models: BTreeMap<String, Option<String>>,
   pub auto_paste: bool,
   /// Leave the text on the clipboard instead of restoring it after the paste.
+  #[serde(skip)]
   pub keep_in_clipboard: bool,
   /// The text comes without hesitation sounds, and its paste ends with a space and goes on a
   /// sentence the paste before it left open.
+  #[serde(skip)]
   pub clean_text: bool,
   /// Free the idle model after this many minutes: 0 right after each dictation, `None` never.
   pub unload_after_minutes: Option<u32>,
   /// Parakeet and GigaAM run on the Neural Engine once prepared for it, else on the GPU.
+  #[serde(skip)]
   pub neural_engine: bool,
   pub history_retention: Retention,
   /// Launch at login.
@@ -57,32 +63,37 @@ pub struct Settings {
   pub hud_position: HudPosition,
   pub hud_style: HudStyle,
   /// The HUD shows the text while the person speaks ([crate::live]).
+  #[serde(skip)]
   pub live_preview: bool,
   /// After each dictation the HUD says how long the text took: a debugging aid.
+  #[serde(skip)]
   pub show_transcription_time: bool,
   /// Wayland's GlobalShortcuts portal took the hotkey once: later launches bind it without a click
   /// (the desktop remembers the person's answer).
   pub hotkey_portal: bool,
   /// Check for a new version at launch and once a day, and offer it in the menu (a release only).
+  #[serde(skip)]
   pub auto_update: bool,
   /// The version Skip This Version passed over: automatic checks don't offer it.
   pub skipped_update: Option<String>,
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
-  /// The model meetings are transcribed with; `None` is [Settings::model]'s, not a layout's.
-  pub meetings_model: Option<String>,
-  /// The language of meetings: a code, or `auto` for the model to detect it.
-  pub meetings_language: String,
   /// A dictation during a meeting is in its transcript, as pasted; else its words are left out.
+  #[serde(skip)]
   pub meetings_dictations: bool,
   /// Words of "Them" that come back through the microphone are dropped from "Me".
+  #[serde(skip)]
   pub meetings_echo: bool,
   /// "Them" is told apart by voice ([crate::engine::diarizer]): "Them 1", "Them 2"….
+  #[serde(skip)]
   pub meetings_speakers: bool,
-  /// A call's start records a meeting (`call_detect`, macOS).
-  pub meetings_record_calls: bool,
+  /// What a call's start does (`call_detect`, macOS).
+  pub meetings_calls: OnCall,
+  /// The apps whose calls neither ask nor record: `call_detect`'s app ids.
+  pub meetings_ignored_apps: Vec<String>,
   /// A call's end stops the recording that saw it (`call_detect`, macOS).
+  #[serde(skip)]
   pub meetings_stop_with_call: bool,
 }
 
@@ -102,6 +113,16 @@ pub enum HudPosition {
   #[default]
   Bottom,
   Top,
+}
+
+/// What a call's start does: ask whether to record it, record it, or nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnCall {
+  #[default]
+  Ask,
+  Always,
+  Never,
 }
 
 /// The HUD's pill under a dictation: the icon's colours flowing, or the plain pill of the system's
@@ -151,12 +172,11 @@ impl Default for Settings {
       auto_update: true,
       skipped_update: None,
       app_language: None,
-      meetings_model: None,
-      meetings_language: "auto".into(),
       meetings_dictations: true,
       meetings_echo: true,
       meetings_speakers: true,
-      meetings_record_calls: false,
+      meetings_calls: OnCall::Ask,
+      meetings_ignored_apps: Vec::new(),
       meetings_stop_with_call: true,
     }
   }
@@ -165,7 +185,7 @@ impl Default for Settings {
 impl Settings {
   /// The defaults where pasting can't work (a Mac account that isn't an administrator).
   pub fn without_paste() -> Self {
-    Self { auto_paste: false, keep_in_clipboard: true, ..Self::default() }
+    Self { auto_paste: false, ..Self::default() }
   }
 
   /// The settings at `path`, and a warning when they could not be used.
@@ -224,11 +244,6 @@ impl Settings {
   /// model, or to the layout.
   pub fn engine_language(&self) -> Option<String> {
     chosen_language(&self.language)
-  }
-
-  /// The language chosen for meetings; `None` leaves it to the model.
-  pub fn meetings_engine_language(&self) -> Option<String> {
-    chosen_language(&self.meetings_language)
   }
 
   pub fn follows_keyboard(&self) -> bool {
@@ -302,8 +317,9 @@ fn language(code: &str) -> Option<Localized> {
   NAMES.iter().find(|n| n.0 == lower).map(|n| n.1)
 }
 
-/// The names of the languages of wavo's models, in English as isolang names them.
-const NAMES: [(&str, Localized); 101] = [
+/// The names of the languages of wavo's models, in English as isolang names them, but the
+/// names in use where isolang's are formal (Modern Greek, Panjabi, Yue Chinese).
+const NAMES: [(&str, Localized); 102] = [
   // Translators: a language, as a list of languages names it.
   ("af", t!("Afrikaans")),
   ("am", t!("Amharic")),
@@ -322,13 +338,14 @@ const NAMES: [(&str, Localized); 101] = [
   ("cy", t!("Welsh")),
   ("da", t!("Danish")),
   ("de", t!("German")),
-  ("el", t!("Modern Greek")),
+  ("el", t!("Greek")),
   ("en", t!("English")),
   ("es", t!("Spanish")),
   ("et", t!("Estonian")),
   ("eu", t!("Basque")),
   ("fa", t!("Persian")),
   ("fi", t!("Finnish")),
+  ("fil", t!("Filipino")),
   ("fo", t!("Faroese")),
   ("fr", t!("French")),
   ("gl", t!("Galician")),
@@ -338,7 +355,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("he", t!("Hebrew")),
   ("hi", t!("Hindi")),
   ("hr", t!("Croatian")),
-  ("ht", t!("Haitian")),
+  ("ht", t!("Haitian Creole")),
   ("hu", t!("Hungarian")),
   ("hy", t!("Armenian")),
   ("id", t!("Indonesian")),
@@ -351,7 +368,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("km", t!("Khmer")),
   ("kn", t!("Kannada")),
   ("ko", t!("Korean")),
-  ("ky", t!("Kirghiz")),
+  ("ky", t!("Kyrgyz")),
   ("la", t!("Latin")),
   ("lb", t!("Luxembourgish")),
   ("ln", t!("Lingala")),
@@ -372,9 +389,9 @@ const NAMES: [(&str, Localized); 101] = [
   ("nn", t!("Norwegian Nynorsk")),
   ("no", t!("Norwegian")),
   ("oc", t!("Occitan")),
-  ("pa", t!("Panjabi")),
+  ("pa", t!("Punjabi")),
   ("pl", t!("Polish")),
-  ("ps", t!("Pushto")),
+  ("ps", t!("Pashto")),
   ("pt", t!("Portuguese")),
   ("ro", t!("Romanian")),
   ("ru", t!("Russian")),
@@ -404,7 +421,7 @@ const NAMES: [(&str, Localized); 101] = [
   ("vi", t!("Vietnamese")),
   ("yi", t!("Yiddish")),
   ("yo", t!("Yoruba")),
-  ("yue", t!("Yue Chinese")),
+  ("yue", t!("Cantonese")),
   ("zh", t!("Chinese")),
 ];
 
@@ -435,20 +452,43 @@ mod tests {
       }),
       language: "ru".into(),
       unload_after_minutes: None,
-      history_retention: Retention::Count(500),
+      history_retention: Retention::Days30,
       hud_position: HudPosition::Top,
       hud_style: HudStyle::Plain,
       ..Settings::default()
     };
     settings.save(&path).unwrap();
     assert_eq!(Settings::load(&path), (settings, None));
-    assert!(fs::read_to_string(&path).unwrap().contains(r#""hud_style": "plain""#));
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+      text.contains(r#""history_retention": "30d""#) && text.contains(r#""hud_style": "plain""#)
+    );
     assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no temporary file left");
 
     // An older file: missing fields are the defaults, a retired one is dropped.
     fs::write(&path, r#"{"hotkey": "fn", "start_in_tray": true}"#).unwrap();
     let older = Settings { hotkey: "fn".into(), ..Settings::default() };
     assert_eq!(Settings::load(&path), (older, None));
+
+    // One from before the redesign keeps the values of settings; a fixed one's is dropped, and
+    // not written back.
+    let before = r#"{"activation": "push_to_talk", "auto_paste": false, "hud_style": "plain",
+      "unload_after_minutes": null, "app_language": "ru", "meetings_language": "de",
+      "meetings_echo": false, "auto_update": false, "keep_in_clipboard": true}"#;
+    fs::write(&path, before).unwrap();
+    let kept = Settings {
+      activation: Activation::PushToTalk,
+      auto_paste: false,
+      hud_style: HudStyle::Plain,
+      unload_after_minutes: None,
+      app_language: Some("ru".into()),
+      ..Settings::default()
+    };
+    assert_eq!(Settings::load(&path), (kept, None));
+    Settings::load(&path).0.save(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let dropped = ["meetings_echo", "keep_in_clipboard", "meetings_language"];
+    assert!(dropped.iter().all(|k| !text.contains(k)), "{text}");
 
     // The microphone as stored: `null` is the system default, as before Automatic.
     for (stored, mic) in [("null", Microphone::System), (r#""automatic""#, Microphone::Automatic)] {
@@ -491,7 +531,7 @@ mod tests {
   fn a_file_that_does_not_parse_is_kept_aside() {
     let dir = TempDir::new("settings-bad");
     let path = dir.path().join(FILE);
-    for text in [r#"{"activation": "#, r#"{"activation": "sometimes"}"#] {
+    for text in [r#"{"hotkey": "#, r#"{"history_retention": "sometimes"}"#] {
       fs::write(&path, text).unwrap();
       let (settings, warning) = Settings::load(&path);
       assert_eq!(settings, Settings::default());
@@ -524,10 +564,20 @@ mod tests {
       assert!(language(code).is_some(), "{code} has no name to translate");
     }
 
-    // The English names are isolang's, which named them before.
+    // The English names are isolang's, which named them before, but the plain ones.
+    let plain = [
+      ("el", "Greek"),
+      ("ht", "Haitian Creole"),
+      ("ky", "Kyrgyz"),
+      ("pa", "Punjabi"),
+      ("ps", "Pashto"),
+      ("yue", "Cantonese"),
+    ];
     for (code, name) in NAMES {
       let language = Language::from_639_1(code).or_else(|| Language::from_639_3(code));
-      assert_eq!(language.map(|l| l.to_name()), Some(name.key()), "{code}");
+      let isolang = language.map(|l| l.to_name());
+      let want = plain.iter().find(|p| p.0 == code).map_or(isolang, |p| Some(p.1));
+      assert_eq!(want, Some(name.key()), "{code}");
     }
 
     // A layout's Javanese is the models' `jw`; the rest as they are.

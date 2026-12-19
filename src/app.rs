@@ -28,20 +28,25 @@ use nimbo::permissions::{self, Access, Pane};
 use nimbo::system::Change;
 use nimbo::tray::Tray;
 use nimbo::{
-  Alert, ButtonRole, Hotkey, Locale, Main, Menu, Proxy, Window, autostart, input_source, t,
+  Alert, Binding, ButtonRole, Cx, Event, Frame, Hotkey, Locale, Main, Menu, Proxy, Ui, Window,
+  autostart, input_source, t,
 };
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
-use crate::history::{self, Entry, History};
+#[cfg(target_os = "macos")]
+use crate::call_detect::{Call, Calls, Sample};
+#[cfg(target_os = "macos")]
+use crate::call_prompt::{self, Answer, Ask, Notice, OFFER_FOR, STOP_IN};
+use crate::history::{self, History};
 use crate::hud::{self, Hud, Mode, Show};
 use crate::menu::{self, Action, Icon, Warn, Warning};
 use crate::session::{self, Handle, Input, NotPasted, Phase, Request, Session, TextOutput, Update};
 use crate::settings::{self, HudPosition, Settings};
 use crate::updater::{Act, State, UpdateWindow, Updater};
 use crate::window::{
-  self, Download, Downloads, Export, Found, Import, Page, Pick, Prefs, Transfer, no_text,
+  self, Check, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
 use crate::{INFO, audio, engine, transfer, updater};
 
@@ -94,18 +99,17 @@ struct App {
   home: PathBuf,
   hub: Hub,
   update: Option<Update>,
-  window: Option<Window<Prefs>>,
+  window: Option<Window<Keyed>>,
   downloads: Downloads,
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
-  // The models downloaded and the recent dictations, as the menu last opened.
+  // The models downloaded and the microphones, as the menu last opened.
   found: Vec<Found>,
   pick: Pick,
   devices: Vec<audio::Device>,
   lid_closed: bool,
-  recent: Vec<Entry>,
-  /// What the menu's Recent and the window read: one connection on the main thread, besides the
-  /// session's, to the history it uses.
+  /// What the window reads: one connection on the main thread, besides the session's, to the
+  /// history it uses.
   history: Option<Rc<History>>,
   /// The session's history is the one in memory: this one too, unless it could not open.
   in_memory: bool,
@@ -131,14 +135,29 @@ struct App {
   quitting: bool,
   /// Held while a meeting records.
   awake: Option<Activity>,
-  /// The calls other apps are in, which may press Record Meeting and Stop Recording.
+  /// The calls other apps are in, which ask to record or press Record Meeting, and count down to
+  /// Stop Recording.
   #[cfg(target_os = "macos")]
-  calls: crate::call_detect::Calls,
+  calls: Calls,
+  /// The call's notice that shows ([call_prompt]).
+  #[cfg(target_os = "macos")]
+  notice: Option<Shown>,
+  /// The notices shown so far: a timer answers only the one it was set for.
+  #[cfg(target_os = "macos")]
+  notices: u64,
   /// Secure Input was on at the last refresh: looked at again every [ACCESS_POLL] until it is off,
   /// as nothing tells when it ends. The lock screen after a sleep turns it on, and a refresh then
   /// (a timer due during the sleep) left the warning icon until the menu opened.
   secure_poll: bool,
   session: Session,
+}
+
+/// A call's notice on screen: its window, what it asks and its number.
+#[cfg(target_os = "macos")]
+struct Shown {
+  window: Window<Notice>,
+  ask: Ask,
+  id: u64,
 }
 
 /// The HUD's window, the screen edge it was opened at and whether it has room for the live text.
@@ -289,7 +308,6 @@ fn start(
     pick: Pick::default(),
     devices: audio::devices(),
     lid_closed: audio::lid_closed(),
-    recent: Vec::new(),
     history,
     in_memory,
     accessibility: false,
@@ -308,6 +326,10 @@ fn start(
     awake: None,
     #[cfg(target_os = "macos")]
     calls: Default::default(),
+    #[cfg(target_os = "macos")]
+    notice: None,
+    #[cfg(target_os = "macos")]
+    notices: 0,
     secure_poll: false,
     session,
   };
@@ -322,10 +344,12 @@ fn start(
     proxy().post(|_| _ = with_app(App::update_tick));
   }
 
-  // Nothing is asked at launch: General's buttons ask. Never at a launch at login.
+  // Nothing is asked at launch: Permissions' buttons ask. Never at a launch at login. Where the
+  // desktop shows no tray icon, the window is the only way in.
   let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
   let missing = !app.accessibility && !needs_admin() || app.mic() != Access::Granted || no_model;
+  let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -338,7 +362,7 @@ fn start(
 
     !recording
   });
-  // Only the open windows read them again ([Prefs]'s event). The menu reads them as it opens, and
+  // Only the open windows read them again ([Wavo]'s event). The menu reads them as it opens, and
   // its `mic:i` items index the list it shows: read again while it is open, a click would pick
   // from another list. The session hears of a microphone that came or went (an unplug) or of
   // another default, of the keyboard layout's language, and of sleep: a meeting's clock stands
@@ -367,25 +391,98 @@ fn start(
   watch_calls();
 
   if missing {
-    proxy().post(|main| open_window(main, Some(Page::General)));
+    proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Permissions))));
   }
 
   Ok(())
 }
 
-/// Each look at the apps' sound goes through the call rule, which presses what the menu has.
+/// Each look at the apps' sound goes through the call rule, whose starts and ends go to [called];
+/// the reader hears back whether a call was on at the look before, as the main thread steps it
+/// later.
 #[cfg(target_os = "macos")]
 fn watch_calls() {
-  let watched = crate::call_detect::macos::watch(|now, samples| {
+  let on = Arc::new(AtomicBool::new(false));
+  let watched = crate::call_detect::macos::watch(move |now, samples| {
+    let seen = on.clone();
     proxy().post(move |main| {
-      if let Some(Some(action)) = with_app(|app| app.call(now, &samples)) {
-        info!("calls: {action:?}");
-        chosen(main, action);
+      let call = with_app(|app| {
+        let call = app.call(now, &samples);
+        seen.store(app.calls.on, Ordering::Relaxed);
+        call
+      });
+      if let Some(Some(call)) = call {
+        info!("calls: {call:?}");
+        called(main, call);
       }
-    })
+    });
+    on.load(Ordering::Relaxed)
   });
   if let Err(e) = watched {
     warn!("calls: {e}");
+  }
+}
+
+/// A call's start asks whether to record it or records it, as Settings › General's Record calls
+/// says; the end of the call a recording saw counts down to its stop.
+#[cfg(target_os = "macos")]
+fn called(main: &mut Main, call: Call) {
+  let settings = with_app(|app| {
+    let s = &app.update.as_ref()?.settings;
+    Some((s.meetings_calls, s.meetings_stop_with_call, s.hud_position))
+  });
+  let Some(Some((calls, stop, hud))) = settings else { return };
+  match call {
+    Call::Started(app) => match calls {
+      settings::OnCall::Ask => notify(main, Ask::Record(app), hud),
+      settings::OnCall::Always => chosen(main, Action::RecordMeeting),
+      settings::OnCall::Never => {}
+    },
+    Call::Ended if stop => notify(main, Ask::Stop, hud),
+    Call::Ended => {}
+  }
+}
+
+/// Shows the notice of `ask` in place of any other; its time running out answers it.
+#[cfg(target_os = "macos")]
+fn notify(main: &mut Main, ask: Ask, hud: HudPosition) {
+  let Some(id) = with_app(|app| {
+    app.close_notice();
+    app.notices += 1;
+    app.notices
+  }) else {
+    return;
+  };
+
+  let answer = move |a| proxy().post(move |main| answered(main, id, a));
+  let window = main.open(&call_prompt::config(hud), Notice::new(ask.clone(), answer));
+  window.front();
+  let (wait, timeout) = match ask {
+    Ask::Record(_) => (OFFER_FOR, Answer::NotNow),
+    Ask::Stop => (STOP_IN, Answer::Stop),
+  };
+  proxy().after(wait, move |main| answered(main, id, timeout));
+  with_app(|app| app.notice = Some(Shown { window, ask, id }));
+}
+
+/// The answer to the notice `id`, the person's or its time's: the notice goes and the answer acts.
+/// One gone already, or replaced, does nothing.
+#[cfg(target_os = "macos")]
+fn answered(main: &mut Main, id: u64, answer: Answer) {
+  let ask = with_app(|app| {
+    let shown = app.notice.take_if(|n| n.id == id)?;
+    shown.window.close();
+    Some(shown.ask)
+  });
+  let Some(Some(ask)) = ask else { return };
+  info!("calls: {answer:?} to {ask:?}");
+  match (answer, ask) {
+    (Answer::Record, _) => chosen(main, Action::RecordMeeting),
+    (Answer::Stop, _) => chosen(main, Action::StopMeeting),
+    (Answer::Never, Ask::Record(app)) => {
+      with_app(|a| a.handle.edit_settings(move |s| s.meetings_ignored_apps.push(app)));
+    }
+    (Answer::Never | Answer::NotNow | Answer::Keep, _) => {}
   }
 }
 
@@ -411,20 +508,13 @@ fn shutdown() {
 
 fn chosen(main: &mut Main, action: Action) {
   match action {
-    // One without text has nothing to copy: History shows it, with Transcribe Again.
-    Action::Recent(i) => {
-      if with_app(|app| app.copy_recent(i)) == Some(false) {
-        open_window(main, Some(Page::History));
-      }
-    }
     Action::Mic(i) => _ = with_app(|app| app.choose_mic(i)),
-    Action::Update | Action::CheckUpdates => open_update(main),
     Action::Model(name) => {
       info!("model {name} chosen in the menu");
       with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
     }
     Action::CopyLast => _ = with_app(App::copy_last),
-    Action::Unload => _ = with_app(App::unload),
+    Action::Update => open_update(main),
     Action::RecordMeeting => {
       _ = with_app(|app| {
         app.pull_meetings();
@@ -434,36 +524,32 @@ fn chosen(main: &mut Main, action: Action) {
     Action::StopMeeting => _ = with_app(|app| app.request(Request::StopMeeting)),
     Action::PauseMic(paused) => _ = with_app(|app| app.request(Request::PauseMic(paused))),
     Action::Warning(Warn::Unfinished(i)) => unfinished(main, i),
-    Action::OpenLastMeeting => {
-      let last = with_app(|app| app.update.as_ref()?.status.meetings.last.clone()).flatten();
-      if let Some(path) = last
-        && let Err(e) = nimbo::open::path(&path)
-      {
-        warn!("{}: {e}", path.display());
-      }
-    }
     Action::Warning(Warn::FailedMeeting(i)) => failed_meeting(main, i),
     Action::Models | Action::Warning(Warn::Download | Warn::Model) => {
-      open_window(main, Some(Page::Models))
+      open_window(main, Some(Page::Settings(Tab::Models)))
     }
-    Action::Warning(Warn::Waits) => open_window(main, Some(Page::Meetings)),
-    Action::History => open_window(main, Some(Page::History)),
-    Action::Settings => open_window(main, None),
+    Action::Warning(Warn::Waits) => {
+      open_window(main, None);
+      with_window(Wavo::show_waiting);
+    }
+    Action::Open => open_window(main, None),
+    Action::MeetingTime => open_window(main, Some(Page::Meetings)),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
-    Action::Warning(Warn::Accessibility | Warn::Microphone | Warn::SecureInput | Warn::Hotkey) => {
-      open_window(main, Some(Page::General))
+    Action::Warning(Warn::Accessibility | Warn::Microphone) => {
+      open_window(main, Some(Page::Settings(Tab::Permissions)))
+    }
+    Action::Warning(Warn::SecureInput | Warn::Hotkey) => {
+      open_window(main, Some(Page::Settings(Tab::General)))
     }
     Action::Warning(Warn::Clipboard) => allow(Pane::Pasteboard),
     Action::Warning(Warn::SystemAudio) => allow(Pane::SystemAudio),
     Action::Warning(Warn::HotkeyPortal) => _ = with_app(App::allow_portal),
     Action::Warning(Warn::PastePortal) => allow_paste(),
-    Action::Header
-    | Action::MicNote
-    | Action::MeetingTime
-    | Action::MeetingNote
+    Action::MicNote
     | Action::ModelChosen
     | Action::NoModels
+    | Action::MeetingNote
     | Action::Warning(Warn::Status) => {}
   }
 }
@@ -509,7 +595,7 @@ fn failed_meeting(main: &mut Main, i: usize) {
       recording.",
       error = f.error
     ))
-    .button(&t!("Try Again"), ButtonRole::Confirm, Some(Request::RetryMeeting(f.dir.clone())))
+    .button(&t!("Try Again"), ButtonRole::Confirm, Some(Request::RetryMeeting(f.dir.clone(), None)))
     .button(&t!("Delete"), ButtonRole::Destructive, Some(Request::DeleteMeeting(f.dir)))
     .button(&t!("Later"), ButtonRole::Cancel, None);
   ask_meeting(main, alert);
@@ -536,12 +622,12 @@ fn allow_paste() {
 fn open_window(main: &mut Main, page: Option<Page>) {
   let open = with_app(|app| app.window.clone()).flatten().filter(Window::is_open);
   if let Some(w) = open {
-    w.with(|prefs| {
+    w.with(|Keyed(wavo)| {
       if let Some(page) = page {
-        prefs.page = page;
+        wavo.show(page);
       }
 
-      prefs.refresh();
+      wavo.refresh();
     });
     w.front();
     return;
@@ -556,6 +642,7 @@ fn open_window(main: &mut Main, page: Option<Page>) {
       export: app.export.clone(),
       import: app.import.clone(),
       updater: app.updater.clone(),
+      check: Arc::default(),
     };
     (shell, app.update.clone(), app.hub.clone(), app.home.clone(), app.history.clone())
   }) else {
@@ -567,15 +654,19 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     Some(u) => u.settings.clone(),
     None => Settings::load(&home.join(settings::FILE)).0,
   };
-  let mut prefs = Prefs::new(Box::new(shell), settings, hub, &home, history);
+  let mut wavo = Wavo::new(Box::new(shell), settings, hub, &home, history);
   if let Some(u) = &update {
-    prefs.update(&u.settings, &u.status, u.history);
+    wavo.update(&u.settings, &u.status, u.history);
   }
 
-  prefs.page = page.unwrap_or(Page::General);
-  let w = main.open(&window::config(prefs.page), prefs);
+  if let Some(page) = page {
+    wavo.show(page);
+  }
+
+  let w = main.open(&window::config(), Keyed(wavo));
   // The shortcut recorder may have paused the hotkey.
   w.on_close(|_| {
+    KEYED.store(false, Ordering::Release);
     with_app(|app| {
       app.window = None;
       app.hotkeys.pause(false);
@@ -594,9 +685,14 @@ fn allow(pane: Pane) {
     {
       info!("no Accessibility access: asking for it");
       permissions::request_accessibility();
-      with_window(Prefs::access_changed);
+      with_window(Wavo::access_changed);
     }
     Pane::Microphone if permissions::microphone() == Access::NotDetermined => request_microphone(),
+    // Permissions' Allow…: the pane lists the app only once the system asked.
+    Pane::SystemAudio if permissions::system_audio() == Access::NotDetermined => {
+      with_app(|app| app.asked_system_audio = true);
+      request_system_audio();
+    }
     _ => {
       if let Err(e) = permissions::open_pane(pane) {
         warn!("open {pane:?}: {e}");
@@ -628,15 +724,49 @@ fn needs_admin() -> bool {
   false
 }
 
+/// The system's prompt for other apps' sound; the menu and the window hear the answer.
+fn request_system_audio() {
+  info!("asking for system audio access");
+  permissions::request_system_audio(|granted| {
+    info!("system audio access {}", if granted { "granted" } else { "denied" });
+    proxy().post(|_| {
+      with_app(|app| {
+        app.system_audio = permissions::system_audio();
+        app.refresh();
+      });
+      with_window(Wavo::access_changed);
+    });
+  });
+}
+
 fn request_microphone() {
   info!("asking for microphone access");
   permissions::request_microphone(|granted| {
     info!("microphone access {}", if granted { "granted" } else { "denied" });
     proxy().post(|main| {
       with_app(|app| app.microphone_answered(main));
-      with_window(Prefs::access_changed);
+      with_window(Wavo::access_changed);
     });
   });
+}
+
+/// Why the desktop shows no tray icon, as [look_at_tray] last found.
+static NO_TRAY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Asks the desktop whether it shows a tray icon (Linux: a D-Bus call); elsewhere it always does.
+fn look_at_tray() -> Option<String> {
+  let why = match cfg!(target_os = "linux") {
+    true => nimbo::tray::available().err().map(|e| e.to_string()),
+    false => None,
+  };
+  let was = std::mem::replace(&mut *NO_TRAY.lock().unwrap(), why.clone());
+  match &why {
+    Some(why) if was.is_none() => warn!("no tray icon: {why}"),
+    None if was.is_some() => info!("the tray icon shows"),
+    _ => {}
+  }
+
+  why
 }
 
 /// The person's Wavo, not a test or a build run with its own `WAVO_HOME`: only it writes the
@@ -670,7 +800,7 @@ fn pull(downloads: &Downloads, hub: Hub, handle: &Handle, model: &'static ModelI
     }
 
     proxy().post(|_| _ = with_app(App::read_models));
-    with_window(Prefs::models_changed);
+    with_window(Wavo::models_changed);
   });
 }
 
@@ -684,15 +814,44 @@ fn redraw() {
 
 /// Runs `f` on the settings window if it is open; while the window is busy further up the stack (a
 /// pop-up's menu runs its own loop), again a moment later.
-fn with_window(f: impl FnOnce(&mut Prefs) + Send + 'static) {
+fn with_window(f: impl FnOnce(&mut Wavo) + Send + 'static) {
   proxy().post(|_| {
     let Some(w) = with_app(|app| app.window.clone()).flatten() else { return };
     let mut f = Some(f);
-    w.with(|prefs| f.take().map(|f| f(prefs)));
+    w.with(|Keyed(wavo)| f.take().map(|f| f(wavo)));
     if let Some(f) = f.filter(|_| w.is_open()) {
       proxy().after(Duration::from_millis(50), |_| with_window(f));
     }
   });
+}
+
+/// The window's app, which tells [KEYED].
+struct Keyed(Wavo);
+
+/// The window has the keys: where the OS doesn't tell which app the person types in (Wayland), a
+/// dictation then goes to it ([GuiOutput::own]).
+static KEYED: AtomicBool = AtomicBool::new(false);
+
+impl nimbo::App for Keyed {
+  fn event(&mut self, cx: &mut Cx, ev: &Event) -> bool {
+    if let Event::Focus(on) = ev {
+      KEYED.store(*on, Ordering::Release);
+    }
+
+    self.0.event(cx, ev)
+  }
+
+  fn keymap(&self) -> &[Binding] {
+    self.0.keymap()
+  }
+
+  fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
+    self.0.view(ui);
+  }
+
+  fn paint(&mut self, f: &mut Frame) {
+    self.0.paint(f);
+  }
 }
 
 /// The history saved in `home`, or the one in memory; `None` when it could not open.
@@ -722,7 +881,6 @@ impl App {
     if update.status.in_memory != self.in_memory {
       self.in_memory = update.status.in_memory;
       self.history = open_history(&self.home, self.in_memory);
-      self.recent.clear();
     }
 
     // The latest update when it runs: a retry must not put the window back to an older one.
@@ -759,6 +917,9 @@ impl App {
       (false, Some(_)) => self.awake = None,
       _ => {}
     }
+
+    #[cfg(target_os = "macos")]
+    self.settle_notice(status.meeting.is_some());
 
     let _ = self.hotkeys.set(&[Hotkey::parse(&update.settings.hotkey).ok()]); // its error shows in the menu
     self.hotkeys.escape(status.state != Phase::Idle);
@@ -861,19 +1022,31 @@ impl App {
     }
   }
 
-  fn copy_last(&mut self) {
-    let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
-    if let Some(last) = last.filter(|l| !l.text.is_empty()) {
-      SystemClipboard.write(last.text.as_str().into());
+  /// A call's start or end at a look at the apps' sound, as the meeting and the ignored apps are
+  /// now. A call back during the countdown keeps the recording.
+  #[cfg(target_os = "macos")]
+  fn call(&mut self, now: Instant, samples: &[Sample]) -> Option<Call> {
+    let u = self.update.as_ref()?;
+    let recording = u.status.meeting.is_some();
+    let call = self.calls.step(now, samples, recording, &u.settings.meetings_ignored_apps);
+    self.settle_notice(recording);
+    call
+  }
+
+  #[cfg(target_os = "macos")]
+  fn close_notice(&mut self) {
+    if let Some(n) = self.notice.take() {
+      n.window.close();
     }
   }
 
-  /// The rule's button for a look at the apps' sound, as the settings and the meeting are now.
+  /// A question that no longer holds ([Ask::holds]) goes.
   #[cfg(target_os = "macos")]
-  fn call(&mut self, now: Instant, samples: &[crate::call_detect::Sample]) -> Option<Action> {
-    let u = self.update.as_ref()?;
-    let settings = (u.settings.meetings_record_calls, u.settings.meetings_stop_with_call);
-    self.calls.step(now, samples, u.status.meeting.is_some(), settings)
+  fn settle_notice(&mut self, recording: bool) {
+    let on = self.calls.on;
+    if self.notice.as_ref().is_some_and(|n| !n.ask.holds(on, recording)) {
+      self.close_notice();
+    }
   }
 
   /// A meeting records.
@@ -898,15 +1071,6 @@ impl App {
     spawn("request", move || {
       if let Err(e) = handle.request(request.clone()) {
         warn!("{request:?}: {e}");
-      }
-    });
-  }
-
-  fn unload(&mut self) {
-    let handle = self.handle.clone();
-    spawn("unload", move || {
-      if let Err(e) = handle.request(Request::Unload) {
-        warn!("unload the model: {e}");
       }
     });
   }
@@ -997,17 +1161,7 @@ impl App {
     }
 
     self.asked_system_audio = true;
-    info!("asking for system audio access");
-    permissions::request_system_audio(|granted| {
-      info!("system audio access {}", if granted { "granted" } else { "denied" });
-      proxy().post(|_| {
-        with_app(|app| {
-          app.system_audio = permissions::system_audio();
-          app.refresh();
-        });
-        with_window(Prefs::access_changed);
-      });
-    });
+    request_system_audio();
   }
 
   /// Denied during the recording that asked: the HUD says so, as for a press without access.
@@ -1031,7 +1185,6 @@ impl App {
     self.lid_closed = audio::lid_closed();
     self.clipboard = SystemClipboard.readable();
     self.read_models();
-    self.read_recent();
     self.refresh();
   }
 
@@ -1046,21 +1199,19 @@ impl App {
     self.repick();
   }
 
-  fn read_recent(&mut self) {
-    let Some(history) = &self.history else { return };
-    let entries = history.db.get_page("", menu::RECENT);
-    self.recent =
-      entries.inspect_err(|e| warn!("the recent dictations: {e:#}")).unwrap_or_default();
+  fn repick(&mut self) {
+    let query = self.update.as_ref().and_then(|u| u.settings.model.as_deref());
+    self.pick = Pick::new(&self.hub, query, &self.found);
   }
 
-  /// False if it has no text.
-  fn copy_recent(&mut self, i: usize) -> bool {
-    let Some(e) = self.recent.get(i).filter(|e| !e.text.is_empty()) else { return false };
-    SystemClipboard.write(e.text.as_str().into());
-    true
+  fn copy_last(&mut self) {
+    let last = self.update.as_ref().and_then(|u| u.status.last.as_ref());
+    if let Some(last) = last.filter(|l| !l.text.is_empty()) {
+      SystemClipboard.write(last.text.as_str().into());
+    }
   }
 
-  /// The menu's microphone `i`, as [App::refresh] listed them.
+  /// The menu's microphone `i`, as [App::refresh] listed them: the setting General shows.
   fn choose_mic(&mut self, i: usize) {
     let saved = self.update.as_ref().map(|u| u.settings.microphone.clone()).unwrap_or_default();
     let (mics, _) = window::microphones(&self.devices, &saved, self.lid_closed);
@@ -1068,11 +1219,6 @@ impl App {
       info!("microphone {name} chosen in the menu");
       self.handle.edit_settings(move |s| s.microphone = choice);
     }
-  }
-
-  fn repick(&mut self) {
-    let query = self.update.as_ref().and_then(|u| u.settings.model.as_deref());
-    self.pick = Pick::new(&self.hub, query, &self.found);
   }
 
   fn warnings(&self, update: &Update) -> Vec<Warning> {
@@ -1125,20 +1271,12 @@ impl App {
       self.tray.set_tooltip(&icon.description());
     }
 
-    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
-    let now = history::now_ms();
-    let recent: Vec<String> = (self.recent.iter())
-      .map(|e| {
-        let empty = e.text.is_empty().then(|| no_text(e.tried_model.as_deref()));
-        menu::recent_title(empty.as_deref().unwrap_or(&e.text), e.created_at, now)
-      })
-      .collect();
-    let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
-    let (status, found, pick) = (&update.status, &self.found, &self.pick);
     let updating = self.updater.lock().unwrap().showing().cloned();
-    let models = (&found[..], pick, update.settings.follows_keyboard());
+    let mics = (&self.devices[..], &update.settings.microphone, self.lid_closed);
+    let models = (&self.found[..], &self.pick, update.settings.follows_keyboard());
+    let hotkey = self.hotkeys.status().slots.first().and_then(|s| s.hotkey).map(|h| h.label());
     let menu =
-      menu::menu(hotkey.as_deref(), status, &warnings, &recent, mics, models, updating.as_ref());
+      menu::menu(hotkey.as_deref(), &update.status, &warnings, mics, models, updating.as_ref());
     if menu != self.menu {
       self.tray.set_menu(&menu);
       self.menu = menu;
@@ -1370,7 +1508,8 @@ impl App {
     });
   }
 
-  /// The menu's items, and the update's window if it shows.
+  /// The menu's items, the update's window if it shows, and the settings window's plate and
+  /// gear.
   fn update_changed(&mut self) {
     self.refresh();
     proxy().post(|_| {
@@ -1378,6 +1517,7 @@ impl App {
         w.redraw();
       }
     });
+    redraw();
   }
 
   /// As the session last told them, else as saved (before its first update).
@@ -1402,6 +1542,8 @@ struct AppShell {
   export: Arc<Mutex<Option<Export>>>,
   import: Arc<Mutex<Option<Import>>>,
   updater: Arc<Mutex<Updater>>,
+  /// Add Model's check of a link: the window's, gone with it.
+  check: Arc<Mutex<Option<Check>>>,
 }
 
 impl window::Shell for AppShell {
@@ -1440,6 +1582,36 @@ impl window::Shell for AppShell {
     self.downloads.get(name)
   }
 
+  fn downloading(&self) -> Vec<&'static ModelInfo> {
+    self.downloads.models()
+  }
+
+  /// `Hub::inspect` on a thread: the network, a request per file. A newer check's answer
+  /// replaces this one's.
+  fn check(&self, link: String) {
+    *self.check.lock().unwrap() = Some(Check::Running(link.clone()));
+    let (hub, state) = (self.hub.clone(), self.check.clone());
+    spawn("model-check", move || {
+      let found = hub.inspect(&link);
+      match &found {
+        Ok(found) => info!("checked {link}: {} files", found.len()),
+        Err(e) => warn!("check {link}: {e}"),
+      }
+
+      let mut state = state.lock().unwrap();
+      if state.as_ref() == Some(&Check::Running(link.clone())) {
+        *state = Some(Check::of(link, found));
+      }
+
+      drop(state);
+      with_window(|_| ());
+    });
+  }
+
+  fn check_state(&self) -> Option<Check> {
+    self.check.lock().unwrap().clone()
+  }
+
   /// `Hub::remove` waits while another process downloads it. A choice of it goes back to the first
   /// model left.
   fn delete_model(&self, model: &'static ModelInfo) {
@@ -1448,21 +1620,28 @@ impl window::Shell for AppShell {
       match hub.remove(model.name) {
         Ok(freed) => {
           info!("deleted {} ({freed:?} bytes)", model.name);
-          let chosen = |q: &str| hub::lookup(q).is_ok_and(|m| m.name == model.name);
+          let chosen =
+            |q: &str| q == model.name || hub::lookup(q).is_ok_and(|m| m.name == model.name);
           handle.edit_settings(move |s| s.model = s.model.take().filter(|q| !chosen(q)));
           handle.check_model();
         }
         Err(e) => warn!("delete {}: {e}", model.name),
       }
 
-      with_window(Prefs::models_changed);
+      with_window(Wavo::models_changed);
     });
   }
 
   fn history(&self, req: Request) {
+    // A meeting from the window downloads its models, as one from the tray does.
+    if req == Request::StartMeeting {
+      proxy().post(|_| _ = with_app(|app| app.pull_meetings()));
+    }
+
     let handle = self.handle.clone();
-    spawn("history", move || {
-      if let Err(e) = handle.request(req.clone()) {
+    spawn("history", move || match handle.request(req.clone()) {
+      Ok(()) => with_window(move |prefs| prefs.history_done(&req)),
+      Err(e) => {
         warn!("{req:?}: {e}");
         with_window(move |prefs| prefs.history_failed(req, &e));
       }
@@ -1485,7 +1664,15 @@ impl window::Shell for AppShell {
     });
   }
 
+  /// Also the tray, again off the main thread: the desktop may show tray icons by now.
   fn access(&self) -> window::Access {
+    if cfg!(target_os = "linux") {
+      spawn("tray", || {
+        look_at_tray();
+        redraw();
+      });
+    }
+
     let accessibility = permissions::accessibility();
     window::Access {
       accessibility,
@@ -1507,6 +1694,12 @@ impl window::Shell for AppShell {
     }
   }
 
+  fn open(&self, file: &Path) {
+    if let Err(e) = nimbo::open::path(file) {
+      warn!("open {}: {e}", file.display());
+    }
+  }
+
   fn reveal(&self, dir: &Path) {
     if let Err(e) = nimbo::open::reveal(dir) {
       warn!("show {}: {e}", dir.display());
@@ -1514,11 +1707,11 @@ impl window::Shell for AppShell {
   }
 
   fn play(&self, file: &Path) -> Result<audio::Playback> {
-    audio::Playback::start(file, || with_window(Prefs::played))
+    audio::Playback::start(file, || with_window(Wavo::played))
   }
 
   fn has_neural_engine(&self) -> bool {
-    crate::engine::has_neural_engine()
+    engine::has_neural_engine()
   }
 
   /// Into the archive the save panel picked.
@@ -1528,6 +1721,7 @@ impl window::Shell for AppShell {
     }
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.export.clone());
+    let other = self.import.clone();
     spawn("export", move || {
       let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Exporting the history");
       user_initiated();
@@ -1543,7 +1737,7 @@ impl window::Shell for AppShell {
           Transfer::Failed(format!("{e:#}"))
         }
       };
-      *state.lock().unwrap() = Some(end);
+      ended(&state, end, &other);
       // A delete of the saved history may wait for it.
       if let Err(e) = handle.request(Request::Transferred) {
         warn!("export: {e}");
@@ -1565,6 +1759,7 @@ impl window::Shell for AppShell {
     }
 
     let (home, handle, state) = (self.home.clone(), self.handle.clone(), self.import.clone());
+    let other = self.export.clone();
     spawn("import", move || {
       let _awake = activity::begin(ActivityOptions::USER_INITIATED, "Importing a history");
       user_initiated();
@@ -1580,7 +1775,7 @@ impl window::Shell for AppShell {
           Transfer::Failed(format!("{e:#}"))
         }
       };
-      *state.lock().unwrap() = Some(end);
+      ended(&state, end, &other);
       if let Err(e) = handle.request(Request::Transferred) {
         warn!("import: {e}");
       }
@@ -1593,12 +1788,24 @@ impl window::Shell for AppShell {
     self.import.lock().unwrap().clone()
   }
 
-  fn updates(&self) -> bool {
-    self.updater.lock().unwrap().showing().is_some()
+  fn update_state(&self) -> Option<State> {
+    self.updater.lock().unwrap().showing().cloned()
   }
 
   fn check_updates(&self) {
     proxy().post(open_update);
+  }
+
+  fn update(&self, act: Act) {
+    proxy().post(move |_| _ = with_app(|app| app.update_act(act)));
+  }
+
+  fn about(&self) {
+    proxy().post(|main| main.show_about());
+  }
+
+  fn no_tray(&self) -> Option<String> {
+    NO_TRAY.lock().unwrap().clone()
   }
 }
 
@@ -1630,6 +1837,19 @@ fn begin<T>(state: &Mutex<Option<Transfer<T>>>) -> bool {
 
   *state = Some(Transfer::Running { done: 0, total: 0 });
   true
+}
+
+/// A transfer's `end` into `state`: what the list says, the `other`'s that ended before gone.
+fn ended<T, U>(
+  state: &Mutex<Option<Transfer<T>>>,
+  end: Transfer<T>,
+  other: &Mutex<Option<Transfer<U>>>,
+) {
+  *state.lock().unwrap() = Some(end);
+  let mut other = other.lock().unwrap();
+  if !matches!(*other, Some(Transfer::Running { .. })) {
+    *other = None;
+  }
 }
 
 /// A transfer's progress into `state`, redrawing the window at most every 100 ms.
@@ -1708,6 +1928,14 @@ impl TextOutput for GuiOutput {
     target.as_ref().map(|f| f.name.clone()).filter(|name| !name.is_empty())
   }
 
+  /// This process by its pid; where the OS tells none (Wayland), the window has the keys.
+  fn own(&self, target: &Option<Focused>) -> bool {
+    match target {
+      Some(f) if f.pid != 0 => f.pid == std::process::id(),
+      _ => KEYED.load(Ordering::Acquire),
+    }
+  }
+
   fn can_paste(&self) -> bool {
     permissions::accessibility() || !needs_admin()
   }
@@ -1743,6 +1971,39 @@ fn a_target_moves_by_what_both_told() {
   assert!(!GuiOutput::moved(&here, &busy));
   assert!(GuiOutput::moved(&here, &at(8, Ok(None))), "another app");
   assert!(GuiOutput::moved(&None, &None), "Wayland");
+}
+
+/// The list says how the transfer that ended last went: an import's end drops the export's
+/// before it, not one still running.
+#[cfg(test)]
+#[test]
+fn the_last_transfer_to_end_is_said() {
+  let export: Mutex<Option<Export>> = Mutex::new(Some(Transfer::Done(("a.zip".into(), 1))));
+  let import: Mutex<Option<Import>> = Mutex::new(Some(Transfer::Running { done: 0, total: 0 }));
+  ended(&import, Transfer::Failed("bad zip".into()), &export);
+  assert_eq!(*export.lock().unwrap(), None);
+  assert_eq!(*import.lock().unwrap(), Some(Transfer::Failed("bad zip".into())));
+  *export.lock().unwrap() = Some(Transfer::Running { done: 1, total: 2 });
+  ended(&import, Transfer::Failed("bad zip".into()), &export);
+  assert_eq!(*export.lock().unwrap(), Some(Transfer::Running { done: 1, total: 2 }));
+}
+
+/// A dictation into this process's window is its own; where the OS tells no pid (Wayland), as
+/// the window has the keys.
+#[cfg(test)]
+#[test]
+fn a_target_in_this_process_is_its_own() {
+  let at = |pid| {
+    let mut f = Focused::default();
+    f.pid = pid;
+    Some(f)
+  };
+  assert!(GuiOutput.own(&at(std::process::id())));
+  assert!(!GuiOutput.own(&at(std::process::id() + 1)));
+  for keyed in [true, false] {
+    KEYED.store(keyed, Ordering::Release);
+    assert_eq!((GuiOutput.own(&None), GuiOutput.own(&at(0))), (keyed, keyed));
+  }
 }
 
 #[cfg(all(test, target_os = "macos"))]

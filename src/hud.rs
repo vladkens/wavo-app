@@ -21,8 +21,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use nimbo::{
-  Anchor, App, Color, Config, Cx, Event, Font, Frame, Icon, ImageId, Localized, Quad, Rect, Size,
-  Theme, Ui, Weight, alpha, rgb, t,
+  Anchor, App, Color, Config, Font, Frame, Icon, ImageId, Localized, Quad, Rect, Size, Theme, Ui,
+  Weight, alpha, rgb, t,
 };
 
 use crate::audio::{self, Meter};
@@ -372,8 +372,6 @@ pub struct Hud {
   scroll: (f32, f32, Duration),
   pending: Vec<Show>,
   style: HudStyle,
-  // The plain style's: the system's appearance.
-  theme: Theme,
   // The gradient's image, the pill's size and the scale it was made for, and when; the edge's, for
   // its size and scale.
   field: Option<(ImageId, Size, f32, Duration)>,
@@ -413,7 +411,6 @@ impl Hud {
       scroll: (0.0, 0.0, Duration::ZERO),
       pending: Vec::new(),
       style: HudStyle::Gradient,
-      theme: Theme::PLATES_LIGHT,
       field: None,
       edge: None,
       start: Duration::ZERO,
@@ -718,7 +715,8 @@ impl Hud {
 
   fn draw(&self, f: &mut Frame) {
     let plain = self.style == HudStyle::Plain;
-    let (th, now) = (if plain { &self.theme } else { &DARK }, f.now());
+    // Dark in either look: one capsule over any app.
+    let (th, now) = (&DARK, f.now());
     let (width, pill_alpha, a) = self.pill(now);
     let fade = |c: Color, k: f32| alpha(c, c[3] * pill_alpha * k);
     // The row at its edge of the window; the pill around it, open for the live text away from it.
@@ -760,6 +758,14 @@ impl Hud {
     // dictation's at its own, the language's chip after the time.
     let x = (f.size().w - width.max(WIDTH)) / 2.0;
     let xd = (f.size().w - width.max(self.base())) / 2.0;
+    let t = now.saturating_sub(self.since);
+    // Transcribing, the dot's room goes with the dot: the wave and the time slide to the middle.
+    let settle = match (self.shown(), self.mode) {
+      (Mode::Transcribing, Mode::Closing) => 1.0,
+      (Mode::Transcribing, _) => eased(t, SETTLE),
+      _ => 0.0,
+    };
+    let xd = xd - settle * (BARS_X - PAD) / 2.0;
     let mid = row + HEIGHT / 2.0;
     let baseline = |f: &mut Frame, font| mid + (f.metrics(font).cap_height / 2.0).round();
     let dot = |f: &mut Frame, k: f32| {
@@ -799,7 +805,6 @@ impl Hud {
       format!("{}:{:02}", secs / 60, secs % 60)
     };
 
-    let t = now.saturating_sub(self.since);
     match (self.shown(), &self.text) {
       // The reason centred in the room right of the glyph; in the plain style against it.
       (Mode::Recording | Mode::Error, Some(text)) => {
@@ -831,7 +836,6 @@ impl Hud {
         time(f, &clock(end), a);
       }
       (Mode::Transcribing, _) => {
-        let settle = if self.mode == Mode::Closing { 1.0 } else { eased(t, SETTLE) };
         if settle < 1.0 {
           dot(f, a * (1.0 - settle));
         }
@@ -895,12 +899,6 @@ impl Hud {
 }
 
 impl App for Hud {
-  fn event(&mut self, _cx: &mut Cx, ev: &Event) -> bool {
-    let Event::Appearance(a) = ev else { return false };
-    self.theme = Theme::system(*a);
-    true
-  }
-
   /// Asks for the next frame when nothing moves: the HUD paints only what changed.
   fn view<'a>(&'a mut self, ui: &mut Ui<'a>) {
     if let Some(at) = self.due(ui.now()) {
@@ -1190,7 +1188,7 @@ mod tests {
   use std::path::PathBuf;
   use std::rc::Rc;
 
-  use nimbo::{Appearance, Harness, Locale};
+  use nimbo::{Appearance, Event, Harness, Locale};
 
   use super::*;
   use crate::session::{Last, NotPasted};
@@ -1675,8 +1673,8 @@ mod tests {
     }
   }
 
-  /// The setting's style: the gradient flowing, or the plain pill of the system's appearance,
-  /// light or dark, which paints only at the meter's ticks too; the switch shows at once.
+  /// The style: the gradient flowing, or the plain dark pill in either look, which paints only at
+  /// the meter's ticks too; the switch shows at once.
   #[test]
   fn the_style_is_the_settings() {
     let (mut h, _) = hud();
@@ -1694,8 +1692,7 @@ mod tests {
     assert_eq!(fill(&mut h), dark, "still");
     assert!((28..=32).contains(&h.wait(ms(1000))));
     h.event(Event::Appearance(Appearance::LIGHT));
-    let light = fill(&mut h);
-    assert!(grey(light) && light[0] > 200, "the light pill: {light:?}");
+    assert_eq!(fill(&mut h), dark, "dark in the light look too");
   }
 
   /// White reads on every colour of the gradient, the dither's half step up included: WCAG AA's
@@ -1909,12 +1906,11 @@ mod tests {
           } else {
             (row - ROOM, row)
           };
-          let light = appearance == Appearance::LIGHT && style == HudStyle::Plain;
           let ink = (0..(WIDE as usize)).step_by(2).any(|x| {
             let x = (size.w - WIDE) / 2.0 + x as f32;
             (0..((y1 - y0) as usize)).any(|y| {
               let [r, g, b, _] = img.pixel(x, y0 + y as f32);
-              if light { r < 60 && g < 60 && b < 60 } else { r > 200 && g > 200 && b > 200 }
+              r > 200 && g > 200 && b > 200
             })
           });
           assert!(ink, "{name}: the text");

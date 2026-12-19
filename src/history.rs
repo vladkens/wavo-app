@@ -81,7 +81,7 @@ const SHORT_MONTHS: [Localized; 12] = [
   t!("Feb"),
   t!("Mar"),
   t!("Apr"),
-  t!("May"),
+  t!(context = "short month", "May"),
   t!("Jun"),
   t!("Jul"),
   t!("Aug"),
@@ -114,6 +114,12 @@ impl Local {
   pub fn day_month_year(self) -> String {
     let month = Self::month_of(&MONTHS, self.month);
     // Translators: a date, the month as the months above name it: "October 17, 2026".
+    t!("{month} {day}, {year}", month, day = self.day, year = self.year)
+  }
+
+  /// `Oct 17, 2026`, as [Local::day_month_year].
+  pub fn short_day_month_year(self) -> String {
+    let month = Self::month_of(&SHORT_MONTHS, self.month);
     t!("{month} {day}, {year}", month, day = self.day, year = self.year)
   }
 
@@ -365,9 +371,11 @@ impl Db {
     self.get_all(qs, params![fold(search), limit as i64])
   }
 
-  /// Every entry: their count, their duration in ms and the first one's start (Unix ms).
+  /// Every entry: their count, their duration in ms, each to the nearest second as the window
+  /// adds lengths up, and the first one's start (Unix ms).
   pub fn get_total(&self) -> Result<(usize, i64, Option<i64>)> {
-    let qs = "SELECT COUNT(*), COALESCE(SUM(duration_ms), 0), MIN(created_at) FROM entries;";
+    let qs = "SELECT COUNT(*), COALESCE(SUM((MAX(duration_ms, 0) + 500) / 1000), 0) * 1000,
+      MIN(created_at) FROM entries;";
     let total = |r: &Row| Ok((r.get::<_, i64>(0)? as usize, r.get(1)?, r.get(2)?));
     Ok(self.db.prepare_cached(qs)?.query_row([], total)?)
   }
@@ -689,8 +697,12 @@ pub enum Retention {
   Count(u32),
   #[serde(rename = "3d")]
   Days3,
+  #[serde(rename = "7d")]
+  Days7,
   #[serde(rename = "2w")]
   Weeks2,
+  #[serde(rename = "30d")]
+  Days30,
   #[serde(rename = "3mo")]
   Months3,
   /// The last [IN_MEMORY] entries, in memory only: none is written to disk.
@@ -805,7 +817,9 @@ impl History {
       Retention::Unlimited | Retention::UntilQuit => return Ok(0),
       Retention::Count(n) => self.db.get_beyond_newest(n.max(1), spare)?,
       Retention::Days3 => self.db.get_created_before(days(3), spare)?,
+      Retention::Days7 => self.db.get_created_before(days(7), spare)?,
       Retention::Weeks2 => self.db.get_created_before(days(14), spare)?,
+      Retention::Days30 => self.db.get_created_before(days(30), spare)?,
       Retention::Months3 => self.db.get_created_before(days(90), spare)?,
     };
 

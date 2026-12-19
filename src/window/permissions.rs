@@ -1,0 +1,324 @@
+// Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
+
+//! Settings › Permissions, the steps of the first launch and the place to come back to when
+//! something stops: what the system allows Wavo, the tray icon where the desktop shows none, the
+//! model and its download, and a field to try the key in, with what keeps the key from working.
+
+use nimbo::permissions::{Access as Grant, Pane};
+use nimbo::{
+  Align, BorderedProminentButtonStyle, FormRow, FormStyle, Frame, Hotkey, Icon, Localized, Rect,
+  Style, TextStyle, Ui, grow, px, t,
+};
+use wavo::hub::{self, ModelInfo};
+
+use super::dictations::compact;
+use super::general::shortcut_note;
+use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended, ring, size_text};
+use super::{PAGE_X, Tab, Wavo};
+
+const MICROPHONE_WHY: Localized = t!("Wavo hears you only while you hold the shortcut.");
+const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text is only copied.");
+const NO_ADMIN: Localized =
+  t!("Only an administrator can allow it on this Mac: the text is only copied, paste it with ⌘V.");
+const SYSTEM_AUDIO_WHY: Localized =
+  t!("For meetings. Without it, only your microphone is recorded.");
+const NO_TRAY: Localized = t!(
+  "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo again from the apps \
+  to get here. On GNOME, the AppIndicator extension shows them."
+);
+/// An exclamation mark, in a [Step::Blocked] circle.
+const BANG: Icon = Icon::new("M12 6.5v7M12 17.2v.3");
+
+/// A step's state, at its row's start.
+#[derive(Clone, Copy)]
+enum Step {
+  Done,
+  Todo,
+  /// Downloading, the share done.
+  Going(Option<f32>),
+  /// Nothing here makes it work: what the row says instead.
+  Blocked,
+}
+
+/// `2m 5s left`, `40s left` at `rate` bytes a second, as the window writes a length ([compact]);
+/// whole seconds, an estimate has no tenths.
+fn left(done: u64, total: u64, rate: Option<f64>) -> Option<String> {
+  let secs = (total.saturating_sub(done) as f64 / rate.filter(|r| *r > 0.0)?).ceil() as i64;
+  let time = match secs {
+    s if s < 10 => t!("{n}s", n = s),
+    s => compact(s * 1000),
+  };
+  // Translators: a download's time left: "2m 5s left".
+  Some(t!("{time} left", time))
+}
+
+impl Wavo {
+  pub(super) fn permissions(&mut self, ui: &mut Ui) {
+    let fs = FormStyle::plates(&ui.theme());
+    // The step's circle alone, no tile under it.
+    let fs = fs.with_tile(Style::new().w(px(22.0)).h(px(22.0)).center());
+    let t = ui.theme();
+    let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(6.0);
+    let fill = Style::new().w(grow()).h(grow());
+    ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, fill, |ui| {
+      ui.col(page, |ui| {
+        let intro = t!(
+          "Hold a key, speak, let go — the text lands where you type.\nWavo needs these to work. \
+          Come back here if something stops."
+        );
+        let s = TextStyle::new(t.font(), t.secondary()).line_h(18.0);
+        ui.col(Style::new().w(grow()).pads([0.0, 2.0, 8.0, 2.0]), |ui| ui.text(intro, s));
+        ui.form_section(&fs, "", |ui| {
+          self.permission_rows(ui, &fs);
+          self.tray_row(ui, &fs);
+          self.model_step(ui, &fs);
+        });
+        self.try_it(ui);
+      });
+    });
+  }
+
+  /// The microphone, pasting (Accessibility) and the other side of calls (System Audio) on macOS:
+  /// Allowed, or Allow… while the system can still ask, else Open Settings…, its pane; a Mac
+  /// account that isn't an administrator can't allow pasting, and the row says so.
+  fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let a = self.access;
+    let mac = cfg!(target_os = "macos");
+    let mut first = true;
+    // A denied microphone or system audio is not asked again: only the system's pane changes it.
+    let asks = |g: Grant| !matches!(g, Grant::Denied | Grant::Restricted);
+    let mut rows = vec![(
+      "allow-microphone",
+      t!("Microphone").to_string(),
+      MICROPHONE_WHY.to_string(),
+      a.microphone == Grant::Granted,
+      Some((Pane::Microphone, asks(a.microphone))),
+    )];
+    if mac {
+      let (why, pane) = match a.needs_admin {
+        true => (NO_ADMIN.to_string(), None),
+        false => (PASTE_WHY.to_string(), Some((Pane::Accessibility, true))),
+      };
+      rows.push((
+        "allow-paste",
+        t!("Paste into other apps").to_string(),
+        why,
+        a.accessibility,
+        pane,
+      ));
+      let audio = a.system_audio == Grant::Granted;
+      let why = SYSTEM_AUDIO_WHY.to_string();
+      let name = t!("Hear the other side of calls").to_string();
+      let pane = Some((Pane::SystemAudio, asks(a.system_audio)));
+      rows.push(("allow-system-audio", name, why, audio, pane));
+    }
+
+    for (id, name, why, done, pane) in rows {
+      let step = match (done, pane) {
+        (true, _) => Step::Done,
+        (false, Some(_)) => Step::Todo,
+        (false, None) => Step::Blocked,
+      };
+      let row = FormRow::new(name.as_str()).tile(move |ui: &mut Ui, _: TextStyle| status(ui, step));
+      let row = if done { row } else { row.caption(why.as_str()) };
+      ui.form_row(fs, row, |ui| {
+        let t = ui.theme();
+        if done {
+          ui.text(t!("Allowed"), TextStyle::new(t.font(), t.secondary()).nowrap());
+          return;
+        }
+
+        let Some((pane, asks)) = pane else { return };
+
+        // The first step to do stands out.
+        let ui = if std::mem::take(&mut first) {
+          ui.button_style(&BorderedProminentButtonStyle)
+        } else {
+          ui
+        };
+        let label = if asks { t!("Allow…") } else { t!("Open Settings…") };
+        if ui.id(id).button(label.as_str()).clicked {
+          self.shell.allow(pane);
+        }
+      });
+    }
+  }
+
+  /// Where the desktop shows no tray icon (Linux without AppIndicator): the menu isn't there, so
+  /// this window is the way in.
+  fn tray_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    if self.shell.no_tray().is_none() {
+      return;
+    }
+
+    let tile = |ui: &mut Ui, _: TextStyle| status(ui, Step::Blocked);
+    let row = FormRow::new(t!("Tray icon")).tile(tile).caption(NO_TRAY.as_str());
+    ui.id("no-tray").form_row(fs, row, |_| {});
+  }
+
+  /// The model dictations go to: on disk, downloading with how far, or the one to download; a
+  /// file of its own the settings name, there.
+  fn model_step(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let chosen = self.chosen_model();
+    // Not wavo's model being prepared, which is not among the ready ones meanwhile.
+    let file = self.pick.other.clone().filter(|o| o.1 && chosen.is_none()).map(|o| o.0);
+    let active = self.active().map(|f| f.0);
+    let model: &'static ModelInfo = match (chosen, active) {
+      (Some(m), _) => m,
+      (None, Some(m)) => m,
+      (None, None) => self.first_model(),
+    };
+    let here = file.is_some() || self.found.iter().any(|f| f.0.name == model.name);
+    let state = if here { None } else { self.shell.download_state(model.name) };
+    let step = match &state {
+      _ if here => Step::Done,
+      Some(Download::Running { done, total, .. }) => {
+        Step::Going(Some(*done as f32 / (*total).max(1) as f32))
+      }
+      Some(Download::Preparing) => Step::Going(None),
+      _ => Step::Todo,
+    };
+    let progress = match &state {
+      Some(Download::Running { done, total, rate }) => {
+        let k = *done as f32 / (*total).max(1) as f32;
+        let mut text = format!("{:.0}%", k * 100.0);
+        if let Some(left) = left(*done, *total, *rate) {
+          text = format!("{text} · {left}");
+        }
+
+        Some((Some(k), text))
+      }
+      Some(Download::Preparing) => Some((None, t!("Preparing for the Neural Engine…").to_string())),
+      Some(Download::Failed(e)) => Some((Some(0.0), t!("Could not download: {e}", e))),
+      None => None,
+    };
+
+    let (name, what) = match (file, self.settings.model.clone()) {
+      (Some(file), Some(path)) => (file, path),
+      _ => (pretty(model), format!("{} · {}", model_languages(model), size_text(model.size))),
+    };
+    let small = fs.caption();
+    let label = |ui: &mut Ui, s: TextStyle| {
+      ui.text(&name, s.line_limit(1));
+      ui.text(&what, small.line_limit(1));
+    };
+    let mut row = FormRow::new(label).tile(move |ui: &mut Ui, _: TextStyle| status(ui, step));
+    if let Some((k, text)) = &progress {
+      let line = move |ui: &mut Ui, s: TextStyle| {
+        let line = Style::new().w(grow()).gap(10.0).pads([4.0, 0.0, 0.0, 0.0]);
+        ui.row(line.align(Align::Start, Align::Center), |ui| {
+          ui.frame(px(200.0), None).progress(*k);
+          ui.text(text, s.line_limit(1));
+        });
+      };
+      row = row.caption(line);
+    }
+
+    let failed = matches!(state, Some(Download::Failed(_)));
+    let mut go = None;
+    ui.form_row(fs, row, |ui| {
+      let ui = match !here && (state.is_none() || failed) {
+        true => {
+          let label = if failed { t!("Retry") } else { t!("Download") };
+          if ui
+            .button_style(&BorderedProminentButtonStyle)
+            .id("permissions-download")
+            .button(label.as_str())
+            .clicked
+          {
+            go = Some(true);
+          }
+
+          ui
+        }
+        false => ui,
+      };
+      if ui.id("permissions-change").button(t!("Change…").as_str()).clicked {
+        go = Some(false);
+      }
+    });
+    match go {
+      Some(true) => {
+        self.shell.download(model);
+        self.use_model(model.name);
+      }
+      Some(false) => self.tab = Some(Tab::Models),
+      None => {}
+    }
+  }
+
+  /// The model to download first: the one recommended for the language set, else
+  /// [RECOMMENDED].
+  fn first_model(&self) -> &'static ModelInfo {
+    let lang = self.settings.engine_language().filter(|_| !self.settings.follows_keyboard());
+    let best = lang.as_deref().and_then(recommended);
+    best.unwrap_or_else(|| hub::lookup(RECOMMENDED).expect("wavo's model"))
+  }
+
+  /// "Try it": what to do, the key written in it, and the key's recorder beside, which changes it;
+  /// what keeps the key from working; a field to dictate into, whose dictations stay out of the
+  /// history ([crate::session::TextOutput::own]).
+  fn try_it(&mut self, ui: &mut Ui) {
+    let t = ui.theme();
+    let s = TextStyle::new(t.font(), t.secondary());
+    let hotkey = &self.settings.hotkey;
+    let key = Hotkey::parse(hotkey).map_or_else(|_| hotkey.clone(), |h| h.label());
+    let mark = self.shortcut_mark();
+    ui.col(Style::new().w(grow()).pads([14.0, 2.0, 0.0, 2.0]).gap(8.0), |ui| {
+      ui.text(t!("Try it"), TextStyle::new(t.bold(), t.text()));
+      ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+        // Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
+        let say = t!("Click the field, hold {key} and speak.", key);
+        ui.col(Style::new().w(grow()), |ui| ui.id("try-say").text(say, s));
+        self.shortcut(ui);
+      });
+      shortcut_note(ui, mark, TextStyle::new(t.font().size(12.0), t.secondary()));
+      let ready = self.transcribes();
+      let prompt = match ready {
+        true => t!("Dictate here"),
+        false => t!("Ready when the model is downloaded"),
+      };
+      ui.disabled(!ready).id("try-it").text_field(&mut self.tried, prompt.as_str());
+    });
+  }
+}
+
+/// A step's circle: a green one with a check when done, an empty ring to do, the download's share
+/// as a ring.
+fn status(ui: &mut Ui, step: Step) {
+  let t = ui.theme();
+  let circle = Style::new().w(px(22.0)).h(px(22.0)).radius(11.0).center();
+  match step {
+    Step::Done => {
+      ui.col(circle.bg(t.success()), |ui| ui.icon(Icon::CHECK.stroke(2.4), 13.0, [1.0; 4]));
+    }
+    Step::Todo => _ = ui.el(circle.border(1.5, t.tertiary())),
+    Step::Blocked => {
+      ui.col(circle.bg(t.warning()), |ui| ui.icon(BANG.stroke(2.4), 13.0, [1.0; 4]));
+    }
+    Step::Going(k) => {
+      let inks = (t.accent(), t.line());
+      // Its ink 20 across, 2 wide.
+      let draw = move |f: &mut Frame, r: Rect| {
+        ring(f, Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 2.0, k, inks, false)
+      };
+      ui.canvas(Style::new().w(px(22.0)).h(px(22.0)), draw);
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// A download's time left as the window writes a length, in whole seconds; none without a rate.
+  #[test]
+  fn the_time_left_is_compact() {
+    let after = |secs: u64| left(0, secs * 1000, Some(1000.0)).unwrap();
+    assert_eq!(
+      [after(3), after(40), after(125), after(720)],
+      ["3s left", "40s left", "2m 5s left", "12m left"]
+    );
+    assert_eq!(left(0, 1000, None), None);
+  }
+}

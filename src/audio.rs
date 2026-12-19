@@ -374,7 +374,7 @@ pub enum GaveWay {
   Failed(String, String),
 }
 
-// By hand, not thiserror's: xgettext reads no texts in attributes.
+// By hand, not thiserror's: its attribute takes a plain string, not a t!.
 impl fmt::Display for GaveWay {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     let quoted = |name: &str| format!("{name:?}");
@@ -1914,6 +1914,37 @@ impl Clip {
     Some(gap.map_or(frames(MAX_PIECE_MS), |r| r.start + r.len() / 2))
   }
 
+  /// Where a meeting's track is cut while it records, this clip being what is written of it past
+  /// the last cut, a sample: in the first pause of `pause_ms` or more, at its middle or
+  /// [EDGE_MS] before the speech after it, whichever is later, once that is `min_ms` in, or a
+  /// second in with no speech before it ([Clip::has_speech]). A pause at the end counts as one
+  /// that goes on; the last frame does only when whole, as a partial one is padded with silence.
+  pub fn pause_cut(&self, min_ms: usize, pause_ms: usize) -> Option<usize> {
+    let n = self.pcm.len() / FRAME;
+    let (min, pause, edge, second) =
+      (frames(min_ms), frames(pause_ms), frames(EDGE_MS), frames(1000));
+    let (mut voiced, mut start) = (0, None);
+    for i in 0..=n {
+      let score = self.scores.get(i).copied().filter(|_| i < n);
+      match (score.is_some_and(|s| s < PAUSE), start) {
+        (true, None) => start = Some((i, voiced)),
+        (false, Some((a, before))) => {
+          start = None;
+          let cut = ((a + i) / 2).max(i.saturating_sub(edge));
+          let speech = before >= frames(MIN_SPEECH_MS);
+          if i - a >= pause && (cut >= min || !speech && cut >= second) {
+            return Some(cut * FRAME);
+          }
+        }
+        _ => {}
+      }
+
+      voiced += usize::from(score.is_some_and(|s| s >= VOICED));
+    }
+
+    None
+  }
+
   /// The clip before frame `frame`, and the one from it on.
   pub fn split_at(mut self, frame: usize) -> (Clip, Clip) {
     let frame = frame.min(self.scores.len());
@@ -2808,6 +2839,28 @@ mod tests {
     assert_eq!(synthetic(&[(0.1, 5_000)]).engine_input(), None);
     assert!(!synthetic(&[(0.1, 1_000), (0.9, 128), (0.45, 2_000)]).has_speech());
     assert!(synthetic(&[(0.1, 1_000), (0.9, 160), (0.1, 1_000)]).has_speech());
+  }
+
+  /// A meeting's track is cut as it records in its first pause long enough once far enough in,
+  /// at the pause's middle or just before the speech after it, also in a pause that goes on at
+  /// the end; where nothing is said, a second in; never in speech, a pause too short, or what is
+  /// neither.
+  #[test]
+  fn a_track_is_cut_at_a_pause() {
+    let cut = |runs: &[(f32, usize)]| synthetic(runs).pause_cut(6_000, 400).map(|s| s / FRAME);
+    let (speech, pause) = ((0.9, 3_008), (0.1, 496));
+    // 188 frames of speech, 31 of pause: the first pause too early, the second at its middle.
+    assert_eq!(cut(&[speech, pause, speech, pause, speech]), Some(407 + 15));
+    // A long pause: 300 ms before the speech after it.
+    assert_eq!(cut(&[(0.9, 6_000), (0.1, 2_000), speech]), Some(375 + 125 - 18));
+    assert_eq!(cut(&[(0.9, 6_400), pause]), Some(400 + 15), "one at the end");
+    assert_eq!(cut(&[(0.9, 6_000), (0.1, 320), speech]), None, "too short");
+    assert_eq!(cut(&[(0.9, 6_400), (0.45, 1_000)]), None, "neither");
+    assert_eq!(cut(&[(0.9, 16_000)]), None, "speech");
+    assert_eq!(cut(&[(0.1, 1_504)]), Some(94 - 18), "nothing said");
+    assert_eq!(cut(&[(0.1, 800)]), None, "not a second yet");
+    // Less than speech before it: a second in will do.
+    assert_eq!(cut(&[(0.1, 496), (0.9, 96), (0.1, 1_504)]), Some(37 + 94 - 18));
   }
 
   #[test]

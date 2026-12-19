@@ -10,6 +10,8 @@ mod app;
 mod audio;
 #[cfg(any(target_os = "macos", test))]
 mod call_detect;
+#[cfg(any(target_os = "macos", test))]
+mod call_prompt;
 mod cleanup;
 mod cli;
 mod engine;
@@ -39,7 +41,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use nimbo::desktop::Launcher;
-use nimbo::{AppInfo, Config, Localizations, Png, Presence};
+use nimbo::{AppInfo, Config, Credit, Localizations, Png, Presence, t};
 use tracing::warn;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt;
@@ -52,11 +54,42 @@ const VERSION: &str = concat!("v", env!("WAVO_VERSION"));
 const INFO: AppInfo = if cfg!(wavo_dev) { DEV } else { RELEASE };
 
 /// Wavo, as released and installed: its id is in every install (data, permissions, login item).
-const RELEASE: AppInfo = AppInfo::new("me.vladkens.wavo", "Wavo").presence(Presence::Accessory);
+const RELEASE: AppInfo = AppInfo::new("me.vladkens.wavo", "Wavo")
+  .version(env!("CARGO_PKG_VERSION"))
+  .credits(&CREDITS)
+  .presence(Presence::Accessory);
 
 /// Wavo Dev, `make run`'s: an app of its own beside the installed Wavo, with its own data,
 /// permissions, login item and instance, all by its id. It never updates itself.
-const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev").presence(Presence::Accessory);
+const DEV: AppInfo = AppInfo::new("me.vladkens.wavo-dev", "Wavo Dev")
+  .version(env!("CARGO_PKG_VERSION"))
+  .credits(&CREDITS)
+  .presence(Presence::Accessory);
+
+/// What Wavo is made with, in the About window (the app menu's About Wavo, General's version
+/// line): three short paragraphs, the names linking to their pages on macOS.
+const CREDITS: [Credit; 3] = [
+  // Translators: in the About window; keep the names wavo and nimbo as they are, they link to
+  // their pages.
+  Credit::new(t!("Speech recognition by wavo, drawn with nimbo."), &[WAVO, NIMBO]),
+  Credit::new(
+    t!(
+      // Translators: in the About window; keep the names as they are, transcribe.cpp and ggml
+      // link to their pages. The spaces inside each model's name don't break.
+      "Models: OpenAI Whisper, NVIDIA Parakeet, Sber GigaAM, Useful Sensors Moonshine, \
+       converted by transcribe.cpp for ggml."
+    ),
+    &[TRANSCRIBE, GGML],
+  ),
+  // Translators: in the About window; keep the name Handy as it is, it links to its page.
+  Credit::new(t!("Inspired by Handy."), &[HANDY]),
+];
+const WAVO: (&str, &str) = ("wavo", "https://github.com/vladkens/wavo");
+const NIMBO: (&str, &str) = ("nimbo", "https://github.com/vladkens/nimbo");
+const TRANSCRIBE: (&str, &str) =
+  ("transcribe.cpp", "https://github.com/handy-computer/transcribe.cpp");
+const GGML: (&str, &str) = ("ggml", "https://github.com/ggml-org/ggml");
+const HANDY: (&str, &str) = ("Handy", "https://github.com/cjpais/Handy");
 
 /// The app's icon, decoded by nimbo when first shown; Wavo Dev's is orange, as its bundle's
 /// (build.rs, scripts/dev-icon.py).
@@ -78,21 +111,9 @@ const LAUNCHER: Launcher = Launcher::new(Png::icon(ICON))
   .comment("Local dictation: hold a hotkey, speak, and the text lands where you were typing")
   .categories(&["Utility", "Accessibility"]);
 
-/// The app's translations (`make i18n` keeps them): its English texts are the keys.
-const LOCALES: Localizations = &[
-  ("de", include_str!("../locales/de.po")),
-  ("es", include_str!("../locales/es.po")),
-  ("fr", include_str!("../locales/fr.po")),
-  ("it", include_str!("../locales/it.po")),
-  ("ja", include_str!("../locales/ja.po")),
-  ("ko", include_str!("../locales/ko.po")),
-  ("pl", include_str!("../locales/pl.po")),
-  ("pt-BR", include_str!("../locales/pt-BR.po")),
-  ("ru", include_str!("../locales/ru.po")),
-  ("tr", include_str!("../locales/tr.po")),
-  ("uk", include_str!("../locales/uk.po")),
-  ("zh-Hans", include_str!("../locales/zh-Hans.po")),
-];
+/// The app's translations, every language side by side (`make i18n` keeps them): its English
+/// texts are the keys.
+const LOCALES: Localizations = include_str!("../locales.toml");
 
 /// The languages Advanced › Language offers besides the system's, each by its own name: English,
 /// the texts' own, and those of [LOCALES].
@@ -240,19 +261,40 @@ mod tests {
   use super::*;
   use crate::testing::TempDir;
 
-  /// Each language but English has its catalog, every text in it translated and none fuzzy:
-  /// `make i18n` brings them up to the sources.
   #[test]
-  fn every_catalog_is_complete() {
+  fn localizations() {
+    nimbo::check_localizations("locales.toml", "src");
+  }
+
+  /// Each language but English is in locales.toml, every text translated into it: `make i18n`
+  /// brings the file up to the code, and `make check` checks the rest (scripts/i18n.py --check).
+  #[test]
+  fn every_language_has_its_translations() {
+    // `source` first, then a table per text, each from its `["…"]` on.
+    let texts: Vec<&str> = LOCALES.split("\n[\"").skip(1).collect();
+    assert!(!texts.is_empty(), "no texts");
     for (tag, _) in LANGUAGES.iter().filter(|l| l.0 != "en") {
-      let (_, po) = LOCALES.iter().find(|c| c.0 == *tag).expect("a catalog");
-      for entry in po.split("\n\n").skip(1).filter(|e| !e.trim().is_empty()) {
-        assert!(!entry.contains("#, fuzzy"), "{tag}: fuzzy: {entry}");
-        let lines: Vec<&str> = entry.lines().collect();
-        for (i, line) in lines.iter().enumerate() {
-          let next = lines.get(i + 1).is_some_and(|l| l.starts_with('"'));
-          let empty = line.starts_with("msgstr") && line.ends_with(" \"\"") && !next;
-          assert!(!empty, "{tag}: not translated: {entry}");
+      let has = |table: &str| table.lines().any(|l| l.starts_with(&format!("{tag} = ")));
+      for text in &texts {
+        assert!(has(text), "{tag}: not translated: [\"{}", text.lines().next().unwrap());
+      }
+    }
+  }
+
+  /// The About window's names link wherever a language puts them: each translation of the
+  /// credits keeps them as they are.
+  #[test]
+  fn every_translation_of_the_credits_keeps_its_names() {
+    struct Blank;
+    impl nimbo::App for Blank {}
+    let mut h = nimbo::Harness::new(Blank, nimbo::Size::new(10.0, 10.0), 1.0);
+    for (tag, _) in LANGUAGES {
+      h.set_locale(nimbo::Locale::Tag(tag), LOCALES);
+      for c in CREDITS {
+        let text = c.text.as_str();
+        assert!(tag == "en" || text != c.text.key(), "{tag}: not translated: {text}");
+        for (name, _) in c.links {
+          assert!(text.contains(name), "{tag}: {name} in {text}");
         }
       }
     }

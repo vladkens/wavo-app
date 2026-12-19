@@ -240,7 +240,7 @@ mod tests {
     let system = menu::System { accessibility: true, ..menu::System::default() };
     let shown = menu::warnings(&system, "f5", &status);
     let mics = (&[][..], &audio::Microphone::Automatic, false);
-    let items = menu::menu(None, &status, &shown, &[], mics, (&[], &Pick::default(), false), None)
+    let items = menu::menu(None, &status, &shown, mics, (&[], &Pick::default(), false), None)
       .items()
       .to_vec();
     assert_eq!(items[1].label(), format!("⚠︎ {warning}"));

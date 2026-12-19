@@ -1,8 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! A meeting being recorded: its folder in the data home, the microphone's and the system's
-//! [Tee]s each written into a [Track], and the manifest, `meeting.json`.
+//! [Tee]s each written into a [Track], and the manifest, `meeting.json`. Its tracks are
+//! transcribed while it records ([Meeting::next_chunk]) and after it stops ([Transcribing]), into
+//! words files, each chunk once.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +22,7 @@ use tracing::{info, warn};
 use crate::audio::{self, Clip, SAMPLE_RATE, Source, Subscription, Tee, WavSink};
 use crate::engine::{Loader, Turn, Word};
 use crate::history::{local_time, now_ms};
-use crate::meeting_text::{self, Options};
+use crate::meeting_text::{self, Options, Part};
 use crate::track::{self, Clock, Track};
 
 /// The meetings' folder in the data home.
@@ -74,6 +77,9 @@ pub struct Manifest {
   pub model: Option<String>,
   pub language: Option<String>,
   pub error: Option<String>,
+  /// The names the person gave "Them"'s voices, by the diarizer's number.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub names: BTreeMap<u32, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -98,8 +104,37 @@ pub struct TrackInfo {
   /// meeting stopped or was recovered. "Them" gets nothing while nothing plays on Windows and
   /// macOS.
   pub lost_ms: Option<u64>,
-  /// Transcribed up to here.
+  /// Transcribed up to here…
   pub done_ms: u64,
+  /// …but for these spans, from and to: the text while it recorded skipped them to keep up
+  /// ([BACKLOG_MS]), and the stop transcribes them first.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub skipped: Vec<[u64; 2]>,
+}
+
+impl TrackInfo {
+  /// A chunk of it is transcribed: a skipped span's start, else its end, moves past it.
+  fn transcribed(&mut self, chunk: &Chunk) {
+    match self.skipped.iter().position(|s| s[0] == chunk.from_ms) {
+      Some(i) => match chunk.to_ms < self.skipped[i][1] {
+        true => self.skipped[i][0] = chunk.to_ms,
+        false => _ = self.skipped.remove(i),
+      },
+      None => self.done_ms = chunk.to_ms,
+    }
+  }
+
+  /// How much of it is transcribed.
+  fn transcribed_ms(&self) -> u64 {
+    let skipped: u64 = self.skipped.iter().map(|s| s[1].saturating_sub(s[0])).sum();
+    self.done_ms.saturating_sub(skipped)
+  }
+
+  /// A words file's line it has: within its `done_ms`, in no skipped span.
+  fn has(&self, line: &Line) -> bool {
+    let skipped = self.skipped.iter().any(|s| line.from_ms < s[1] && s[0] < line.to_ms);
+    line.to_ms <= self.done_ms && !skipped
+  }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -163,6 +198,8 @@ pub struct Meeting {
   asleep: Option<(u64, i64)>,
   /// Dropping the sender stops the thread.
   sync: Option<(Sender<()>, JoinHandle<()>)>,
+  /// The words of "Me" and "Them" transcribed while it records, in order.
+  heard: [Vec<Word>; 2],
 }
 
 /// What the sync thread shares.
@@ -220,7 +257,8 @@ impl Meeting {
       clock: Mutex::new(clock),
       error: OnceLock::new(),
     });
-    let mut meeting = Self { shared, clock, subscriptions, asleep: None, sync: None };
+    let heard = [Vec::new(), Vec::new()];
+    let mut meeting = Self { shared, clock, subscriptions, asleep: None, sync: None, heard };
     if let Some(mic) = mic {
       meeting.attach_mic(mic)?;
     }
@@ -434,6 +472,139 @@ impl Shared {
   }
 }
 
+// MARK: Live
+
+/// While a meeting records, its tracks are transcribed as they are written, a chunk at a time
+/// ([Meeting::next_chunk]), each chunk once: its words are the transcript's. A chunk ends in the
+/// first pause of [LIVE_PAUSE_MS] once it is [LIVE_MIN_MS] long, else at [LIVE_MAX_MS], so its
+/// lines show 5–15 s after they were said: a sentence or a few, which the detector cuts into the
+/// speech it would find in a minute's chunk, a pause longer than the live preview's between them.
+const LIVE_MIN_MS: usize = 6_000;
+const LIVE_PAUSE_MS: usize = 400;
+const LIVE_MAX_MS: u32 = 15_000;
+/// A track this far behind (a slow machine, a long dictation) skips ahead to a pause [KEEP_MS]
+/// before where it is written: the text goes on near the call, and the span between waits for the
+/// stop ([TrackInfo::skipped]).
+const BACKLOG_MS: u64 = 120_000;
+const KEEP_MS: u64 = 30_000;
+/// A track whose file ends this long before the clock gets nothing now (nothing plays, its source
+/// is lost): silence goes where it ends, [Track]'s for a gap.
+const ENDED_MS: u64 = 2_000;
+
+impl Meeting {
+  /// The model its words are in, once it has some.
+  pub fn model(&self) -> Option<String> {
+    self.shared.manifest.lock().unwrap().model.clone()
+  }
+
+  /// The next chunk to transcribe while it records: of the track behind, else the other, from its
+  /// `done_ms` to a pause ([live_end]); `None` until one of them has one. A track [BACKLOG_MS]
+  /// behind skips ahead first.
+  pub fn next_chunk(&self) -> Result<Option<Chunk>> {
+    let now_ms = self.clock.ms(Instant::now());
+    let mut tracks = self.shared.manifest.lock().unwrap().tracks.clone();
+    let chunk = live_chunk(&self.shared.dir, &mut tracks, now_ms);
+    // A skip ahead: only this thread moves them while it records.
+    let mut manifest = self.shared.manifest.lock().unwrap();
+    for side in [Side::Me, Side::Them] {
+      let (info, now) = (manifest.tracks.get_mut(side), tracks.get(side));
+      (info.done_ms, info.skipped) = (now.done_ms, now.skipped.clone());
+    }
+
+    chunk
+  }
+
+  /// A chunk's words, in `model` (wavo's name), into its track's words file, synced; its end into
+  /// the manifest, which the next sync saves after the audio it was cut from, as a stopped
+  /// meeting's: a crash goes on from there.
+  pub fn chunk_done(
+    &mut self,
+    chunk: &Chunk,
+    words: Vec<Word>,
+    model: Option<String>,
+  ) -> Result<()> {
+    let done_ms = self.shared.manifest.lock().unwrap().tracks.get(chunk.side).done_ms;
+    ensure!(chunk.from_ms == done_ms, "a chunk from {} ms, done to {done_ms} ms", chunk.from_ms);
+    let words = append(&self.shared.dir, chunk, words)?;
+    let mut manifest = self.shared.manifest.lock().unwrap();
+    manifest.tracks.get_mut(chunk.side).transcribed(chunk);
+    manifest.model = model.or(manifest.model.take());
+    self.heard[chunk.side as usize].extend(words);
+    Ok(())
+  }
+
+  /// What was said so far, as its transcript will have it, "Them" one voice: "Me"'s words once
+  /// "Them" is transcribed past them, so its echo goes before it shows; at once while nothing of
+  /// "Them" waits.
+  pub fn parts(&self) -> Vec<Part> {
+    let manifest = self.shared.manifest.lock().unwrap().clone();
+    let them = manifest.tracks.them.done_ms;
+    let written = audio::read_part(&self.shared.dir.join(THEM), 0, 0).map_or(0, |(_, n)| n / 16);
+    let heard = if written <= them { u64::MAX } else { them };
+    let me = meeting_text::echo_known(&self.heard[0], heard);
+    meeting_text::parts(&manifest, me, &self.heard[1], &[], SHOWN)
+  }
+}
+
+/// [Meeting::next_chunk] of the tracks in `dir`, done as `tracks` says, at `now_ms` on the
+/// meeting's clock.
+fn live_chunk(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Result<Option<Chunk>> {
+  let mut sides = [Side::Me, Side::Them];
+  sides.sort_by_key(|&side| tracks.get(side).done_ms);
+  for side in sides {
+    let path = dir.join(side.wav());
+    let (_, len) = audio::read_part(&path, 0, 0)?;
+    let (info, end_ms) = (tracks.get_mut(side), len / 16);
+    if end_ms > info.done_ms + BACKLOG_MS {
+      skip_ahead(&path, info, end_ms)?;
+    }
+
+    let read = (LIVE_MAX_MS as usize + 1000) * 16;
+    let (mut pcm, _) = audio::read_part(&path, info.done_ms * 16, read)?;
+    if let Some(end) = live_end(&pcm, now_ms > end_ms + ENDED_MS) {
+      pcm.truncate(end);
+      return Ok(Some(Chunk::new(side, info.done_ms, pcm)));
+    }
+  }
+
+  Ok(None)
+}
+
+/// Where a chunk of `pcm`, a track from its `done_ms` to where it is written, ends while it
+/// records, a sample: in a pause ([Clip::pause_cut]); past [LIVE_MAX_MS] where [wavo::split] cuts
+/// it, its quietest moment; with `ended` (silence follows) at its end.
+fn live_end(pcm: &[f32], ended: bool) -> Option<usize> {
+  if let Some(cut) = Clip::analyze(pcm.to_vec()).pause_cut(LIVE_MIN_MS, LIVE_PAUSE_MS) {
+    return Some(cut);
+  }
+
+  match () {
+    _ if pcm.len() > LIVE_MAX_MS as usize * 16 => Some(wavo::split(pcm, LIVE_MAX_MS)[0].end),
+    _ if ended && !pcm.is_empty() => Some(pcm.len()),
+    _ => None,
+  }
+}
+
+/// The track in `path` skips ahead to a pause [KEEP_MS] before its end, `end_ms`, else the
+/// quietest moment there: `info`'s span from its `done_ms` to there is left for the stop.
+fn skip_ahead(path: &Path, info: &mut TrackInfo, end_ms: u64) -> Result<()> {
+  let from_ms = end_ms - KEEP_MS;
+  let (pcm, _) = audio::read_part(path, from_ms * 16, (LIVE_MAX_MS as usize + 1000) * 16)?;
+  let clip = Clip::analyze(pcm);
+  let cut = clip.pause_cut(0, LIVE_PAUSE_MS);
+  let cut = cut.unwrap_or_else(|| wavo::split(&clip.pcm, LIVE_MAX_MS)[0].end);
+  let to_ms = from_ms + cut as u64 / 16;
+  let behind = (end_ms - info.done_ms) / 1000;
+  info!(
+    "meeting: {behind} s behind in {}: {} s left for the stop",
+    path.display(),
+    (to_ms - info.done_ms) / 1000
+  );
+  info.skipped.push([info.done_ms, to_ms]);
+  info.done_ms = to_ms;
+  Ok(())
+}
+
 // MARK: Unfinished
 
 /// A meeting Wavo died while recording: the person finishes or deletes it.
@@ -528,7 +699,7 @@ fn sound_after(path: &Path, from_ms: u64) -> Result<bool> {
 
 /// The meetings in `home` with their manifests, oldest first; a folder without a readable manifest
 /// is left alone.
-fn folders(home: &Path) -> Vec<(PathBuf, Manifest)> {
+pub fn folders(home: &Path) -> Vec<(PathBuf, Manifest)> {
   let Ok(dirs) = fs::read_dir(home.join(FOLDER)) else { return Vec::new() };
   let dirs = dirs.flatten().map(|e| e.path()).filter(|p| p.is_dir());
   let mut list: Vec<_> = dirs
@@ -570,11 +741,9 @@ pub fn finish(dir: &Path) -> Result<()> {
   manifest.save(dir)
 }
 
-/// An unfinished or failed meeting's folder goes, its audio with it; also one whose manifest can't
-/// be read, which is what fails a transcription then. Never a transcribed one's.
+/// A meeting's folder goes, its audio and its transcript with it, whatever its state; the session
+/// keeps the one recording and those waiting to be transcribed.
 pub fn delete(dir: &Path) -> Result<()> {
-  let done = Manifest::load(dir).is_ok_and(|m| m.state == State::Done);
-  ensure!(!done, "{} is transcribed", dir.display());
   fs::remove_dir_all(dir).with_context(|| format!("delete {}", dir.display()))
 }
 
@@ -630,6 +799,16 @@ pub struct Chunk {
   pub from_ms: u64,
   pub to_ms: u64,
   pub pcm: Vec<f32>,
+}
+
+impl Chunk {
+  /// `pcm` of `side`'s track from `from_ms` on.
+  fn new(side: Side, from_ms: u64, pcm: Vec<f32>) -> Self {
+    let to_ms = from_ms + (pcm.len() as u64).div_ceil(16);
+    let clip = Clip::analyze(pcm);
+    let pcm = if clip.has_speech() { clip.pcm } else { Vec::new() };
+    Self { side, from_ms, to_ms, pcm }
+  }
 }
 
 /// A line of a words file: a chunk's words on the meeting's clock.
@@ -700,11 +879,27 @@ pub fn fail(dir: &Path, error: &str) -> Failed {
 }
 
 /// A failed meeting goes on as one stopped: its transcription from where it stopped. Its manifest
-/// says it is still being transcribed when [fail] could not save it (a full disk).
-pub fn retry(dir: &Path) -> Result<()> {
+/// says it is still being transcribed when [fail] could not save it (a full disk). With `model`, a
+/// failed or transcribed one starts over by it: its words go, its voices' turns and names stay.
+pub fn retry(dir: &Path, model: Option<&str>) -> Result<()> {
   let mut manifest = Manifest::load(dir)?;
-  let failed = matches!(manifest.state, State::Failed | State::Stopped | State::Transcribing);
-  ensure!(failed, "{} has not failed", dir.display());
+  match model {
+    None => {
+      let failed = matches!(manifest.state, State::Failed | State::Stopped | State::Transcribing);
+      ensure!(failed, "{} has not failed", dir.display());
+    }
+    Some(model) => {
+      let ended = matches!(manifest.state, State::Done | State::Failed);
+      ensure!(ended, "{} is not transcribed", dir.display());
+      for side in [Side::Me, Side::Them] {
+        let info = manifest.tracks.get_mut(side);
+        (info.done_ms, info.skipped) = (0, Vec::new());
+      }
+
+      (manifest.model, manifest.language) = (Some(model.to_owned()), None);
+    }
+  }
+
   (manifest.state, manifest.error) = (State::Stopped, None);
   manifest.save(dir)
 }
@@ -721,15 +916,16 @@ pub struct Transcribing {
 
 impl Transcribing {
   /// A stopped meeting, or one stopped midway: the lines of a words file past its track's
-  /// `done_ms` (a crash before the manifest was saved) and a half line go.
+  /// `done_ms` or in a span it skipped (a crash before the manifest was saved) and a half line
+  /// go; the rest in order.
   pub fn open(dir: &Path) -> Result<Self> {
     let mut manifest = Manifest::load(dir)?;
     let stopped = matches!(manifest.state, State::Stopped | State::Transcribing);
     ensure!(stopped, "{} is not to be transcribed", dir.display());
     for side in [Side::Me, Side::Them] {
-      let done_ms = manifest.tracks.get(side).done_ms;
+      let info = manifest.tracks.get(side);
       let lines = lines(&dir.join(side.words()))?;
-      let kept: Vec<_> = lines.into_iter().filter(|l| l.to_ms <= done_ms).collect();
+      let kept: Vec<_> = lines.into_iter().filter(|l| info.has(l)).collect();
       let mut text = Vec::new();
       for line in &kept {
         text.extend(serde_json::to_vec(line)?);
@@ -765,12 +961,19 @@ impl Transcribing {
     Ok(())
   }
 
-  /// The next chunk: the track behind's from its `done_ms`, up to [CHUNK_MS] cut at a pause;
-  /// `None` once both are done.
+  /// The next chunk: a span skipped while it recorded first, the oldest; then the track behind's
+  /// from its `done_ms`. Up to [CHUNK_MS] cut at a pause; `None` once both are done.
   pub fn next(&self) -> Result<Option<Chunk>> {
+    let tracks = &self.manifest.tracks;
+    let skipped =
+      [Side::Me, Side::Them].map(|side| Some((side, *tracks.get(side).skipped.first()?)));
+    if let Some((side, [from_ms, to_ms])) = skipped.into_iter().flatten().min_by_key(|s| s.1[0]) {
+      return chunk(&self.dir, side, from_ms, Some(to_ms)).map(Some);
+    }
+
     let mut next = None;
     for side in [Side::Me, Side::Them] {
-      let done_ms = self.manifest.tracks.get(side).done_ms;
+      let done_ms = tracks.get(side).done_ms;
       let (_, len) = audio::read_part(&self.dir.join(side.wav()), 0, 0)?;
       if done_ms * 16 < len && next.is_none_or(|(_, behind)| done_ms < behind) {
         next = Some((side, done_ms));
@@ -778,43 +981,21 @@ impl Transcribing {
     }
 
     let Some((side, from_ms)) = next else { return Ok(None) };
-    let from = from_ms * 16;
-    let read = 2 * CHUNK_MS as usize * 16;
-    let (mut pcm, _) = audio::read_part(&self.dir.join(side.wav()), from, read)?;
-    pcm.truncate(wavo::split(&pcm, CHUNK_MS)[0].end);
-    let to_ms = (from + pcm.len() as u64).div_ceil(16);
-    let clip = Clip::analyze(pcm);
-    let pcm = if clip.has_speech() { clip.pcm } else { Vec::new() };
-    Ok(Some(Chunk { side, from_ms, to_ms, pcm }))
+    chunk(&self.dir, side, from_ms, None).map(Some)
   }
 
   /// A chunk's words, from the start of its audio, into its track's words file, synced; then its
   /// end into the manifest.
   pub fn done(&mut self, chunk: &Chunk, words: Vec<Word>) -> Result<()> {
-    if !words.is_empty() {
-      let shift = |w: Word| Word {
-        start_ms: w.start_ms + chunk.from_ms,
-        end_ms: w.end_ms + chunk.from_ms,
-        ..w
-      };
-      let words = words.into_iter().map(shift).collect();
-      let line = Line { from_ms: chunk.from_ms, to_ms: chunk.to_ms, words };
-      let mut text = serde_json::to_vec(&line)?;
-      text.push(b'\n');
-      let path = self.dir.join(chunk.side.words());
-      let mut file = File::options().create(true).append(true).open(&path)?;
-      file.write_all(&text).with_context(|| format!("write {}", path.display()))?;
-      file.sync_data()?;
-    }
-
-    self.manifest.tracks.get_mut(chunk.side).done_ms = chunk.to_ms;
+    append(&self.dir, chunk, words)?;
+    self.manifest.tracks.get_mut(chunk.side).transcribed(chunk);
     self.save()
   }
 
   /// How much of both tracks is done, in percent.
   pub fn percent(&self) -> u8 {
     let tracks = &self.manifest.tracks;
-    let done = (tracks.me.done_ms + tracks.them.done_ms) as f64;
+    let done = (tracks.me.transcribed_ms() + tracks.them.transcribed_ms()) as f64;
     (done * 50.0 / self.manifest.duration_ms.max(1) as f64).min(100.0) as u8
   }
 
@@ -856,12 +1037,45 @@ pub fn diarize(dir: &Path, loader: &dyn Loader, model: &Path) -> Result<()> {
   replace(&dir.join(TURNS), &serde_json::to_vec(&turns)?)
 }
 
+/// A transcribed meeting's parts as its transcript has them: the dictations in it, the echo out,
+/// "Them" by voice where it was told apart.
+pub fn parts(dir: &Path, manifest: &Manifest) -> Result<Vec<Part>> {
+  let (me, them) = (words(dir, Side::Me)?, words(dir, Side::Them)?);
+  let file = dir.join(TURNS);
+  let turns: Vec<Turn> = match file.exists() {
+    true => serde_json::from_slice(&fs::read(&file)?)
+      .with_context(|| format!("parse {}", file.display()))?,
+    false => Vec::new(),
+  };
+  Ok(meeting_text::parts(manifest, &me, &them, &turns, SHOWN))
+}
+
+/// What the window shows of a meeting: the echo out, its dictations, "Them" by voice where it was
+/// told apart.
+const SHOWN: Options = Options { echo: true, dictations: true, speakers: true };
+
+/// Gives "Them"'s voice `speaker` a name, `""` takes it off: in the manifest, and in the
+/// transcript written again. Only a transcribed meeting's.
+pub fn name_voice(dir: &Path, speaker: u32, name: &str) -> Result<()> {
+  let mut manifest = Manifest::load(dir)?;
+  ensure!(manifest.state == State::Done, "{} is not transcribed", dir.display());
+  match name.trim() {
+    "" => _ = manifest.names.remove(&speaker),
+    name => _ = manifest.names.insert(speaker, name.to_owned()),
+  }
+
+  manifest.save(dir)?;
+  let parts = parts(dir, &manifest)?;
+  replace(&dir.join(TRANSCRIPT), meeting_text::markdown(&manifest, &parts).as_bytes())
+}
+
 /// A track's words so far, in order.
 pub fn words(dir: &Path, side: Side) -> Result<Vec<Word>> {
   Ok(lines(&dir.join(side.words()))?.into_iter().flat_map(|l| l.words).collect())
 }
 
-/// A words file's lines, without a half one a crash left; none without the file.
+/// A words file's lines in order of their start (a span skipped while it recorded is written last),
+/// without a half one a crash left; none without the file.
 fn lines(path: &Path) -> Result<Vec<Line>> {
   let bytes = match fs::read(path) {
     Ok(bytes) => bytes,
@@ -870,7 +1084,45 @@ fn lines(path: &Path) -> Result<Vec<Line>> {
   };
 
   // By line, not as text: the half one may end inside a character.
-  Ok(bytes.split(|&b| b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect())
+  let split = bytes.split(|&b| b == b'\n');
+  let mut lines: Vec<Line> = split.filter_map(|l| serde_json::from_slice(l).ok()).collect();
+  lines.sort_by_key(|l| l.from_ms);
+  Ok(lines)
+}
+
+/// The chunk of `side`'s track in `dir` from `from_ms`: up to [CHUNK_MS] cut at a pause before it,
+/// and to `to_ms` at most. A span past the file's end (a power loss took it) is done at once.
+fn chunk(dir: &Path, side: Side, from_ms: u64, to_ms: Option<u64>) -> Result<Chunk> {
+  let span = to_ms.map_or(usize::MAX, |to| to.saturating_sub(from_ms) as usize * 16);
+  let read = span.min(2 * CHUNK_MS as usize * 16);
+  let (mut pcm, _) = audio::read_part(&dir.join(side.wav()), from_ms * 16, read)?;
+  pcm.truncate(wavo::split(&pcm, CHUNK_MS)[0].end);
+  let mut chunk = Chunk::new(side, from_ms, pcm);
+  if let Some(to_ms) = to_ms.filter(|_| chunk.to_ms == from_ms) {
+    chunk.to_ms = to_ms;
+  }
+
+  Ok(chunk)
+}
+
+/// A chunk's words, from the start of its audio, into its track's words file as a line, synced;
+/// the words on the meeting's clock.
+fn append(dir: &Path, chunk: &Chunk, words: Vec<Word>) -> Result<Vec<Word>> {
+  if words.is_empty() {
+    return Ok(words);
+  }
+
+  let shift =
+    |w: Word| Word { start_ms: w.start_ms + chunk.from_ms, end_ms: w.end_ms + chunk.from_ms, ..w };
+  let words = words.into_iter().map(shift).collect();
+  let line = Line { from_ms: chunk.from_ms, to_ms: chunk.to_ms, words };
+  let mut text = serde_json::to_vec(&line)?;
+  text.push(b'\n');
+  let path = dir.join(chunk.side.words());
+  let mut file = File::options().create(true).append(true).open(&path)?;
+  file.write_all(&text).with_context(|| format!("write {}", path.display()))?;
+  file.sync_data()?;
+  Ok(line.words)
 }
 
 /// `tee`'s blocks into `track`.
@@ -1208,10 +1460,10 @@ mod tests {
     }
   }
 
-  /// Delete takes an unfinished or a failed meeting, also one whose manifest can't be read (its
-  /// transcription failed on that), but never a transcribed one.
+  /// Delete takes a meeting whatever its state, also one whose manifest can't be read (its
+  /// transcription failed on that).
   #[test]
-  fn a_transcribed_meeting_is_not_deleted() {
+  fn a_meeting_is_deleted_whatever_its_state() {
     let home = TempDir::new("meeting-delete");
     let states = [State::Interrupted, State::Recording, State::Failed, State::Transcribing];
     let states = states.map(Some).into_iter().chain([None, Some(State::Done)]);
@@ -1223,9 +1475,8 @@ mod tests {
         None => fs::write(dir.join(MANIFEST), "{ not json").unwrap(),
       }
 
-      let done = state == Some(State::Done);
-      assert_eq!(delete(&dir).is_ok(), !done, "{state:?}");
-      assert_eq!(dir.exists(), done, "{state:?}");
+      delete(&dir).unwrap();
+      assert!(!dir.exists(), "{state:?}");
     }
   }
 
@@ -1304,10 +1555,32 @@ mod tests {
     for (state, ok) in [(State::Failed, true), (State::Transcribing, true), (State::Done, false)] {
       let error = Some("no disk".to_owned());
       Manifest { state, error: error.clone(), ..Manifest::default() }.save(home.path()).unwrap();
-      assert_eq!(retry(home.path()).is_ok(), ok, "{state:?}");
+      assert_eq!(retry(home.path(), None).is_ok(), ok, "{state:?}");
       let saved = Manifest::load(home.path()).unwrap();
       let expected = if ok { (State::Stopped, None) } else { (state, error) };
       assert_eq!((saved.state, saved.error), expected, "{state:?}");
+    }
+  }
+
+  /// Transcribe Again by a model starts a transcribed or failed meeting over by it: its tracks
+  /// from the start, its names kept; not one recording, unfinished or being transcribed.
+  #[test]
+  fn a_meeting_is_transcribed_again_from_the_start() {
+    let home = TempDir::new("meeting-again");
+    let names = BTreeMap::from([(0, "Anna".to_owned())]);
+    let states = [State::Recording, State::Interrupted, State::Stopped, State::Transcribing];
+    for state in states.into_iter().chain([State::Done, State::Failed]) {
+      let mut m = Manifest { state, model: Some("parakeet-v3".into()), ..Manifest::default() };
+      (m.tracks.me.done_ms, m.tracks.them.done_ms, m.names) = (9_000, 7_000, names.clone());
+      m.save(home.path()).unwrap();
+      let ok = matches!(state, State::Done | State::Failed);
+      assert_eq!(retry(home.path(), Some("gigaam-v3")).is_ok(), ok, "{state:?}");
+      let saved = Manifest::load(home.path()).unwrap();
+      let again = (State::Stopped, Some("gigaam-v3".to_owned()), 0, 0);
+      let tracks = &saved.tracks;
+      let got = (saved.state, saved.model, tracks.me.done_ms, tracks.them.done_ms);
+      assert_eq!(got, if ok { again } else { (state, m.model, 9_000, 7_000) }, "{state:?}");
+      assert_eq!(saved.names, names);
     }
   }
 
@@ -1362,6 +1635,166 @@ mod tests {
     near(starts(Side::Them), at(&them));
   }
 
+  /// The chunks of the tracks in `dir` while they record, done as `tracks` says, at `now_ms`, in
+  /// turn until none: each one's side, span and whether it has speech; their words ([sounds]) into
+  /// the words files, as [Meeting::chunk_done] does.
+  fn live(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Vec<(Side, u64, u64, bool)> {
+    let mut chunks = Vec::new();
+    while let Some(chunk) = live_chunk(dir, tracks, now_ms).unwrap() {
+      append(dir, &chunk, sounds(&chunk.pcm, "w")).unwrap();
+      tracks.get_mut(chunk.side).transcribed(&chunk);
+      chunks.push((chunk.side, chunk.from_ms, chunk.to_ms, !chunk.pcm.is_empty()));
+    }
+
+    chunks
+  }
+
+  /// The ms each of `at` s is.
+  fn ms(at: &[f64]) -> Vec<u64> {
+    at.iter().map(|s| (s * 1000.0).round() as u64).collect()
+  }
+
+  /// Within a ms of each other, one for one.
+  fn near(got: &[u64], want: &[u64]) -> bool {
+    got.len() == want.len() && got.iter().zip(want).all(|(g, w)| g.abs_diff(*w) <= 1)
+  }
+
+  /// While a meeting records, a track is cut in its first pause past 6 s; speech without one past
+  /// 15 s at its quietest moment; never in a word. Silence goes in chunks without speech, the
+  /// engine never gets. The track behind goes first; what is written past the last pause waits
+  /// until the file is behind the clock (nothing plays), then goes whole.
+  #[test]
+  fn a_recording_is_cut_as_it_is_written() {
+    let home = TempDir::new("meeting-live");
+    let dir = home.path();
+    // "Me" says a word every 2 s; "Them" one every 0.7 s, too close for a pause.
+    let me: Vec<f64> = (0..10).map(|i| 1.0 + 2.0 * f64::from(i)).collect();
+    let them: Vec<f64> = (0..28).map(|i| 0.7 * f64::from(i)).collect();
+    write_wav(&dir.join(ME), &bursts(22.0, &me));
+    write_wav(&dir.join(THEM), &bursts(22.0, &them));
+    let mut tracks = Tracks::default();
+    let chunks = live(dir, &mut tracks, 22_000);
+
+    let sides: Vec<_> = chunks.iter().map(|c| c.0).collect();
+    assert_eq!(sides[..2], [Side::Me, Side::Them], "{chunks:?}");
+    for &(side, from_ms, to_ms, speech) in &chunks {
+      let words = if side == Side::Me { &me } else { &them };
+      let inside = |at: &f64| ((at * 1000.0) as u64..(at * 1000.0) as u64 + 500).contains(&to_ms);
+      assert!(!words.iter().any(inside), "{side:?} cut in a word at {to_ms}: {chunks:?}");
+      assert!(speech && to_ms - from_ms >= 6_000 && to_ms - from_ms <= 15_000, "{chunks:?}");
+    }
+
+    let first = chunks.iter().find(|c| c.0 == Side::Them).unwrap();
+    assert!(first.2 >= 7_500, "\"Them\" at its quietest past 7.5 s: {chunks:?}");
+    // "Me"'s last word, less than 6 s past its last cut, waits for more.
+    let done = [tracks.me.done_ms, tracks.them.done_ms];
+    assert!((16_000..19_000).contains(&done[0]) && done[1] > 21_000, "{done:?}");
+    let starts =
+      |side| -> Vec<u64> { words(dir, side).unwrap().iter().map(|w| w.start_ms).collect() };
+    assert!(near(&starts(Side::Me), &ms(&me[..9])), "{:?}", starts(Side::Me));
+    assert!(near(&starts(Side::Them), &ms(&them)), "{:?}", starts(Side::Them));
+
+    let ended = live(dir, &mut tracks, 24_100);
+    let ends: Vec<_> = ended.iter().map(|c| (c.0, c.2, c.3)).collect();
+    assert_eq!(ends, [(Side::Me, 22_000, true), (Side::Them, 22_000, false)], "{ended:?}");
+    assert!(live(dir, &mut tracks, 30_000).is_empty());
+    assert!(near(&starts(Side::Me), &ms(&me)), "{:?}", starts(Side::Me));
+
+    // Silence alone, in chunks of nothing past a second.
+    let home = TempDir::new("meeting-live-silent");
+    write_wav(&home.path().join(ME), &bursts(10.0, &[]));
+    write_wav(&home.path().join(THEM), &[]);
+    let chunks = live(home.path(), &mut Tracks::default(), 10_000);
+    assert!(!chunks.is_empty() && chunks.iter().all(|c| c.0 == Side::Me && !c.3), "{chunks:?}");
+    assert!(chunks.last().unwrap().2 >= 9_000, "{chunks:?}");
+  }
+
+  /// A recording's text 2 minutes behind skips ahead to a pause half a minute before where its
+  /// track is written, the span between left for the stop, which transcribes it first, then the
+  /// rest: every word once, in order.
+  #[test]
+  fn the_text_behind_skips_ahead_and_the_stop_fills_it_in() {
+    let home = TempDir::new("meeting-backlog");
+    let dir = home.path().join("m");
+    fs::create_dir_all(&dir).unwrap();
+    let me: Vec<f64> = (0..100).map(|i| 1.0 + 2.0 * f64::from(i)).collect();
+    let them = [30.0, 190.0];
+    write_wav(&dir.join(ME), &bursts(200.0, &me));
+    write_wav(&dir.join(THEM), &bursts(200.0, &them));
+    let mut tracks = Tracks::default();
+    let chunks = live(&dir, &mut tracks, 200_000);
+    let [[0, to]] = tracks.me.skipped[..] else { panic!("{:?}", tracks.me) };
+    assert!((170_000..186_000).contains(&to), "{to}");
+    assert!(!me.iter().any(|at| ((at * 1000.0) as u64..(at * 1000.0) as u64 + 500).contains(&to)));
+    let [[0, _]] = tracks.them.skipped[..] else { panic!("{:?}", tracks.them) };
+    assert!(chunks.iter().all(|c| c.1 >= 170_000), "{chunks:?}");
+    let starts =
+      |side| -> Vec<u64> { words(&dir, side).unwrap().iter().map(|w| w.start_ms).collect() };
+    assert_eq!(starts(Side::Them), [190_000], "the word before is left");
+
+    let manifest =
+      Manifest { state: State::Stopped, duration_ms: 200_000, tracks, ..Manifest::default() };
+    manifest.save(&dir).unwrap();
+    let mut t = Transcribing::open(&dir).unwrap();
+    let mut stopped = Vec::new();
+    while let Some(chunk) = t.next().unwrap() {
+      stopped.push((chunk.side, chunk.from_ms, chunk.to_ms));
+      let words = sounds(&chunk.pcm, "w");
+      t.done(&chunk, words).unwrap();
+    }
+
+    assert_eq!(t.percent(), 100);
+    let tracks = &t.manifest.tracks;
+    assert!(tracks.me.skipped.is_empty() && tracks.them.skipped.is_empty(), "{tracks:?}");
+    let first_tail = stopped.iter().position(|c| c.1 >= 170_000).unwrap();
+    assert!(stopped[..first_tail].iter().all(|c| c.2 <= 186_000), "the spans first: {stopped:?}");
+    assert!(near(&starts(Side::Me), &ms(&me)), "{:?}", starts(Side::Me));
+    assert!(near(&starts(Side::Them), &ms(&them)), "{:?}", starts(Side::Them));
+    t.finish(Options { echo: true, dictations: true, speakers: true }).unwrap();
+    let text = fs::read_to_string(dir.join(TRANSCRIPT)).unwrap();
+    assert!(text.find("[00:00:30]").unwrap() < text.find("[00:03:10]").unwrap(), "{text}");
+  }
+
+  /// A crash while it records: the words of the chunks done after the last save are dropped,
+  /// those before it kept, and the meeting goes on from where that save says, each word once.
+  #[test]
+  fn a_crash_while_recording_goes_on_from_the_last_save() {
+    let home = TempDir::new("meeting-live-crash");
+    let dir = home.path().join(FOLDER).join("m");
+    fs::create_dir_all(&dir).unwrap();
+    let me: Vec<f64> = (0..30).map(|i| 1.0 + 2.0 * f64::from(i)).collect();
+    let them: Vec<f64> = (0..20).map(|i| 2.0 + 3.0 * f64::from(i)).collect();
+    let (me_pcm, them_pcm) = (bursts(60.0, &me), bursts(60.0, &them));
+    let mut tracks = Tracks::default();
+    // 30 s written and transcribed as far as it can be, saved; then 30 s more, unsaved.
+    write_wav(&dir.join(ME), &me_pcm[..30 * 16_000]);
+    write_wav(&dir.join(THEM), &them_pcm[..30 * 16_000]);
+    live(&dir, &mut tracks, 30_000);
+    let saved = tracks.clone();
+    Manifest { state: State::Recording, tracks: saved.clone(), ..Manifest::default() }
+      .save(&dir)
+      .unwrap();
+    for (file, pcm) in [(ME, &me_pcm), (THEM, &them_pcm)] {
+      fs::remove_file(dir.join(file)).unwrap();
+      write_wav(&dir.join(file), pcm);
+    }
+
+    live(&dir, &mut tracks, 60_000);
+    assert!(tracks.me.done_ms > saved.me.done_ms + 20_000, "{tracks:?}");
+
+    let [unfinished] = &recover(home.path())[..] else { panic!("one unfinished") };
+    finish(&unfinished.dir).unwrap();
+    let mut t = Transcribing::open(&dir).unwrap();
+    let kept = |side| words(&dir, side).unwrap().iter().map(|w| w.start_ms).max().unwrap();
+    assert!(kept(Side::Me) < saved.me.done_ms && kept(Side::Them) < saved.them.done_ms);
+    let chunks = transcribe(&mut t);
+    assert!(chunks.iter().all(|c| c.1 >= saved.get(c.0).done_ms), "{chunks:?}");
+    let starts =
+      |side| -> Vec<u64> { words(&dir, side).unwrap().iter().map(|w| w.start_ms).collect() };
+    assert!(near(&starts(Side::Me), &ms(&me)), "{:?}", starts(Side::Me));
+    assert!(near(&starts(Side::Them), &ms(&them)), "{:?}", starts(Side::Them));
+  }
+
   /// A turn of the call of `make fixtures`.
   #[derive(Deserialize)]
   struct Turn {
@@ -1377,7 +1810,10 @@ mod tests {
   /// turns'. `strict`: with the echo dropped "Me" is within 5 points of its WER alone, and kept it
   /// is far worse; "Them" too; the utterances are the turns, in order and within ±0.5 s, and each
   /// voice of "Them" is a speaker of its own.
-  fn call(name: &str, model: &Path, strict: bool) {
+  ///
+  /// `live`: transcribed as it records, its tracks written a second at a time, then the rest
+  /// after the stop, as the session does.
+  fn call(name: &str, model: &Path, strict: bool, live: bool) {
     let home = TempDir::new(name);
     let dir = home.path().join("call");
     fs::create_dir_all(&dir).unwrap();
@@ -1387,20 +1823,37 @@ mod tests {
       *m += 0.4 * t;
     }
 
-    write_wav(&dir.join(ME), &heard);
-    write_wav(&dir.join(THEM), &them.pcm);
-    let me_info = TrackInfo { first_ms: Some(0), ..TrackInfo::default() };
-    let tracks = Tracks { me: me_info, ..Tracks::default() };
-    let duration_ms = me.pcm.len() as u64 / 16;
-    let manifest = Manifest { state: State::Stopped, duration_ms, tracks, ..Manifest::default() };
-    manifest.save(&dir).unwrap();
-
     let model = Wavo.load(model, Backend::Auto).unwrap();
     let vad = Wavo.load_vad(&model_vad()).unwrap();
     let run = |pcm: &[f32]| {
       let on_piece = &mut |_, _| ControlFlow::Continue(());
       model.transcribe(pcm, Some("en"), Some(&vad), on_piece).unwrap()
     };
+    let me_info = TrackInfo { first_ms: Some(0), ..TrackInfo::default() };
+    let mut tracks = Tracks { me: me_info, ..Tracks::default() };
+    let duration_ms = me.pcm.len() as u64 / 16;
+    let ends = (1..duration_ms / 1000).map(|s| s * 1000).filter(|_| live).chain([duration_ms]);
+    let mut spans = Vec::new();
+    for end in ends {
+      for (file, pcm) in [(ME, &heard), (THEM, &them.pcm)] {
+        let _ = fs::remove_file(dir.join(file));
+        write_wav(&dir.join(file), &pcm[..end as usize * 16]);
+      }
+
+      while let Some(chunk) = live.then(|| live_chunk(&dir, &mut tracks, end).unwrap()).flatten() {
+        let words = if chunk.pcm.is_empty() { Vec::new() } else { run(&chunk.pcm).words };
+        append(&dir, &chunk, words).unwrap();
+        tracks.get_mut(chunk.side).transcribed(&chunk);
+        spans.push((chunk.side, chunk.from_ms, chunk.to_ms, !chunk.pcm.is_empty()));
+      }
+    }
+
+    if live {
+      eprintln!("{name}: the chunks as it recorded {spans:?}");
+    }
+
+    let manifest = Manifest { state: State::Stopped, duration_ms, tracks, ..Manifest::default() };
+    manifest.save(&dir).unwrap();
     let mut t = Transcribing::open(&dir).unwrap();
     while let Some(chunk) = t.next().unwrap() {
       let words = if chunk.pcm.is_empty() { Vec::new() } else { run(&chunk.pcm).words };
@@ -1492,13 +1945,20 @@ mod tests {
   #[test]
   #[ignore = "needs models: make test-models"]
   fn on_a_real_model_a_calls_echo_goes() {
-    call("meeting-call", &model_call(), true);
+    call("meeting-call", &model_call(), true, false);
+  }
+
+  /// As [on_a_real_model_a_calls_echo_goes], transcribed as it records: as good.
+  #[test]
+  #[ignore = "needs models: make test-models"]
+  fn on_a_real_model_a_call_is_heard_as_it_records() {
+    call("meeting-call-live", &model_call(), true, true);
   }
 
   /// Whisper's words share their segment's times: printed, to see what that does to the echo.
   #[test]
   #[ignore = "needs models: make test-models"]
   fn on_a_real_model_whisper_hears_a_call() {
-    call("meeting-call-whisper", &model_en(), false);
+    call("meeting-call-whisper", &model_en(), false, false);
   }
 }

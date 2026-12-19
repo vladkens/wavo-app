@@ -91,23 +91,10 @@ shots: # the settings window's pages, the update window's and the HUD's states i
 	WAVO_SHOTS=$(CURDIR)/target/shots$(if $(LOCALE),/$(LOCALE)) $(if $(LOCALE),WAVO_SHOTS_LOCALE=$(LOCALE)) \
 	  cargo test $(CARGO_FLAGS) -- every_page_renders every_state_renders
 
-# The catalogs: xgettext reads the texts marked with t! and tn! (and the `// Translators:` comments
-# above them) from the sources without their tests (scripts/i18n-sources.py) into
-# target/messages.pot, msgmerge brings each locales/*.po up to it, msgfmt checks them and counts
-# the texts translated, fuzzy and missing. References name the file without the line, so moved code
-# leaves the catalogs as they are. Needs GNU gettext 0.24 or newer (Rust): `brew install gettext`.
-I18N := target/i18n
-
-i18n: # the marked texts into target/messages.pot, merged into locales/*.po and checked
-	rm -rf $(I18N)
-	python3 scripts/i18n-sources.py src $(I18N)
-	cd $(I18N) && xgettext --language=Rust --keyword='t!:1' --keyword='tn!:1,2' \
-	  --add-comments=Translators --from-code=UTF-8 --sort-by-file --add-location=file --package-name=Wavo \
-	  -o $(CURDIR)/target/messages.pot $$(find src -name '*.rs' | sort)
-	for po in locales/*.po; do \
-	  msgmerge --quiet --update --backup=none --add-location=file $$po target/messages.pot && \
-	  printf '%s: ' $$po && msgfmt -c --statistics -o /dev/null $$po || exit 1; \
-	done
+# The translations, every language side by side in locales.toml, which the test `localizations`
+# (nimbo::check_localizations) checks against the code's t! and tn!.
+i18n: # locales.toml from the code: new texts in, gone ones out, sorted, then checked
+	NIMBO_WRITE_LOCALES=1 cargo test $(CARGO_FLAGS) localizations
 
 # WAV fixtures and reference transcripts in target/fixtures/ (scripts/fixtures.py, macOS
 # voices and ffmpeg); regenerated when the script or a text changes.
@@ -123,6 +110,7 @@ $(FIXTURES): scripts/fixtures.py $(wildcard scripts/fixtures/*.txt)
 # (not those that need a microphone); WAVO_TEST_MODEL_RU, WAVO_TEST_MODEL_EN, WAVO_TEST_MODEL_CALL
 # and WAVO_TEST_VAD pick the models by path.
 MODEL_TESTS := engine::tests:: audio::tests::fixtures session::tests::the_tail_after_speech \
+  session::tests::a_custom_model_transcribes_by_its_name_on_a_real_model \
   live::tests::on_a_real_model meeting::tests::on_a_real_model
 
 test-models: fixtures # the ignored tests on real models

@@ -27,6 +27,11 @@ const PAUSE_MS: u64 = 2000;
 const LONG_MS: u64 = 60_000;
 /// No microphone for longer than this is a line of its own.
 const NO_MIC_MS: u64 = 5000;
+/// A voice that speaks less than this in all, and less than [STRAY_SHARE] of "Them", is the
+/// diarizer's slip, not someone: a word split off another's turn ("Can you hear" / "me? Yup").
+/// wavo's rule, which drops them itself from 0.10.0; a meeting's turns from before keep them.
+const STRAY_MS: u64 = 5000;
+const STRAY_SHARE: f64 = 0.02;
 
 /// The settings the transcript follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,13 +45,15 @@ pub struct Options {
 }
 
 /// An utterance or a line of the transcript; times on the meeting's clock.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
   Said {
     side: Side,
     /// The voice of "Them" as the diarizer numbered it; `None` for "Me" and without turns.
     speaker: Option<u32>,
     start_ms: u64,
+    /// Its last word's end: how long the speaker speaks in it.
+    end_ms: u64,
     text: String,
     dictation: Option<Mark>,
   },
@@ -67,14 +74,14 @@ pub enum Part {
 }
 
 /// A dictation's: when it was, Unix ms, and the app it went to.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
   pub at: i64,
   pub app: Option<String>,
 }
 
 impl Part {
-  fn start_ms(&self) -> u64 {
+  pub fn start_ms(&self) -> u64 {
     match self {
       Self::Said { start_ms, .. } => *start_ms,
       Self::Paused { from_ms, .. } | Self::NoMic { from_ms, .. } => *from_ms,
@@ -109,14 +116,15 @@ pub fn parts(
   }
 
   parts.extend(utterances(Side::Me, own.into_iter().map(|w| (w, None))));
-  parts.extend(utterances(Side::Them, them.iter().map(|w| (w, speaker(turns, w)))));
+  let turns = without_strays(turns);
+  parts.extend(utterances(Side::Them, them.iter().map(|w| (w, speaker(&turns, w)))));
   for (d, words) in manifest.dictations.iter().zip(spans).filter(|_| options.dictations) {
     let own = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
     let text = if d.text.is_empty() { own } else { d.text.clone() };
     if !text.is_empty() {
       let dictation = Some(Mark { at: d.at, app: d.app.clone() });
-      let (side, speaker, start_ms) = (Side::Me, None, d.from_ms);
-      parts.push(Part::Said { side, speaker, start_ms, text, dictation });
+      let (side, speaker, start_ms, end_ms) = (Side::Me, None, d.from_ms, d.to_ms);
+      parts.push(Part::Said { side, speaker, start_ms, end_ms, text, dictation });
     }
   }
 
@@ -137,6 +145,12 @@ pub fn parts(
   parts.extend(no_mic.map(|(from_ms, to_ms)| Part::NoMic { from_ms, to_ms }));
   parts.sort_by_key(Part::start_ms);
   parts
+}
+
+/// The words of "Me" whose echo can be told while "Them" is transcribed to `them_ms`: those that
+/// end [ECHO_BEFORE_MS] before it, as a word of "Them" after it can't be in their window.
+pub fn echo_known(me: &[Word], them_ms: u64) -> &[Word] {
+  &me[..me.partition_point(|w| w.end_ms + ECHO_BEFORE_MS <= them_ms)]
 }
 
 /// Which words of "Me" are the echo of "Them": runs of [ECHO_RUN] or more in a row equal to words
@@ -171,6 +185,23 @@ fn echo(me: &[Word], them: &[Word], dictation: &dyn Fn(&Word) -> Option<usize>) 
 /// A word as the echo is matched: lowercase letters and digits.
 fn key(word: &str) -> String {
   word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// `turns` without a stray voice's ([STRAY_MS]): its words go to the voices around them.
+fn without_strays(turns: &[Turn]) -> Vec<Turn> {
+  let mut ms: Vec<(u32, u64)> = Vec::new();
+  for t in turns {
+    let len = t.end_ms.saturating_sub(t.start_ms);
+    match ms.iter_mut().find(|v| v.0 == t.speaker) {
+      Some(v) => v.1 += len,
+      None => ms.push((t.speaker, len)),
+    }
+  }
+
+  let all: u64 = ms.iter().map(|v| v.1).sum();
+  let stray = |len: u64| len < STRAY_MS && (len as f64) < all as f64 * STRAY_SHARE;
+  let kept: Vec<u32> = ms.iter().filter(|v| !stray(v.1)).map(|v| v.0).collect();
+  turns.iter().filter(|t| kept.contains(&t.speaker)).copied().collect()
 }
 
 /// The voice whose turns overlap the word most (the lower one on a tie), else the nearest turn's;
@@ -209,8 +240,14 @@ fn utterances<'a>(side: Side, words: impl Iterator<Item = (&'a Word, Option<u32>
     }
   }
 
-  let said =
-    |(start_ms, _, speaker, text)| Part::Said { side, speaker, start_ms, text, dictation: None };
+  let said = |(start_ms, end_ms, speaker, text)| Part::Said {
+    side,
+    speaker,
+    start_ms,
+    end_ms,
+    text,
+    dictation: None,
+  };
   list.into_iter().map(said).collect()
 }
 
@@ -220,15 +257,7 @@ fn utterances<'a>(side: Side, words: impl Iterator<Item = (&'a Word, Option<u32>
 /// devices, then the parts. "Them" of two voices or more is "Them 1", "Them 2"… in the order they
 /// first speak; of one, "Them".
 pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
-  let mut voices = Vec::new();
-  for p in parts {
-    if let Part::Said { speaker: Some(s), .. } = p
-      && !voices.contains(s)
-    {
-      voices.push(*s);
-    }
-  }
-
+  let voices = voices(parts);
   let started = local_time(manifest.started_at);
   let date = started
     .map_or_else(String::new, |t| format!("{:04}-{:02}-{:02} {}", t.year, t.month, t.day, t.hm()));
@@ -241,14 +270,8 @@ pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
   out += &format!("{}\n", about.join(" · "));
   for part in parts {
     let line = match part {
-      Part::Said { side, speaker, start_ms, text, dictation } => {
-        let voice = speaker.and_then(|s| voices.iter().position(|v| *v == s)).map(|i| i + 1);
-        let who = match (side, voice) {
-          (Side::Me, _) => t!("Me").to_string(),
-          // Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
-          (Side::Them, Some(n)) if voices.len() > 1 => t!("Them {n}", n),
-          (Side::Them, _) => t!("Them").to_string(),
-        };
+      Part::Said { side, speaker, start_ms, text, dictation, .. } => {
+        let who = who(manifest, &voices, *side, *speaker);
         let mark = dictation.as_ref().map(|d| {
           let time = local_time(d.at).map(|t| t.hm()).unwrap_or_default();
           match &d.app {
@@ -274,6 +297,85 @@ pub fn markdown(manifest: &Manifest, parts: &[Part]) -> String {
   }
 
   out
+}
+
+/// The voices of "Them" in the order they first speak.
+pub fn voices(parts: &[Part]) -> Vec<u32> {
+  let mut voices = Vec::new();
+  for p in parts {
+    if let Part::Said { speaker: Some(s), .. } = p
+      && !voices.contains(s)
+    {
+      voices.push(*s);
+    }
+  }
+
+  voices
+}
+
+/// Who said a part: "Me", the name the person gave its voice, else "Them 1", "Them 2"… by
+/// [voices], "Them" when there is one.
+pub fn who(manifest: &Manifest, voices: &[u32], side: Side, speaker: Option<u32>) -> String {
+  if let Some(name) = speaker.and_then(|s| manifest.names.get(&s)) {
+    return name.clone();
+  }
+
+  let voice = speaker.and_then(|s| voices.iter().position(|v| *v == s)).map(|i| i + 1);
+  match (side, voice) {
+    (Side::Me, _) => t!("Me").to_string(),
+    // Translators: one of 2+ voices of the call's other side, a singular noun (Собеседник 1).
+    (Side::Them, Some(n)) if voices.len() > 1 => t!("Them {n}", n),
+    (Side::Them, _) => t!("Them").to_string(),
+  }
+}
+
+/// Someone who speaks in a meeting: "Me", or the voices of "Them" by one name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person {
+  pub name: String,
+  pub side: Side,
+  /// Their voices, none for "Me" and for "Them" not told apart: those can't be named.
+  pub voices: Vec<u32>,
+  /// How long they speak, ms.
+  pub ms: u64,
+}
+
+/// The people who speak, the one speaking longest first (a tie in the order they first speak),
+/// and who says each part, an index into them; `None` for a line no one says. Voices with one
+/// name are one person.
+pub fn people(manifest: &Manifest, parts: &[Part]) -> (Vec<Person>, Vec<Option<usize>>) {
+  let voices = voices(parts);
+  let mut people: Vec<Person> = Vec::new();
+  let mut by = Vec::with_capacity(parts.len());
+  for p in parts {
+    let Part::Said { side, speaker, start_ms, end_ms, .. } = p else {
+      by.push(None);
+      continue;
+    };
+
+    let name = who(manifest, &voices, *side, *speaker);
+    let i = match people.iter().position(|q| q.side == *side && q.name == name) {
+      Some(i) => i,
+      None => {
+        people.push(Person { name, side: *side, voices: Vec::new(), ms: 0 });
+        people.len() - 1
+      }
+    };
+    let q = &mut people[i];
+    q.ms += end_ms.saturating_sub(*start_ms);
+    q.voices.extend(speaker.filter(|s| !q.voices.contains(s)));
+    by.push(Some(i));
+  }
+
+  let mut ranked: Vec<(usize, Person)> = people.into_iter().enumerate().collect();
+  ranked.sort_by_key(|(_, p)| std::cmp::Reverse(p.ms));
+  let mut rank = vec![0; ranked.len()];
+  for (r, (i, _)) in ranked.iter().enumerate() {
+    rank[*i] = r;
+  }
+
+  let by = by.into_iter().map(|b| b.map(|i| rank[i])).collect();
+  (ranked.into_iter().map(|(_, p)| p).collect(), by)
 }
 
 /// `HH:MM:SS`.
@@ -365,6 +467,7 @@ mod tests {
       side: Side::Me,
       speaker: None,
       start_ms: 20_000,
+      end_ms: 23_000,
       text: "Send the doc to Anna.".into(),
       dictation: mark.clone(),
     };
@@ -398,6 +501,7 @@ mod tests {
     ];
     let them = said("hi", 2.0, 0.4);
     let got = parts(&m, &me.concat(), &them, &[], ON);
+    assert!(matches!(got[0], Part::Said { start_ms: 1000, end_ms: 1700, .. }), "{:?}", got[0]);
     let starts: Vec<_> = got.iter().map(Part::start_ms).collect();
     assert_eq!(starts, [1000, 2000, 4000, 40_000, 55_000, 100_000, 165_500]);
     let me = texts(&got, Side::Me);
@@ -453,6 +557,58 @@ mod tests {
     ];
     assert_eq!(labels(&one), want);
     assert_eq!(labels(&[]), want, "no turns: one \"Them\"");
+  }
+
+  /// A voice of a word or two in a long call is the diarizer's slip: its words go to the voices
+  /// around them, and it isn't one of "Them". One as short in a short call stays.
+  #[test]
+  fn a_stray_voice_is_no_one() {
+    let turn = |speaker, start_ms, end_ms| Turn { speaker, start_ms, end_ms };
+    let them = [said("so we ship it", 1.0, 0.4), said("can you hear me", 61.0, 0.4)].concat();
+    let long = [turn(0, 0, 30_000), turn(1, 30_000, 60_000), turn(2, 60_900, 61_800)];
+    let labels = |turns: &[Turn]| -> Vec<String> {
+      let text = markdown(&manifest(), &parts(&manifest(), &[], &them, turns, ON));
+      text.lines().filter(|l| l.starts_with("**")).map(str::to_owned).collect()
+    };
+    let want = ["**Them 1** [00:00:01] so we ship it", "**Them 2** [00:01:01] can you hear me"];
+    assert_eq!(labels(&long), want, "voice 2's 0.9 s goes to voice 1 beside it");
+
+    let short = [turn(0, 0, 6_000), turn(1, 60_900, 61_800)];
+    let want = ["**Them 1** [00:00:01] so we ship it", "**Them 2** [00:01:01] can you hear me"];
+    assert_eq!(labels(&short), want, "0.9 s of 6.9 s is someone");
+  }
+
+  /// The people speaking longest come first, each with the time their utterances last; two
+  /// voices with one name are one person, and the lines between are no one's.
+  #[test]
+  fn people_by_how_long_they_speak() {
+    let mut m = manifest();
+    m.mic_paused = vec![[20_000, 21_000]];
+    let them = [said("hello there", 1.0, 0.4), said("hi", 5.0, 0.4), said("so where", 9.0, 0.4)];
+    let turn = |speaker, start_ms, end_ms| Turn { speaker, start_ms, end_ms };
+    let turns = [turn(0, 900, 1800), turn(1, 4900, 5400), turn(2, 8900, 9800)];
+    let me = said("yes it is all on the page", 30.0, 0.4);
+    let parts = parts(&m, &me, &them.concat(), &turns, ON);
+    let summary = |(people, by): (Vec<Person>, Vec<Option<usize>>)| {
+      let people: Vec<_> = people.into_iter().map(|p| (p.name, p.voices, p.ms)).collect();
+      (people, by)
+    };
+
+    let them = |n: u32| format!("Them {n}");
+    let want = vec![
+      ("Me".into(), vec![], 2700),
+      (them(1), vec![0], 700),
+      (them(3), vec![2], 700),
+      (them(2), vec![1], 300),
+    ];
+    let by = vec![Some(1), Some(3), Some(2), None, Some(0)];
+    assert_eq!(summary(people(&m, &parts)), (want, by));
+
+    m.names = [(0, "Anna".into()), (2, "Anna".into())].into();
+    let want =
+      vec![("Me".into(), vec![], 2700), ("Anna".into(), vec![0, 2], 1400), (them(2), vec![1], 300)];
+    let by = vec![Some(1), Some(2), Some(1), None, Some(0)];
+    assert_eq!(summary(people(&m, &parts)), (want, by));
   }
 
   /// A small meeting in Markdown: its title, its length, model and devices, the utterances with

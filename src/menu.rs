@@ -1,38 +1,34 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The menu bar icon and menu: a header with the app, the hotkey and the state; the warnings, most
-//! opening where they are fixed; an update found or going on; Copy Last Dictation and Recent; the
-//! model in use with the others downloaded; Unload Model; Record Meeting, or the meeting's time,
-//! Stop Recording and Pause My Microphone; History…, Settings…, Check for Updates…, Quit.
+//! The menu bar icon and menu: Open Wavo with the version, the hotkey and the state, which opens
+//! the window; the warnings, most opening where they are fixed, and an update found or going on;
+//! Record Meeting, or the meeting's time, Stop Recording and Pause My Microphone; Copy Last
+//! Dictation, the microphone and the model; Quit Wavo. Dictating is the key's; the dictations, the
+//! meetings and the settings are the window's.
 
 use std::time::Duration;
 
-use nimbo::tray::{LABEL, TrayIcon};
+use nimbo::tray::TrayIcon;
 use nimbo::{Hotkey, Item, Localized, Menu, Shortcut, t};
 
 use crate::audio::{Auto, Device, Microphone};
 use crate::engine::Phase as EnginePhase;
-use crate::history::{local_time, now_ms, shorten};
+use crate::history::{local_time, now_ms};
 use crate::meeting::Failed;
 use crate::session::{MeetingStatus, NoModel, Outcome, Phase, Status};
 use crate::updater::{self, State};
 use crate::window::{
-  Found, Pick, bluetooth_only, mic_name, microphones as mic_choices, not_connected,
+  Found, Pick, bluetooth_only, mic_name, microphones as mic_choices, not_connected, pretty,
 };
-
-pub const RECENT: usize = 10;
 
 /// A model on a GPU emulated on the CPU; wavo's whole warning is in the log.
 pub const SOFTWARE_GPU: Localized = t!("Slow transcription: install the GPU's driver");
 
-/// What the tray menu's items do ([crate::app] runs them); the header and the notes do nothing.
+/// What the tray menu's items do ([crate::app] runs them); the notes do nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-  Header,
   Warning(Warn),
   CopyLast,
-  /// A recent dictation, by its place in the list.
-  Recent(usize),
   /// A microphone, by its place among the choices ([mic_choices]).
   Mic(usize),
   MicNote,
@@ -41,24 +37,21 @@ pub enum Action {
   /// The model chosen, not among those downloaded.
   ModelChosen,
   NoModels,
+  /// All Models…: the window's Models.
   Models,
-  Unload,
   RecordMeeting,
   StopMeeting,
-  /// Pause My Microphone turned on, or off again.
+  /// Pause My Microphone turned on, or off again; also `wavo-app meeting pause-mic` and
+  /// `resume-mic`: "Me" records silence, or the microphone again.
   PauseMic(bool),
-  /// How long the meeting has been recording.
+  /// How long the meeting has been recording: opens it in the window.
   MeetingTime,
   /// How far the meeting's transcription is.
   MeetingNote,
-  /// The last meeting's transcript, in the system's app for it.
-  OpenLastMeeting,
-  History,
-  Settings,
+  /// The window: `Open Wavo v0.5.0 · ⌥Space · Recording…`.
+  Open,
   /// The update's row under the warnings while it has news: it opens the update's window.
   Update,
-  /// Check for Updates… above Quit: it opens the update's window too.
-  CheckUpdates,
   Quit,
 }
 
@@ -107,7 +100,8 @@ macro_rules! status_icon {
 
 /// The app icon's wave-"w" (`assets/status-icon/`); a state cuts a disc with a letter out of its
 /// right arm: R recording, T transcribing, ! needs attention; a solid dot while a meeting records.
-/// A template: the OS draws it at every scale.
+/// A template the OS draws at every scale, but a meeting's dot: red, as macOS's own recording
+/// marks, and still (its SVG's own fill).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
   Idle,
@@ -282,39 +276,27 @@ pub fn failed_when(f: &Failed, now: i64) -> String {
 
 // MARK: Menu
 
-/// A dictation in Recent: the time today, else the day, and its text on one line, shortened.
-pub fn recent_title(text: &str, created_at: i64, now: i64) -> String {
-  let (Some(t), Some(today)) = (local_time(created_at), local_time(now)) else {
-    return shorten(text, LABEL);
-  };
-  let when = match t.date() == today.date() {
-    true => t.hm(),
-    false => t.short_day_month(),
-  };
-  // Within the menu's width with its time, so the item isn't cut a second time.
-  let preview = shorten(text, LABEL - when.chars().count() - 3);
-  format!("{when} · {preview}")
-}
-
-/// Item ids: `recent:<i>`, `mic:<i>`, `model:<name>`, `warn:…` and fixed ones, as
-/// `app::chosen` handles them. `mics`: the devices, the one saved and whether the lid is closed;
-/// `models`: those downloaded, the pick and whether the keyboard layout picks one instead;
-/// `update`: the updater's state, `None` in a build that doesn't update.
+/// `Open Wavo v0.5.0 · ⌥Space · Recording…` (the `hotkey` as the platform names it), which opens
+/// the window; the warnings and the update's news, each opening where it is fixed; Record Meeting,
+/// or the meeting's time, Stop Recording and Pause My Microphone, and how far the last one's
+/// transcript is; Copy Last Dictation, the microphone and the model; Quit Wavo. `mics`: the
+/// devices, the one saved and whether the lid is closed; `models`: those downloaded, the pick and
+/// whether the keyboard layout picks one instead; `update`: the updater's state, `None` in a build
+/// that doesn't update.
 pub fn menu(
   hotkey: Option<&str>,
   status: &Status,
   warnings: &[Warning],
-  recent: &[String],
   mics: (&[Device], &Microphone, bool),
   (found, pick, keyboard): (&[Found], &Pick, bool),
   update: Option<&State>,
 ) -> Menu<Action> {
-  let title = format!("{} {}", crate::INFO.name(), crate::VERSION);
   let state = state(status);
-  let header = [Some(title.as_str()), hotkey, state.as_deref()].into_iter().flatten();
+  let open = format!("{} {}", t!("Open {name}", name = crate::INFO.name()), version());
+  let header = [Some(open.as_str()), hotkey, state.as_deref()].into_iter().flatten();
   let header = header.collect::<Vec<_>>().join(" · ");
   // Labels fit the menu's width by themselves (nimbo's Item::button).
-  let mut items = vec![Item::button(Action::Header, &header).enabled(false)];
+  let mut items = vec![Item::button(Action::Open, &header)];
   for w in warnings {
     // Downloading a first model is a step of the setup, not a problem.
     let mark = if w.id == Warn::Download { "" } else { "⚠︎ " };
@@ -323,61 +305,43 @@ pub fn menu(
   }
 
   items.extend(update.and_then(update_item));
+  items.push(Item::Divider);
+
+  match &status.meeting {
+    None => items.push(Item::button(Action::RecordMeeting, &t!("Record Meeting"))),
+    Some(m) => items.extend([
+      Item::button(Action::MeetingTime, &meeting_time(m)),
+      Item::button(Action::StopMeeting, &t!("Stop Recording")),
+      Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
+    ]),
+  }
+
+  if let Some(&(_, percent)) = status.meetings.transcribing.as_ref() {
+    let note = t!("Transcribing the meeting: {percent}%", percent);
+    items.push(Item::button(Action::MeetingNote, &note).enabled(false));
+  }
 
   let last = status.last.as_ref().is_some_and(|l| !l.text.is_empty());
-  let loaded = status.engine.phase != EnginePhase::Stopped && status.state == Phase::Idle;
-  let recent: Vec<Item<Action>> =
-    recent.iter().enumerate().map(|(i, title)| Item::button(Action::Recent(i), title)).collect();
   let (mic, mics, note) = microphones(mics);
-  let (model, models) = models(found, pick);
-  let empty = recent.is_empty();
   items.extend([
     Item::Divider,
     Item::button(Action::CopyLast, &t!("Copy Last Dictation")).enabled(last),
-    Item::submenu(&t!("Recent"), Menu::new(recent)).enabled(!empty),
-    Item::Divider,
     Item::submenu(&mic, mics),
   ]);
   if let Some(note) = note {
     items.push(Item::button(Action::MicNote, &note).enabled(false));
   }
 
+  let (model, models) = models(found, pick, keyboard);
+  let name = crate::INFO.name();
+  let quit = Item::button(Action::Quit, &t!("Quit {name}", name));
   items.extend([
-    // The keyboard layout's language picks the model: Settings changes them, not a switch here.
-    match keyboard {
-      true => Item::submenu(&t!("Model by Keyboard Layout"), models).enabled(false),
-      false => Item::submenu(&model, models),
-    },
-    Item::button(Action::Unload, &t!("Unload Model")).enabled(loaded),
+    Item::submenu(&model, models),
     Item::Divider,
-  ]);
-  match &status.meeting {
-    None => items.push(Item::button(Action::RecordMeeting, &t!("Record Meeting"))),
-    Some(m) => items.extend([
-      Item::button(Action::MeetingTime, &meeting_time(m)).enabled(false),
-      Item::button(Action::StopMeeting, &t!("Stop Recording")),
-      Item::toggle(Action::PauseMic(!m.mic_paused), &t!("Pause My Microphone"), m.mic_paused),
-    ]),
-  }
-
-  if let Some(percent) = status.meetings.transcribing {
-    let note = t!("Transcribing the meeting: {percent}%", percent);
-    items.push(Item::button(Action::MeetingNote, &note).enabled(false));
-  }
-
-  let last = status.meetings.last.is_some();
-  items.push(Item::button(Action::OpenLastMeeting, &t!("Open Last Meeting")).enabled(last));
-
-  items.extend([
-    Item::Divider,
-    Item::button(Action::History, &t!("History…")),
     // A tray menu's keys work only in macOS's; Windows' and Linux's would show keys that do
     // nothing.
-    with_key(Item::button(Action::Settings, &t!("Settings…")), Shortcut::char(',').cmd()),
+    if cfg!(target_os = "macos") { quit.key(Shortcut::char('q').cmd()) } else { quit },
   ]);
-  items.extend(update.map(check_item));
-  let quit = Item::button(Action::Quit, &t!("Quit {name}", name = crate::INFO.name()));
-  items.extend([Item::Divider, with_key(quit, Shortcut::char('q').cmd())]);
   Menu::new(items)
 }
 
@@ -392,20 +356,6 @@ fn update_item(state: &State) -> Option<Item<Action>> {
   };
 
   Some(Item::button(Action::Update, &label))
-}
-
-/// Check for Updates…, which opens the window ([updater::Updater::open]): Checking while the
-/// person's check runs.
-fn check_item(state: &State) -> Item<Action> {
-  let label = match *state == State::Checking {
-    true => t!("Checking for Updates…"),
-    false => t!("Check for Updates…"),
-  };
-  Item::button(Action::CheckUpdates, &label)
-}
-
-fn with_key(item: Item<Action>, key: Shortcut) -> Item<Action> {
-  if cfg!(target_os = "macos") { item.key(key) } else { item }
 }
 
 /// The microphone in use, the submenu (Automatic and the system default, then the devices, the one
@@ -434,23 +384,29 @@ fn microphones(
 }
 
 /// The model in use, and the submenu: the models downloaded with the one that transcribes checked,
-/// then the chosen one when it is none of them.
-fn models(found: &[Found], pick: &Pick) -> (String, Menu<Action>) {
-  let only = pick.other.is_none();
+/// then the chosen one when it is none of them, then All Models…. While the keyboard layout picks
+/// the model, the menu says so and the models are no switch: General changes that.
+fn models(found: &[Found], pick: &Pick, keyboard: bool) -> (String, Menu<Action>) {
+  let only = pick.other.is_none() && !keyboard;
   let mut items: Vec<Item<Action>> = (found.iter().enumerate())
-    .map(|(i, (m, _))| Item::toggle(Action::Model(m.name), m.name, only && pick.active == Some(i)))
+    .map(|(i, (m, _))| {
+      let on = only && pick.active == Some(i);
+      Item::toggle(Action::Model(m.name), &pretty(m), on).enabled(!keyboard)
+    })
     .collect();
   let other = pick.other.as_ref().map(|(name, there)| match there {
     true => name.clone(),
     false => t!("{name} (not on disk)", name),
   });
   let title = match (&other, pick.active) {
+    _ if keyboard => t!("Model by Keyboard Layout").to_string(),
     (Some(other), _) => other.clone(),
-    (None, Some(i)) => found[i].0.name.to_owned(),
+    (None, Some(i)) => pretty(found[i].0),
     (None, None) => t!("No Model").to_string(),
   };
   if let Some(other) = other {
-    items.push(Item::toggle(Action::ModelChosen, &other, pick.gone().is_none()));
+    let on = pick.gone().is_none() && !keyboard;
+    items.push(Item::toggle(Action::ModelChosen, &other, on).enabled(!keyboard));
   }
 
   if items.is_empty() {
@@ -469,19 +425,24 @@ fn state(status: &Status) -> Option<String> {
     Phase::Transcribing if loading => t!("Loading the model…"),
     Phase::Transcribing => t!("Transcribing…"),
     Phase::Idle if loading => t!("Loading the model…"),
-    // Translators: the app's state in the menu's header, after an error.
+    // Translators: the app's state after the menu's Open Wavo, after an error.
     Phase::Idle if status.error.is_some() => t!("Error"),
     Phase::Idle => return None,
   };
   Some(state.to_string())
 }
 
-/// `Recording the meeting: 12:34`, above Stop Recording; Pause My Microphone's check says when
-/// the microphone is paused.
+/// `🔴 Recording 12:05`, above Stop Recording, the dot red as the HUD's: a menu's text takes no
+/// colour, an emoji keeps its own. Pause My Microphone's check says when the microphone is paused.
 fn meeting_time(m: &MeetingStatus) -> String {
   let time = clock(m.began.elapsed());
   // Translators: the menu's line while a meeting records, with its time so far.
-  t!("Recording the meeting: {time}", time).to_string()
+  format!("🔴 {}", t!("Recording {time}", time))
+}
+
+/// `v0.5.0`, the release a build comes from: the menu has no room for a dev build's commit.
+fn version() -> &'static str {
+  crate::VERSION.split('-').next().unwrap_or(crate::VERSION)
 }
 
 /// `12:34`, or `1:02:13` from an hour on.
@@ -498,25 +459,56 @@ mod tests {
   use std::path::PathBuf;
   use std::time::Instant;
 
+  use nimbo::tray::LABEL;
+  use nimbo::{Appearance, Event, Harness, Id, Point, Style, Ui, grow};
   use shipo::Release;
+  use wavo::hub;
 
   use super::*;
   use crate::audio::{Choice, Transport};
   use crate::meeting::Unfinished;
-  use crate::session::Meetings;
+  use crate::session::{Last, Meetings};
 
-  /// The microphone's submenu among `items`: its title and its items.
-  fn mic_menu(items: &[Item<Action>]) -> (&str, &[Item<Action>]) {
-    let mic = |it: &&Item<Action>| match it {
-      Item::Submenu { menu, .. } => {
-        menu.items().iter().any(|i| matches!(i.action(), Some(Action::Mic(_))))
-      }
+  const NO_MICS: (&[Device], &Microphone, bool) = (&[], &Microphone::System, false);
+
+  fn device(name: &str, default: bool, transport: Transport) -> Device {
+    let (id, name) = (Some(name.into()), name.into());
+    Device { id, name, default, transport }
+  }
+
+  /// `names` downloaded, as [Found].
+  fn found(names: &[&str]) -> Vec<Found> {
+    names.iter().map(|n| (hub::lookup(n).unwrap(), PathBuf::from(n))).collect()
+  }
+
+  /// The menu with no microphones and no models.
+  fn plain(s: &Status, warnings: &[Warning], update: Option<&State>) -> Vec<Item<Action>> {
+    menu(None, s, warnings, NO_MICS, (&[], &Pick::default(), false), update).items().to_vec()
+  }
+
+  /// The actions and labels of `items`, a divider `None`, a submenu's its label alone.
+  fn labels(items: &[Item<Action>]) -> Vec<(Option<Action>, String)> {
+    items.iter().map(|i| (i.action().cloned(), i.label().to_owned())).collect()
+  }
+
+  /// The submenu among `items` holding an item of `action`'s kind: its label and its items.
+  fn submenu(items: &[Item<Action>], kind: fn(&Action) -> bool) -> (&str, &[Item<Action>]) {
+    let ours = |it: &&Item<Action>| match it {
+      Item::Submenu { menu, .. } => menu.items().iter().any(|i| i.action().is_some_and(kind)),
       _ => false,
     };
-    let Some(Item::Submenu { label, menu, .. }) = items.iter().find(mic) else {
-      panic!("no mic menu")
+    let Some(Item::Submenu { label, menu, .. }) = items.iter().find(ours) else {
+      panic!("no such submenu")
     };
     (label, menu.items())
+  }
+
+  fn mic_menu(items: &[Item<Action>]) -> (&str, &[Item<Action>]) {
+    submenu(items, |a| matches!(a, Action::Mic(_)))
+  }
+
+  fn model_menu(items: &[Item<Action>]) -> (&str, &[Item<Action>]) {
+    submenu(items, |a| *a == Action::Models)
   }
 
   /// The label of the item doing `action`.
@@ -524,11 +516,23 @@ mod tests {
     items.iter().find(|i| i.action() == Some(&action)).map(|i| i.label().to_owned())
   }
 
+  /// macOS's system red, the HUD's recording dot's.
+  const RED: nimbo::Color = nimbo::rgb(0xff3b30);
+
+  /// An 18-point icon of even-odd paths: a template, but for a meeting's dot in red.
+  fn check(icon: TrayIcon, meeting: bool) {
+    let TrayIcon::Path { size, paths } = icon else { unreachable!() };
+    let colors: Vec<_> = paths.iter().map(|p| p.color).collect();
+    let want = if meeting { vec![None, Some(RED)] } else { vec![None] };
+    assert!(size == 18.0 && paths.iter().all(|p| p.even_odd && !p.d.is_empty()));
+    assert_eq!(colors, want, "the wave a template, a meeting's dot red");
+  }
+
   #[test]
   fn every_icon_is_an_18_point_even_odd_path() {
-    for icon in [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning, Icon::Meeting] {
-      let TrayIcon::Path { size, d, even_odd } = icon.tray() else { unreachable!() };
-      assert!(size == 18.0 && even_odd && !d.is_empty(), "{icon:?}");
+    let all = [Icon::Idle, Icon::Recording, Icon::Transcribing, Icon::Warning, Icon::Meeting];
+    for icon in all {
+      check(icon.tray(), icon == Icon::Meeting);
     }
 
     // Wavo Dev's too, which only its flavor builds in.
@@ -539,12 +543,39 @@ mod tests {
       include_str!("../assets/status-icon/dev/warning.svg"),
       include_str!("../assets/status-icon/dev/meeting.svg"),
     ];
-    for svg in dev {
-      let TrayIcon::Path { size, d, even_odd } = TrayIcon::from_svg(svg).unwrap() else {
-        unreachable!()
-      };
-      assert!(size == 18.0 && even_odd && !d.is_empty());
+    for (i, svg) in dev.into_iter().enumerate() {
+      check(TrayIcon::from_svg(svg).unwrap(), i == 4);
     }
+  }
+
+  /// With nothing to say: Open Wavo and the version; Record Meeting; Copy Last Dictation,
+  /// the microphone and the model; Quit Wavo.
+  #[test]
+  fn the_menu_in_its_order() {
+    let mut s = Status::default();
+    let items = plain(&s, &[], Some(&State::Idle));
+    let want = [
+      (Some(Action::Open), format!("Open Wavo {}", version())),
+      (None, String::new()),
+      (Some(Action::RecordMeeting), "Record Meeting".to_owned()),
+      (None, String::new()),
+      (Some(Action::CopyLast), "Copy Last Dictation".into()),
+      (None, "System Default".into()),
+      (None, "No Model".into()),
+      (None, String::new()),
+      (Some(Action::Quit), "Quit Wavo".into()),
+    ];
+    assert_eq!(labels(&items), want);
+    assert!(items[0].is_enabled(), "it opens the window");
+    assert!(!items[4].is_enabled(), "no dictation yet");
+    let quit = items.last().unwrap().shortcut();
+    assert_eq!(quit.is_some(), cfg!(target_os = "macos"), "⌘Q in macOS's menu only");
+
+    // One without text has nothing to copy.
+    s.last = Some(Last { text: String::new(), ..Last::default() });
+    assert!(!plain(&s, &[], None)[4].is_enabled());
+    s.last = Some(Last { text: "hello".into(), ..Last::default() });
+    assert!(plain(&s, &[], None)[4].is_enabled());
   }
 
   #[test]
@@ -585,10 +616,6 @@ mod tests {
     s.state = Phase::Recording;
     assert_eq!(icon(&s, &list), Icon::Recording, "the phase first");
 
-    let device = |name: &str, default, transport| {
-      let (id, name) = (Some(name.into()), name.into());
-      Device { id, name, default, transport }
-    };
     let devices = [
       device("MacBook Pro Microphone", true, Transport::BuiltIn),
       device("Elgato Wave:3 Microphone Array", false, Transport::Usb),
@@ -597,19 +624,15 @@ mod tests {
     let wave = Microphone::Device(wave);
     let mics = (&devices[..], &wave, false);
     let pick = Pick::default();
-    let items =
-      menu(Some("⌥Space"), &s, &list, &[], mics, (&[], &pick, false), None).items().to_vec();
-    // The header as long as the build's version lets it be (a dirty build's runs longer).
-    let header = format!("Wavo {} · ⌥Space · Recording…", crate::VERSION);
-    let label = items[0].label();
-    match header.chars().count() <= 48 {
-      true => assert_eq!(*label, header),
-      false => assert!(label.starts_with("Wavo v") && label.contains("⌥Space"), "{label}"),
-    }
+    let items = menu(Some("⌥Space"), &s, &list, mics, (&[], &pick, false), None).items().to_vec();
+    // The release's version, whole: a dev build's commit and -dirty would cut the state off.
+    assert_eq!(items[0].label(), format!("Open Wavo {} · ⌥Space · Recording…", version()));
     assert_eq!(
       (items[1].label(), items[9].label()),
       ("⚠︎ Allow Accessibility…", "Download a Speech Model…")
     );
+    // Under Open Wavo, over a divider.
+    assert_eq!((items[11].action(), items[12].action()), (None, Some(&Action::RecordMeeting)));
     // The hotkey's warning opens General too, its key as the platform names it.
     assert!(items[1].is_enabled() && items[2].is_enabled());
     assert!(items[2].label().contains("“F5” does not work"), "{}", items[2].label());
@@ -619,12 +642,12 @@ mod tests {
     let got: Vec<_> = sub.iter().map(|i| (i.label(), i.is_on())).collect();
     assert_eq!(got[0], ("Automatic (Elgato Wave:3 Microphone Array)", false));
     assert_eq!(got[1], ("System Default (MacBook Pro Microphone)", false));
+    assert_eq!(sub[2].action(), None, "a divider under the two");
     let devices_got = &got[3..];
     assert_eq!(devices_got, [("MacBook Pro Microphone", false), (devices[1].name.as_str(), true)]);
 
     let mic_label = |devices: &[Device], saved: &Microphone, lid_closed| {
-      let items =
-        menu(None, &s, &list, &[], (devices, saved, lid_closed), (&[], &pick, false), None);
+      let items = menu(None, &s, &list, (devices, saved, lid_closed), (&[], &pick, false), None);
       (mic_menu(items.items()).0.to_owned(), label_of(items.items(), Action::MicNote))
     };
     let system = mic_label(&devices, &Microphone::System, false);
@@ -655,8 +678,7 @@ mod tests {
       assert_eq!(got, (label.to_owned(), note.map(str::to_owned)), "lid closed: {lid_closed}");
     }
 
-    let update =
-      |i: &Item<Action>| matches!(i.action(), Some(Action::Update | Action::CheckUpdates));
+    let update = |i: &Item<Action>| i.action() == Some(&Action::Update);
     assert!(!items.iter().any(update), "a build that doesn't update");
   }
 
@@ -666,17 +688,13 @@ mod tests {
   fn a_mic_not_connected_names_the_one_that_records() {
     use Transport::*;
 
-    let device = |name: &str, default, transport| {
-      let (id, name) = (Some(name.into()), name.into());
-      Device { id, name, default, transport }
-    };
     let wh = device("WH-1000XM5", false, Bluetooth);
     let headphones = Microphone::Device(Choice { id: wh.id.clone(), name: wh.name.clone() });
     let (s, pick) = (Status::default(), Pick::default());
     // The menu's title and note, the submenu's checked item.
     let mics = |devices: &[Device], lid_closed| {
       let mics = (devices, &headphones, lid_closed);
-      let items = menu(None, &s, &[], &[], mics, (&[], &pick, false), None).items().to_vec();
+      let items = menu(None, &s, &[], mics, (&[], &pick, false), None).items().to_vec();
       let (title, sub) = mic_menu(&items);
       let checked = sub.iter().find(|i| i.is_on()).map(|i| i.label().to_owned());
       (title.to_owned(), label_of(&items, Action::MicNote), checked)
@@ -712,23 +730,106 @@ mod tests {
     assert_eq!(mics(&back, false), want);
   }
 
+  /// The models downloaded by the names General shows, the one in use checked and in the menu; the
+  /// chosen one not on disk said so; All Models… last.
+  #[test]
+  fn the_model_menu_switches_the_model() {
+    let s = Status::default();
+    let two = found(&["parakeet-v3", "gigaam-v3"]);
+    let model = |found: &[Found], pick: &Pick| {
+      let items = menu(None, &s, &[], NO_MICS, (found, pick, false), None).items().to_vec();
+      let (title, sub) = model_menu(&items);
+      let sub: Vec<_> =
+        sub.iter().map(|i| (i.action().cloned(), i.label().to_owned(), i.is_on())).collect();
+      (title.to_owned(), sub)
+    };
+
+    let (title, sub) = model(&two, &Pick { active: Some(1), other: None });
+    assert_eq!(title, "GigaAM v3");
+    let want = [
+      (Some(Action::Model("parakeet-v3")), "Parakeet v3".to_owned(), false),
+      (Some(Action::Model("gigaam-v3")), "GigaAM v3".into(), true),
+      (None, String::new(), false),
+      (Some(Action::Models), "All Models…".into(), false),
+    ];
+    assert_eq!(sub, want);
+
+    // The one chosen is gone: the session takes the first, the menu says what was chosen.
+    let gone = Pick { active: Some(0), other: Some(("Whisper Turbo".into(), false)) };
+    let (title, sub) = model(&two, &gone);
+    assert_eq!(title, "Whisper Turbo (not on disk)");
+    let checked: Vec<_> = sub.iter().filter(|i| i.2).map(|i| i.1.as_str()).collect();
+    assert!(checked.is_empty(), "{sub:?}");
+    assert_eq!(sub[2].0, Some(Action::ModelChosen));
+
+    let (title, sub) = model(&[], &Pick::default());
+    assert_eq!(title, "No Model");
+    assert_eq!(sub[0], (Some(Action::NoModels), "No Models Downloaded".into(), false));
+    assert_eq!(sub.last().unwrap().0, Some(Action::Models), "a way to download one");
+  }
+
+  /// A model of someone's own is in the menu by its file's name and picked by wavo's name for it;
+  /// once its file is gone the menu says so, as for one of wavo's.
+  #[test]
+  fn a_custom_model_is_in_the_model_menu() {
+    let home = crate::testing::TempDir::new("menu-custom");
+    let hub = hub::Hub::at(home.path().join("hub"));
+    let gguf = crate::testing::tiny_gguf();
+    let file = crate::testing::custom(&hub, "someone/Custom-GGUF", "custom-Q8_0.gguf", &gguf);
+    let name = "someone/Custom-GGUF/custom-Q8_0.gguf";
+    let model = |hub: &hub::Hub| {
+      let found = crate::engine::downloaded(hub);
+      let pick = Pick::new(hub, Some(name), &found);
+      let s = Status::default();
+      let items = menu(None, &s, &[], NO_MICS, (&found, &pick, false), None).items().to_vec();
+      let (title, sub) = model_menu(&items);
+      let sub: Vec<_> =
+        sub.iter().map(|i| (i.action().cloned(), i.label().to_owned(), i.is_on())).collect();
+      (title.to_owned(), sub)
+    };
+
+    let (title, sub) = model(&hub);
+    assert_eq!(title, "custom-Q8_0");
+    assert_eq!(sub[0], (Some(Action::Model(hub.lookup(name).unwrap().name)), title, true));
+    assert_eq!(hub.lookup(name).unwrap().name, name);
+
+    std::fs::remove_file(file).unwrap();
+    let (title, sub) = model(&hub);
+    assert_eq!(title, "custom-Q8_0 (not on disk)");
+    assert_eq!(sub[0], (Some(Action::ModelChosen), title, false));
+  }
+
+  /// With the keyboard layout's language the layout picks the model: the menu says so, its models
+  /// are no switch, All Models… still opens Models.
+  #[test]
+  fn the_keyboard_layout_picks_the_model() {
+    let (s, two) = (Status::default(), found(&["parakeet-v3", "gigaam-v3"]));
+    let pick = Pick { active: Some(0), other: None };
+    for keyboard in [false, true] {
+      let items = menu(None, &s, &[], NO_MICS, (&two, &pick, keyboard), None).items().to_vec();
+      let (title, sub) = model_menu(&items);
+      let switches: Vec<_> = sub[..2].iter().map(|i| (i.is_enabled(), i.is_on())).collect();
+      let want = match keyboard {
+        true => ("Model by Keyboard Layout", vec![(false, false); 2]),
+        false => ("Parakeet v3", vec![(true, true), (true, false)]),
+      };
+      assert_eq!((title, switches), want);
+
+      assert!(sub.last().unwrap().is_enabled(), "All Models…");
+    }
+  }
+
   /// Record Meeting while none records; while one does, its time, Stop Recording and Pause My
   /// Microphone, and the meeting icon, which only a dictation's beats; its warnings and the
   /// unfinished meetings on top, each within the menu's width.
   #[test]
   fn a_meeting_shows_in_the_menu_and_the_icon() {
-    let pick = Pick::default();
-    let items = |s: &Status, warnings: &[Warning]| {
-      let mics = (&[][..], &Microphone::System, false);
-      menu(None, s, warnings, &[], mics, (&[], &pick, false), None).items().to_vec()
-    };
+    let items = |s: &Status, warnings: &[Warning]| plain(s, warnings, None);
     // The meeting's items: their actions and checks.
     let meeting = |items: &[Item<Action>]| {
-      let ours = |a: &Action| matches!(a, Action::RecordMeeting | Action::StopMeeting);
-      let ours = |i: &&Item<Action>| {
-        i.action()
-          .is_some_and(|a| ours(a) || *a == Action::PauseMic(true) || *a == Action::PauseMic(false))
-      };
+      let ours =
+        |a: &Action| matches!(a, Action::RecordMeeting | Action::StopMeeting | Action::PauseMic(_));
+      let ours = |i: &&Item<Action>| i.action().is_some_and(ours);
       items
         .iter()
         .filter(ours)
@@ -749,18 +850,24 @@ mod tests {
       system: String::new(),
       mic_paused: false,
       warnings: vec![quiet.into()],
+      live: None,
     });
     let list = warnings(&fine, "f5", &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
     assert_eq!(got, [(Warn::Status, "No sound from other apps for 2 minutes", false)]);
     let want = [(Action::StopMeeting, false), (Action::PauseMic(true), false)];
     assert_eq!(meeting(&items(&s, &list)), want);
-    let time = |items: &[Item<Action>]| {
-      let time = items.iter().find(|i| i.action() == Some(&Action::MeetingTime)).unwrap();
-      (time.label().to_owned(), time.is_enabled())
-    };
-    assert_eq!(time(&items(&s, &list)), ("Recording the meeting: 1:05".into(), false));
-    assert_eq!(state(&s), None, "the header has no meeting");
+    // On top, under the warnings: the time, which opens the meeting, then the two.
+    let got = items(&s, &list);
+    assert_eq!(
+      labels(&got[3..6]),
+      [
+        (Some(Action::MeetingTime), "🔴 Recording 1:05".into()),
+        (Some(Action::StopMeeting), "Stop Recording".into()),
+        (Some(Action::PauseMic(true)), "Pause My Microphone".into()),
+      ]
+    );
+    assert_eq!(state(&s), None, "Open Wavo's line has no meeting");
     assert_eq!(icon(&s, &list), Icon::Meeting, "over the warning");
     s.state = Phase::Recording;
     assert_eq!(icon(&s, &list), Icon::Recording, "a dictation's first");
@@ -779,7 +886,6 @@ mod tests {
       "Transcript of Dec 31 23:59 failed…",
       "Transcript of 2026-12-31 23-59-59 failed…",
       "Unfinished meeting from Dec 31 23:59…",
-      "Recording the meeting: 10:02:13",
       "Transcript waits for a download…",
     ];
     for text in longest {
@@ -802,18 +908,14 @@ mod tests {
     assert_eq!(icon(&s, &list), Icon::Warning);
 
     // Transcribed after Stop: a line under Record Meeting; a failed one asks what to do with it.
-    s.meetings = Meetings { transcribing: Some(42), ..Meetings::default() };
+    s.meetings = Meetings { transcribing: Some((PathBuf::new(), 42)), ..Meetings::default() };
     let note = |items: &[Item<Action>]| {
       let note = items.iter().find(|i| i.action() == Some(&Action::MeetingNote));
       note.map(|i| (i.label().to_owned(), i.is_enabled()))
     };
-    assert_eq!(note(&items(&s, &[])), Some(("Transcribing the meeting: 42%".into(), false)));
-    let open = |items: &[Item<Action>]| {
-      items.iter().find(|i| i.action() == Some(&Action::OpenLastMeeting)).unwrap().is_enabled()
-    };
-    assert!(!open(&items(&s, &[])), "no transcript yet");
-    s.meetings.last = Some(PathBuf::from("transcript.md"));
-    assert!(open(&items(&s, &[])));
+    let got = items(&s, &[]);
+    assert_eq!(note(&got), Some(("Transcribing the meeting: 42%".into(), false)));
+    assert_eq!(got[3].action(), Some(&Action::MeetingNote), "under Record Meeting");
     // One whose manifest couldn't be read: its folder's name, no date of 1970.
     let failed = |started_at| Failed {
       dir: PathBuf::from("meetings/2026-12-05 10-00-00"),
@@ -837,38 +939,15 @@ mod tests {
     assert_eq!(got, [(Warn::Waits, "Transcript waits for a download…".into(), true)]);
   }
 
-  /// With the keyboard layout's language, its model is no switch in the menu.
+  /// An update with news shows under Open Wavo and the warnings, over a divider.
   #[test]
-  fn the_keyboard_layout_picks_the_model() {
-    let (s, pick) = (Status::default(), Pick::default());
-    let mics = (&[][..], &Microphone::System, false);
-    for keyboard in [false, true] {
-      let items = menu(None, &s, &[], &[], mics, (&[], &pick, keyboard), None).items().to_vec();
-      let model =
-        items.iter().find(|i| i.label().contains("Model") && !i.label().contains("Unload"));
-      let model = model.unwrap();
-      assert_eq!(model.is_enabled(), !keyboard, "{}", model.label());
-    }
-  }
-
-  /// An update shows under the header and the warnings; Check for Updates… sits above Quit.
-  #[test]
-  fn an_update_shows_under_the_header() {
+  fn an_update_shows_under_open() {
     let s = Status::default();
-    let pick = Pick::default();
-    let items = |state: State| {
-      let mics = (&[][..], &Microphone::System, false);
-      let items =
-        menu(None, &s, &[], &[], mics, (&[], &pick, false), Some(&state)).items().to_vec();
-      items.into_iter().map(|i| (i.action().cloned(), i.label().to_owned())).collect::<Vec<_>>()
-    };
-    let idle = items(State::Idle);
-    let ids: Vec<_> = idle[idle.len() - 4..].iter().map(|(a, _)| a.clone()).collect();
-    assert_eq!(ids, [Some(Action::Settings), Some(Action::CheckUpdates), None, Some(Action::Quit)]);
-    assert_eq!(idle[idle.len() - 3].1, "Check for Updates…");
-    assert!(!idle.iter().any(|(a, _)| *a == Some(Action::Update)), "no news");
-    let available = items(State::Available(Release::test("1.2.0")));
+    let idle = labels(&plain(&s, &[], Some(&State::Idle)));
+    assert!(!idle.iter().any(|i| i.0 == Some(Action::Update)));
+    let available = labels(&plain(&s, &[], Some(&State::Available(Release::test("1.2.0")))));
     assert_eq!(available[1], (Some(Action::Update), "Update Available: v1.2.0…".into()));
+    assert_eq!(available[2], (None, String::new()));
   }
 
   #[test]
@@ -881,10 +960,76 @@ mod tests {
     assert_eq!(label(State::Restarting(r())).unwrap(), "Restarting to Update…");
     assert_eq!(label(State::Failed(None, "offline".into())).unwrap(), "Update Failed…");
     assert_eq!(label(State::Relaunched("the swap failed".into())).unwrap(), "Update Failed…");
+  }
 
-    let check = |s: State| check_item(&s).label().to_owned();
-    assert_eq!(check(State::Idle), "Check for Updates…");
-    assert_eq!(check(State::Checking), "Checking for Updates…");
-    assert_eq!(check(State::Available(r())), "Check for Updates…");
+  /// The menu as nimbo draws a context menu, its submenus' items under their labels: the tray's
+  /// own is the OS's, which no harness draws.
+  struct Drawn(Menu<Action>);
+
+  impl nimbo::App for Drawn {
+    fn view(&mut self, ui: &mut Ui) {
+      let id = Id::of("tray");
+      let at = (!ui.menu_open(id)).then(|| Point::new(12.0, 12.0));
+      let menu = self.0.clone();
+      ui.col(Style::new().w(grow()).h(grow()).bg(ui.theme().bg()), |ui| {
+        _ = ui.context_menu_at(id, at, || menu)
+      });
+    }
+  }
+
+  /// Idle, a meeting recording with its microphone paused, and a transcript going after the
+  /// warnings and an update, in both looks; with `WAVO_SHOTS` set (`make shots`), written there
+  /// as `tray-*.png`.
+  #[test]
+  fn every_state_renders_as_a_drawn_menu() {
+    let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+    let two = found(&["parakeet-v3", "gigaam-v3"]);
+    let pick = Pick { active: Some(0), other: None };
+    let devices = [
+      device("MacBook Pro Microphone", true, Transport::BuiltIn),
+      device("USB Mic", false, Transport::Usb),
+    ];
+    let usb = Microphone::Device(Choice { id: devices[1].id.clone(), name: "USB Mic".into() });
+    let gone = [devices[0].clone()];
+    for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+      let mut h = Harness::new(Drawn(Menu::default()), nimbo::Size::new(340.0, 680.0), 2.0);
+      crate::testing::shots_locale(&mut h);
+      h.event(Event::Appearance(appearance));
+      // Made once the harness has set the language.
+      let last = Last { text: "hello".into(), outcome: Outcome::Done, ..Last::default() };
+      let mut s = Status { last: Some(last), ..Status::default() };
+      let mics = (&devices[..], &Microphone::Automatic, false);
+      let idle = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
+      s.meeting = Some(MeetingStatus {
+        began: Instant::now() - Duration::from_secs(12 * 60 + 5),
+        dir: PathBuf::new(),
+        mic: "MacBook Pro Microphone".into(),
+        system: String::new(),
+        mic_paused: true,
+        warnings: Vec::new(),
+        live: None,
+      });
+      let mics = (&devices[..], &usb, false);
+      let meeting = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
+      s.meeting = None;
+      s.meetings.transcribing = Some((PathBuf::new(), 40));
+      s.no_model = Some(NoModel::Gone { model: "Whisper Turbo".into() });
+      let list = warnings(&System::default(), "f5", &s);
+      let gone_pick = Pick { active: Some(0), other: Some(("Whisper Turbo".into(), false)) };
+      let update = State::Available(Release::test("1.2.0"));
+      s.state = Phase::Transcribing;
+      let (mics, models) = ((&gone[..], &usb, false), (&two[..], &gone_pick, false));
+      let busy = menu(Some("⌥Space"), &s, &list, mics, models, Some(&update));
+      for (name, menu) in [("idle", idle), ("meeting", meeting), ("warnings", busy)] {
+        h.app_mut().0 = menu;
+        h.frame();
+        h.frame();
+        assert!(h.rect(Id::of("tray").key("menu")).is_some(), "{name} {look}: drawn");
+        if let Some(dir) = &dir {
+          std::fs::create_dir_all(dir).unwrap();
+          h.shot(&dir.join(format!("tray-{name}-{look}.png"))).unwrap();
+        }
+      }
+    }
   }
 }
