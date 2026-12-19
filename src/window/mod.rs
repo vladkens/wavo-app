@@ -414,9 +414,19 @@ impl Wavo {
 
   /// Dictations go to the model: it is the Model, or a keyboard layout's language's.
   fn dictates(&self, m: &ModelInfo) -> bool {
+    self.active().is_some_and(|f| f.0.name == m.name) || self.keyboard_row(m)
+  }
+
+  /// A keyboard layout's language's row names the model.
+  fn keyboard_row(&self, m: &ModelInfo) -> bool {
     let keyboard = self.settings.follows_keyboard().then_some(&self.settings.keyboard_models);
-    let row = keyboard.is_some_and(|rows| rows.values().flatten().any(|v| models::names(v, m)));
-    self.active().is_some_and(|f| f.0.name == m.name) || row
+    keyboard.is_some_and(|rows| rows.values().flatten().any(|v| models::names(v, m)))
+  }
+
+  /// The model dictates as chosen: one transcribing in place of a chosen one gone can be chosen.
+  fn chosen_in_use(&self, m: &ModelInfo) -> bool {
+    let active = self.active().is_some_and(|f| f.0.name == m.name) && self.pick.gone().is_none();
+    active || self.keyboard_row(m)
   }
 
   /// Some model transcribes: the chosen one, or the first downloaded in its place.

@@ -50,6 +50,7 @@ use crate::meeting::{self, Chunk, Failed, Manifest, Meeting, Transcribing, Unfin
 use crate::meeting_text::{Options, Part};
 use crate::mic_start::{SlowStart, Start};
 use crate::settings::{self, Activation, Settings, language_name};
+use crate::window::pretty;
 use crate::{cleanup, system_audio};
 
 /// The microphone stays open at least this long after the stop, for the end of a word the key-up
@@ -1256,14 +1257,14 @@ impl<O: TextOutput> Controller<O> {
         let note = chosen.map(|c| {
           t!(
             "{chosen} is not on disk: {model} transcribes instead",
-            chosen = label(&c),
-            model = label(info.name)
+            chosen = shown(&c),
+            model = shown(info.name)
           )
         });
         (self.model_error, self.model_fallback) = (None, note);
         return Ok((self.found_model(path), Some(info)));
       }
-      (None, Some(chosen)) => NoModel::Gone { model: label(&chosen) },
+      (None, Some(chosen)) => NoModel::Gone { model: shown(&chosen) },
       (None, None) => NoModel::NoneDownloaded,
     };
 
@@ -2270,7 +2271,7 @@ impl<O: TextOutput> Controller<O> {
   fn again_engine(&mut self, model: Option<&str>) -> Result<&Loaded> {
     let Some(choice) = model else { return Ok(self.engine()?) };
     let Ok(path) = self.config.hub.resolve(choice) else {
-      bail!("{} is not on disk", label(choice));
+      bail!("{} is not on disk", shown(choice));
     };
 
     if self.check_model().is_ok_and(|(dictations, _)| dictations == path) {
@@ -2575,15 +2576,21 @@ pub fn label(choice: &str) -> String {
   wavo.map_or_else(|| file.to_owned(), |m| m.name.to_owned())
 }
 
-/// The model an engine loaded, as [label] calls it: by wavo's `info`, else its file's `name`.
-fn loaded_label(info: Option<&ModelInfo>, name: &str) -> String {
-  info.map_or_else(|| name.to_owned(), |m| label(m.name))
+/// A model choice's name to read, as the window and the menu say it: [pretty] where wavo knows
+/// it (`Parakeet v3`), else its [label].
+pub fn shown(choice: &str) -> String {
+  hub::lookup(&label(choice)).map_or_else(|_| label(choice), pretty)
 }
 
-/// `parakeet-v2 understands English only`, for a model meant for one language.
+/// The model an engine loaded, to read: by wavo's `info`, else its file's `name`.
+fn loaded_label(info: Option<&ModelInfo>, name: &str) -> String {
+  info.map_or_else(|| name.to_owned(), pretty)
+}
+
+/// `Parakeet v2 understands English only`, for a model meant for one language.
 fn understands_only(info: &ModelInfo) -> Option<String> {
   let [code] = info.langs else { return None };
-  let model = label(info.name);
+  let model = pretty(info);
   Some(t!("{model} understands {lang} only", model, lang = language_name(code)))
 }
 
@@ -3469,7 +3476,7 @@ mod tests {
     assert_eq!(entry.model.as_deref().map(label).as_deref(), Some("parakeet-v3"));
     let gone = Request::Retranscribe(id, Some("whisper-tiny".into()));
     let refused = s.handle.request(gone).unwrap_err();
-    assert!(refused.contains("whisper-tiny is not on disk"), "{refused}");
+    assert!(refused.contains("Whisper Tiny is not on disk"), "{refused}");
   }
 
   /// A model picked for a transcription again that fails to load is the one the error names, not
@@ -3483,7 +3490,7 @@ mod tests {
     let id = s.add_entry(1_000, "текст", &loud(1.0));
     assert_eq!(s.retranscribed(id, Some("gigaam-v3")).text, "текст");
     let error = s.update_where("the error", |u| u.status.error.is_some()).status.error.unwrap();
-    let name = |m: &str| label(m);
+    let name = |m: &str| shown(m);
     assert!(error.contains(&name("gigaam-v3")), "{error}");
     assert!(!error.contains(&name("parakeet-v3")), "{error}");
   }
@@ -4036,9 +4043,12 @@ mod tests {
     assert_eq!(label("/models/broken.gguf"), "broken");
     assert_eq!(label("gigaam-v3-e2e-rnnt-Q8_0"), "gigaam-v3");
     assert_eq!(label("/hub/parakeet-tdt-0.6b-v3-uk-Q8_0.gguf"), "parakeet-uk");
+    // To read, as the menu's warnings say it (#100).
+    assert_eq!(shown("gigaam-v3-e2e-rnnt-Q8_0"), "GigaAM v3");
+    assert_eq!(shown("/models/broken.gguf"), "broken");
     assert_eq!(label("alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf"), "GigaAM-Dev-Q8_0");
     let note = |name| understands_only(hub::lookup(name).unwrap());
-    let v2 = "parakeet-v2 understands English only";
+    let v2 = "Parakeet v2 understands English only";
     assert_eq!(note("parakeet-v2").as_deref(), Some(v2));
     assert_eq!(note("parakeet-v3"), None);
   }
