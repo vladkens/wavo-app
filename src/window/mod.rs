@@ -419,6 +419,11 @@ impl Wavo {
     self.active().is_some_and(|f| f.0.name == m.name) || row
   }
 
+  /// The model dictates as chosen: one transcribing in place of a chosen one gone can be chosen.
+  fn chosen_in_use(&self, m: &ModelInfo) -> bool {
+    self.dictates(m) && self.pick.gone().is_none()
+  }
+
   /// Some model transcribes: the chosen one, or the first downloaded in its place.
   fn transcribes(&self) -> bool {
     self.pick.active.is_some() || self.pick.other.as_ref().is_some_and(|o| o.1)
