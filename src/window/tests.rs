@@ -3192,7 +3192,8 @@ fn the_list_foot_has_the_totals_and_the_lists_actions() {
   h.click_menu_item("Export All Dictations…");
   h.frame();
   let panel = h.file_dialog(&[home.dir.path().join("out.zip")]).expect("the save panel");
-  assert_eq!(panel.get_dir(), Some(nimbo::paths::downloads().as_deref().unwrap()));
+  // Downloads, where there is one: a CI runner has none.
+  assert_eq!(panel.get_dir(), nimbo::paths::downloads().as_deref());
   h.frame();
   assert_eq!(fake.log().exported, [home.dir.path().join("out.zip")]);
 
