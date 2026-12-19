@@ -81,7 +81,7 @@ const SHORT_MONTHS: [Localized; 12] = [
   t!("Feb"),
   t!("Mar"),
   t!("Apr"),
-  t!("May"),
+  t!(context = "short month", "May"),
   t!("Jun"),
   t!("Jul"),
   t!("Aug"),

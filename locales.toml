@@ -9,30 +9,19 @@ source = "en"
 # pl, ru, uk: one, few, many
 
 [" · {n} recording not copied"]
-de = [" · {n} Aufnahme nicht kopiert", " · {n} Aufnahmen nicht kopiert"]
-es = [" · {n} grabación no copiada", " · {n} grabaciones no copiadas"]
-fr = [" · {n} enregistrement non copié", " · {n} enregistrements non copiés"]
-it = [" · {n} registrazione non copiata", " · {n} registrazioni non copiate"]
-ja = [" · {n}件の録音はコピーされませんでした"]
-ko = [" · 녹음 {n}개 복사 안 됨"]
-pl = [
-  " · nie skopiowano {n} nagrania",
-  " · nie skopiowano {n} nagrań",
-  " · nie skopiowano {n} nagrań",
-]
-pt-BR = [" · {n} gravação não copiada", " · {n} gravações não copiadas"]
-ru = [
-  " · {n} запись не скопирована",
-  " · {n} записи не скопированы",
-  " · {n} записей не скопировано",
-]
-tr = [" · {n} kayıt kopyalanmadı", " · {n} kayıt kopyalanmadı"]
-uk = [
-  " · {n} запис не скопійовано",
-  " · {n} записи не скопійовано",
-  " · {n} записів не скопійовано",
-]
-zh-Hans = [" · {n} 段录音未拷贝"]
+en = { one = " · {n} recording not copied", other = " · {n} recordings not copied" }
+de = { one = " · {n} Aufnahme nicht kopiert", other = " · {n} Aufnahmen nicht kopiert" }
+es = { one = " · {n} grabación no copiada", other = " · {n} grabaciones no copiadas" }
+fr = { one = " · {n} enregistrement non copié", other = " · {n} enregistrements non copiés" }
+it = { one = " · {n} registrazione non copiata", other = " · {n} registrazioni non copiate" }
+ja = " · {n}件の録音はコピーされませんでした"
+ko = " · 녹음 {n}개 복사 안 됨"
+pl = { one = " · nie skopiowano {n} nagrania", few = " · nie skopiowano {n} nagrań", many = " · nie skopiowano {n} nagrań" }
+pt-BR = { one = " · {n} gravação não copiada", other = " · {n} gravações não copiadas" }
+ru = { one = " · {n} запись не скопирована", few = " · {n} записи не скопированы", many = " · {n} записей не скопировано" }
+tr = { one = " · {n} kayıt kopyalanmadı", other = " · {n} kayıt kopyalanmadı" }
+uk = { one = " · {n} запис не скопійовано", few = " · {n} записи не скопійовано", many = " · {n} записів не скопійовано" }
+zh-Hans = " · {n} 段录音未拷贝"
 
 [" · {rate} MB/s"]
 de = " · {rate} MB/s"
@@ -331,18 +320,19 @@ uk = "Додати модель…"
 zh-Hans = "添加模型…"
 
 ["Added {n} dictation"]
-de = ["{n} Diktat hinzugefügt", "{n} Diktate hinzugefügt"]
-es = ["Se añadió {n} dictado", "Se añadieron {n} dictados"]
-fr = ["{n} dictée ajoutée", "{n} dictées ajoutées"]
-it = ["Aggiunta {n} dettatura", "Aggiunte {n} dettature"]
-ja = ["{n}件の音声入力を追加しました"]
-ko = ["받아쓰기 {n}개 추가됨"]
-pl = ["Dodano {n} dyktowanie", "Dodano {n} dyktowania", "Dodano {n} dyktowań"]
-pt-BR = ["{n} ditado adicionado", "{n} ditados adicionados"]
-ru = ["Добавлена {n} диктовка", "Добавлены {n} диктовки", "Добавлено {n} диктовок"]
-tr = ["{n} dikte eklendi", "{n} dikte eklendi"]
-uk = ["Додано {n} диктування", "Додано {n} диктування", "Додано {n} диктувань"]
-zh-Hans = ["已添加 {n} 条听写"]
+en = { one = "Added {n} dictation", other = "Added {n} dictations" }
+de = { one = "{n} Diktat hinzugefügt", other = "{n} Diktate hinzugefügt" }
+es = { one = "Se añadió {n} dictado", other = "Se añadieron {n} dictados" }
+fr = { one = "{n} dictée ajoutée", other = "{n} dictées ajoutées" }
+it = { one = "Aggiunta {n} dettatura", other = "Aggiunte {n} dettature" }
+ja = "{n}件の音声入力を追加しました"
+ko = "받아쓰기 {n}개 추가됨"
+pl = { one = "Dodano {n} dyktowanie", few = "Dodano {n} dyktowania", many = "Dodano {n} dyktowań" }
+pt-BR = { one = "{n} ditado adicionado", other = "{n} ditados adicionados" }
+ru = { one = "Добавлена {n} диктовка", few = "Добавлены {n} диктовки", many = "Добавлено {n} диктовок" }
+tr = { one = "{n} dikte eklendi", other = "{n} dikte eklendi" }
+uk = { one = "Додано {n} диктування", few = "Додано {n} диктування", many = "Додано {n} диктувань" }
+zh-Hans = "已添加 {n} 条听写"
 
 ["Advanced"]
 de = "Erweitert"
@@ -2030,48 +2020,19 @@ uk = "Видалити всі диктування…"
 zh-Hans = "删除所有听写…"
 
 ["Delete all {count} dictations and their recordings?"]
-de = [
-  "{count} Diktat und seine Aufnahme löschen?",
-  "Alle {count} Diktate und ihre Aufnahmen löschen?",
-]
-es = [
-  "¿Eliminar los {count} dictados y sus grabaciones?",
-  "¿Eliminar los {count} dictados y sus grabaciones?",
-]
-fr = [
-  "Supprimer {count} dictée et son enregistrement ?",
-  "Supprimer les {count} dictées et leurs enregistrements ?",
-]
-it = [
-  "Eliminare {count} dettatura e la sua registrazione?",
-  "Eliminare tutte le {count} dettature e le loro registrazioni?",
-]
-ja = ["{count}件の音声入力とその録音をすべて削除しますか？"]
-ko = ["받아쓰기 {count}개와 녹음을 모두 삭제하시겠습니까?"]
-pl = [
-  "Usunąć {count} dyktowanie i jego nagranie?",
-  "Usunąć wszystkie {count} dyktowania i ich nagrania?",
-  "Usunąć wszystkie {count} dyktowań i ich nagrania?",
-]
-pt-BR = [
-  "Apagar todos os {count} ditados e suas gravações?",
-  "Apagar todos os {count} ditados e suas gravações?",
-]
-ru = [
-  "Удалить все {count} диктовку и их записи?",
-  "Удалить все {count} диктовки и их записи?",
-  "Удалить все {count} диктовок и их записи?",
-]
-tr = [
-  "{count} diktenin tümü ve kayıtları silinsin mi?",
-  "{count} diktenin tümü ve kayıtları silinsin mi?",
-]
-uk = [
-  "Видалити всі {count} диктування та їхні записи?",
-  "Видалити всі {count} диктування та їхні записи?",
-  "Видалити всі {count} диктувань та їхні записи?",
-]
-zh-Hans = ["要删除全部 {count} 条听写及其录音吗？"]
+en = { one = "Delete all {count} dictations and their recordings?", other = "Delete all {count} dictations and their recordings?" }
+de = { one = "{count} Diktat und seine Aufnahme löschen?", other = "Alle {count} Diktate und ihre Aufnahmen löschen?" }
+es = { one = "¿Eliminar los {count} dictados y sus grabaciones?", other = "¿Eliminar los {count} dictados y sus grabaciones?" }
+fr = { one = "Supprimer {count} dictée et son enregistrement ?", other = "Supprimer les {count} dictées et leurs enregistrements ?" }
+it = { one = "Eliminare {count} dettatura e la sua registrazione?", other = "Eliminare tutte le {count} dettature e le loro registrazioni?" }
+ja = "{count}件の音声入力とその録音をすべて削除しますか？"
+ko = "받아쓰기 {count}개와 녹음을 모두 삭제하시겠습니까?"
+pl = { one = "Usunąć {count} dyktowanie i jego nagranie?", few = "Usunąć wszystkie {count} dyktowania i ich nagrania?", many = "Usunąć wszystkie {count} dyktowań i ich nagrania?" }
+pt-BR = { one = "Apagar todos os {count} ditados e suas gravações?", other = "Apagar todos os {count} ditados e suas gravações?" }
+ru = { one = "Удалить все {count} диктовку и их записи?", few = "Удалить все {count} диктовки и их записи?", many = "Удалить все {count} диктовок и их записи?" }
+tr = { one = "{count} diktenin tümü ve kayıtları silinsin mi?", other = "{count} diktenin tümü ve kayıtları silinsin mi?" }
+uk = { one = "Видалити всі {count} диктування та їхні записи?", few = "Видалити всі {count} диктування та їхні записи?", many = "Видалити всі {count} диктувань та їхні записи?" }
+zh-Hans = "要删除全部 {count} 条听写及其录音吗？"
 
 ["Delete this dictation?"]
 de = "Dieses Diktat löschen?"
@@ -2102,44 +2063,34 @@ uk = "Видалити цю зустріч?"
 zh-Hans = "要删除这个会议吗？"
 
 ["Delete {count} meeting?"]
-de = ["{count} Meeting löschen?", "{count} Meetings löschen?"]
-es = ["¿Eliminar {count} reunión?", "¿Eliminar {count} reuniones?"]
-fr = ["Supprimer {count} réunion ?", "Supprimer {count} réunions ?"]
-it = ["Eliminare {count} riunione?", "Eliminare {count} riunioni?"]
-ja = ["{count}件の会議を削除しますか？"]
-ko = ["회의 {count}개를 삭제하시겠습니까?"]
-pl = ["Usunąć {count} spotkanie?", "Usunąć {count} spotkania?", "Usunąć {count} spotkań?"]
-pt-BR = ["Apagar {count} reunião?", "Apagar {count} reuniões?"]
-ru = ["Удалить {count} встречу?", "Удалить {count} встречи?", "Удалить {count} встреч?"]
-tr = ["{count} toplantı silinsin mi?", "{count} toplantı silinsin mi?"]
-uk = ["Видалити {count} зустріч?", "Видалити {count} зустрічі?", "Видалити {count} зустрічей?"]
-zh-Hans = ["要删除 {count} 个会议吗？"]
+en = { one = "Delete {count} meeting?", other = "Delete {count} meetings?" }
+de = { one = "{count} Meeting löschen?", other = "{count} Meetings löschen?" }
+es = { one = "¿Eliminar {count} reunión?", other = "¿Eliminar {count} reuniones?" }
+fr = { one = "Supprimer {count} réunion ?", other = "Supprimer {count} réunions ?" }
+it = { one = "Eliminare {count} riunione?", other = "Eliminare {count} riunioni?" }
+ja = "{count}件の会議を削除しますか？"
+ko = "회의 {count}개를 삭제하시겠습니까?"
+pl = { one = "Usunąć {count} spotkanie?", few = "Usunąć {count} spotkania?", many = "Usunąć {count} spotkań?" }
+pt-BR = { one = "Apagar {count} reunião?", other = "Apagar {count} reuniões?" }
+ru = { one = "Удалить {count} встречу?", few = "Удалить {count} встречи?", many = "Удалить {count} встреч?" }
+tr = { one = "{count} toplantı silinsin mi?", other = "{count} toplantı silinsin mi?" }
+uk = { one = "Видалити {count} зустріч?", few = "Видалити {count} зустрічі?", many = "Видалити {count} зустрічей?" }
+zh-Hans = "要删除 {count} 个会议吗？"
 
 ["Delete {count} Saved Dictation…"]
-de = ["{count} gespeichertes Diktat löschen…", "{count} gespeicherte Diktate löschen…"]
-es = ["Eliminar {count} dictado guardado…", "Eliminar {count} dictados guardados…"]
-fr = ["Supprimer {count} dictée sauvegardée…", "Supprimer {count} dictées sauvegardées…"]
-it = ["Elimina {count} dettatura salvata…", "Elimina {count} dettature salvate…"]
-ja = ["保存された音声入力{count}件を削除…"]
-ko = ["저장된 받아쓰기 {count}개 삭제…"]
-pl = [
-  "Usuń {count} zapisane dyktowanie…",
-  "Usuń {count} zapisane dyktowania…",
-  "Usuń {count} zapisanych dyktowań…",
-]
-pt-BR = ["Apagar {count} Ditado Salvo…", "Apagar {count} Ditados Salvos…"]
-ru = [
-  "Удалить {count} сохранённую диктовку…",
-  "Удалить {count} сохранённые диктовки…",
-  "Удалить {count} сохранённых диктовок…",
-]
-tr = ["Kayıtlı {count} dikteyi sil…", "Kayıtlı {count} dikteyi sil…"]
-uk = [
-  "Видалити {count} збережене диктування…",
-  "Видалити {count} збережені диктування…",
-  "Видалити {count} збережених диктувань…",
-]
-zh-Hans = ["删除 {count} 条已保存的听写…"]
+en = { one = "Delete {count} Saved Dictation…", other = "Delete {count} Saved Dictations…" }
+de = { one = "{count} gespeichertes Diktat löschen…", other = "{count} gespeicherte Diktate löschen…" }
+es = { one = "Eliminar {count} dictado guardado…", other = "Eliminar {count} dictados guardados…" }
+fr = { one = "Supprimer {count} dictée sauvegardée…", other = "Supprimer {count} dictées sauvegardées…" }
+it = { one = "Elimina {count} dettatura salvata…", other = "Elimina {count} dettature salvate…" }
+ja = "保存された音声入力{count}件を削除…"
+ko = "저장된 받아쓰기 {count}개 삭제…"
+pl = { one = "Usuń {count} zapisane dyktowanie…", few = "Usuń {count} zapisane dyktowania…", many = "Usuń {count} zapisanych dyktowań…" }
+pt-BR = { one = "Apagar {count} Ditado Salvo…", other = "Apagar {count} Ditados Salvos…" }
+ru = { one = "Удалить {count} сохранённую диктовку…", few = "Удалить {count} сохранённые диктовки…", many = "Удалить {count} сохранённых диктовок…" }
+tr = { one = "Kayıtlı {count} dikteyi sil…", other = "Kayıtlı {count} dikteyi sil…" }
+uk = { one = "Видалити {count} збережене диктування…", few = "Видалити {count} збережені диктування…", many = "Видалити {count} збережених диктувань…" }
+zh-Hans = "删除 {count} 条已保存的听写…"
 
 ["Delete {model}?"]
 de = "{model} löschen?"
@@ -2156,46 +2107,49 @@ uk = "Видалити {model}?"
 zh-Hans = "要删除 {model} 吗？"
 
 ["Delete {n} dictation?"]
-de = ["{n} Diktat löschen?", "{n} Diktate löschen?"]
-es = ["¿Eliminar {n} dictado?", "¿Eliminar {n} dictados?"]
-fr = ["Supprimer {n} dictée ?", "Supprimer {n} dictées ?"]
-it = ["Eliminare {n} dettatura?", "Eliminare {n} dettature?"]
-ja = ["{n}件の音声入力を削除しますか？"]
-ko = ["받아쓰기 {n}개를 삭제하시겠습니까?"]
-pl = ["Usunąć {n} dyktowanie?", "Usunąć {n} dyktowania?", "Usunąć {n} dyktowań?"]
-pt-BR = ["Apagar {n} ditado?", "Apagar {n} ditados?"]
-ru = ["Удалить {n} диктовку?", "Удалить {n} диктовки?", "Удалить {n} диктовок?"]
-tr = ["{n} dikte silinsin mi?", "{n} dikte silinsin mi?"]
-uk = ["Видалити {n} диктування?", "Видалити {n} диктування?", "Видалити {n} диктувань?"]
-zh-Hans = ["要删除 {n} 条听写吗？"]
+en = { one = "Delete {n} dictation?", other = "Delete {n} dictations?" }
+de = { one = "{n} Diktat löschen?", other = "{n} Diktate löschen?" }
+es = { one = "¿Eliminar {n} dictado?", other = "¿Eliminar {n} dictados?" }
+fr = { one = "Supprimer {n} dictée ?", other = "Supprimer {n} dictées ?" }
+it = { one = "Eliminare {n} dettatura?", other = "Eliminare {n} dettature?" }
+ja = "{n}件の音声入力を削除しますか？"
+ko = "받아쓰기 {n}개를 삭제하시겠습니까?"
+pl = { one = "Usunąć {n} dyktowanie?", few = "Usunąć {n} dyktowania?", many = "Usunąć {n} dyktowań?" }
+pt-BR = { one = "Apagar {n} ditado?", other = "Apagar {n} ditados?" }
+ru = { one = "Удалить {n} диктовку?", few = "Удалить {n} диктовки?", many = "Удалить {n} диктовок?" }
+tr = { one = "{n} dikte silinsin mi?", other = "{n} dikte silinsin mi?" }
+uk = { one = "Видалити {n} диктування?", few = "Видалити {n} диктування?", many = "Видалити {n} диктувань?" }
+zh-Hans = "要删除 {n} 条听写吗？"
 
 ["Delete {n} model?"]
-de = ["{n} Modell löschen?", "{n} Modelle löschen?"]
-es = ["¿Eliminar {n} modelo?", "¿Eliminar {n} modelos?"]
-fr = ["Supprimer {n} modèle ?", "Supprimer {n} modèles ?"]
-it = ["Eliminare {n} modello?", "Eliminare {n} modelli?"]
-ja = ["{n}個のモデルを削除しますか？"]
-ko = ["모델 {n}개를 삭제하시겠습니까?"]
-pl = ["Usunąć {n} model?", "Usunąć {n} modele?", "Usunąć {n} modeli?"]
-pt-BR = ["Apagar {n} modelo?", "Apagar {n} modelos?"]
-ru = ["Удалить {n} модель?", "Удалить {n} модели?", "Удалить {n} моделей?"]
-tr = ["{n} model silinsin mi?", "{n} model silinsin mi?"]
-uk = ["Видалити {n} модель?", "Видалити {n} моделі?", "Видалити {n} моделей?"]
-zh-Hans = ["要删除 {n} 个模型吗？"]
+en = { one = "Delete {n} model?", other = "Delete {n} models?" }
+de = { one = "{n} Modell löschen?", other = "{n} Modelle löschen?" }
+es = { one = "¿Eliminar {n} modelo?", other = "¿Eliminar {n} modelos?" }
+fr = { one = "Supprimer {n} modèle ?", other = "Supprimer {n} modèles ?" }
+it = { one = "Eliminare {n} modello?", other = "Eliminare {n} modelli?" }
+ja = "{n}個のモデルを削除しますか？"
+ko = "모델 {n}개를 삭제하시겠습니까?"
+pl = { one = "Usunąć {n} model?", few = "Usunąć {n} modele?", many = "Usunąć {n} modeli?" }
+pt-BR = { one = "Apagar {n} modelo?", other = "Apagar {n} modelos?" }
+ru = { one = "Удалить {n} модель?", few = "Удалить {n} модели?", many = "Удалить {n} моделей?" }
+tr = { one = "{n} model silinsin mi?", other = "{n} model silinsin mi?" }
+uk = { one = "Видалити {n} модель?", few = "Видалити {n} моделі?", many = "Видалити {n} моделей?" }
+zh-Hans = "要删除 {n} 个模型吗？"
 
 ["Delete {n} Model…"]
-de = ["{n} Modell löschen…", "{n} Modelle löschen…"]
-es = ["Eliminar {n} modelo…", "Eliminar {n} modelos…"]
-fr = ["Supprimer {n} modèle…", "Supprimer {n} modèles…"]
-it = ["Elimina {n} modello…", "Elimina {n} modelli…"]
-ja = ["{n}個のモデルを削除…"]
-ko = ["모델 {n}개 삭제…"]
-pl = ["Usuń {n} model…", "Usuń {n} modele…", "Usuń {n} modeli…"]
-pt-BR = ["Apagar {n} Modelo…", "Apagar {n} Modelos…"]
-ru = ["Удалить {n} модель…", "Удалить {n} модели…", "Удалить {n} моделей…"]
-tr = ["{n} modeli sil…", "{n} modeli sil…"]
-uk = ["Видалити {n} модель…", "Видалити {n} моделі…", "Видалити {n} моделей…"]
-zh-Hans = ["删除 {n} 个模型…"]
+en = { one = "Delete {n} Model…", other = "Delete {n} Models…" }
+de = { one = "{n} Modell löschen…", other = "{n} Modelle löschen…" }
+es = { one = "Eliminar {n} modelo…", other = "Eliminar {n} modelos…" }
+fr = { one = "Supprimer {n} modèle…", other = "Supprimer {n} modèles…" }
+it = { one = "Elimina {n} modello…", other = "Elimina {n} modelli…" }
+ja = "{n}個のモデルを削除…"
+ko = "모델 {n}개 삭제…"
+pl = { one = "Usuń {n} model…", few = "Usuń {n} modele…", many = "Usuń {n} modeli…" }
+pt-BR = { one = "Apagar {n} Modelo…", other = "Apagar {n} Modelos…" }
+ru = { one = "Удалить {n} модель…", few = "Удалить {n} модели…", many = "Удалить {n} моделей…" }
+tr = { one = "{n} modeli sil…", other = "{n} modeli sil…" }
+uk = { one = "Видалити {n} модель…", few = "Видалити {n} моделі…", many = "Видалити {n} моделей…" }
+zh-Hans = "删除 {n} 个模型…"
 
 ["Delete…"]
 de = "Löschen…"
@@ -2394,18 +2348,19 @@ uk = "Завантажити ще…"
 zh-Hans = "下载更多…"
 
 ["Download {n} Model"]
-de = ["{n} Modell laden", "{n} Modelle laden"]
-es = ["Descargar {n} modelo", "Descargar {n} modelos"]
-fr = ["Télécharger {n} modèle", "Télécharger {n} modèles"]
-it = ["Scarica {n} modello", "Scarica {n} modelli"]
-ja = ["{n}個のモデルをダウンロード"]
-ko = ["모델 {n}개 다운로드"]
-pl = ["Pobierz {n} model", "Pobierz {n} modele", "Pobierz {n} modeli"]
-pt-BR = ["Baixar {n} Modelo", "Baixar {n} Modelos"]
-ru = ["Загрузить {n} модель", "Загрузить {n} модели", "Загрузить {n} моделей"]
-tr = ["{n} modeli indir", "{n} modeli indir"]
-uk = ["Завантажити {n} модель", "Завантажити {n} моделі", "Завантажити {n} моделей"]
-zh-Hans = ["下载 {n} 个模型"]
+en = { one = "Download {n} Model", other = "Download {n} Models" }
+de = { one = "{n} Modell laden", other = "{n} Modelle laden" }
+es = { one = "Descargar {n} modelo", other = "Descargar {n} modelos" }
+fr = { one = "Télécharger {n} modèle", other = "Télécharger {n} modèles" }
+it = { one = "Scarica {n} modello", other = "Scarica {n} modelli" }
+ja = "{n}個のモデルをダウンロード"
+ko = "모델 {n}개 다운로드"
+pl = { one = "Pobierz {n} model", few = "Pobierz {n} modele", many = "Pobierz {n} modeli" }
+pt-BR = { one = "Baixar {n} Modelo", other = "Baixar {n} Modelos" }
+ru = { one = "Загрузить {n} модель", few = "Загрузить {n} модели", many = "Загрузить {n} моделей" }
+tr = { one = "{n} modeli indir", other = "{n} modeli indir" }
+uk = { one = "Завантажити {n} модель", few = "Завантажити {n} моделі", many = "Завантажити {n} моделей" }
+zh-Hans = "下载 {n} 个模型"
 
 ["Downloading the update…"]
 de = "Update wird geladen…"
@@ -3967,6 +3922,20 @@ pt-BR = "maio"
 ru = "мая"
 tr = "Mayıs"
 uk = "травня"
+zh-Hans = "5月"
+
+["May"."short month"]
+de = "Mai"
+es = "may"
+fr = "mai"
+it = "mag"
+ja = "5月"
+ko = "5월"
+pl = "maj"
+pt-BR = "mai."
+ru = "мая"
+tr = "May"
+uk = "трав."
 zh-Hans = "5月"
 
 ["Me"]
@@ -6261,18 +6230,19 @@ uk = "Зупинити завантаження"
 zh-Hans = "停止下载"
 
 ["Stop {n} Download"]
-de = ["{n} Download stoppen", "{n} Downloads stoppen"]
-es = ["Detener {n} descarga", "Detener {n} descargas"]
-fr = ["Arrêter {n} téléchargement", "Arrêter {n} téléchargements"]
-it = ["Interrompi {n} download", "Interrompi {n} download"]
-ja = ["{n}件のダウンロードを停止"]
-ko = ["다운로드 {n}개 중지"]
-pl = ["Zatrzymaj {n} pobieranie", "Zatrzymaj {n} pobierania", "Zatrzymaj {n} pobierań"]
-pt-BR = ["Parar {n} Download", "Parar {n} Downloads"]
-ru = ["Остановить {n} загрузку", "Остановить {n} загрузки", "Остановить {n} загрузок"]
-tr = ["{n} indirmeyi durdur", "{n} indirmeyi durdur"]
-uk = ["Зупинити {n} завантаження", "Зупинити {n} завантаження", "Зупинити {n} завантажень"]
-zh-Hans = ["停止 {n} 项下载"]
+en = { one = "Stop {n} Download", other = "Stop {n} Downloads" }
+de = { one = "{n} Download stoppen", other = "{n} Downloads stoppen" }
+es = { one = "Detener {n} descarga", other = "Detener {n} descargas" }
+fr = { one = "Arrêter {n} téléchargement", other = "Arrêter {n} téléchargements" }
+it = { one = "Interrompi {n} download", other = "Interrompi {n} download" }
+ja = "{n}件のダウンロードを停止"
+ko = "다운로드 {n}개 중지"
+pl = { one = "Zatrzymaj {n} pobieranie", few = "Zatrzymaj {n} pobierania", many = "Zatrzymaj {n} pobierań" }
+pt-BR = { one = "Parar {n} Download", other = "Parar {n} Downloads" }
+ru = { one = "Остановить {n} загрузку", few = "Остановить {n} загрузки", many = "Остановить {n} загрузок" }
+tr = { one = "{n} indirmeyi durdur", other = "{n} indirmeyi durdur" }
+uk = { one = "Зупинити {n} завантаження", few = "Зупинити {n} завантаження", many = "Зупинити {n} завантажень" }
+zh-Hans = "停止 {n} 项下载"
 
 ["Stops by itself when the call ends."]
 de = "Stoppt von selbst, wenn der Anruf endet."
@@ -8029,82 +7999,79 @@ uk = "{chosen} немає на диску, розпізнає {model}."
 zh-Hans = "{chosen} 不在磁盘上，改用 {model} 识别。"
 
 ["{count} dictation"]
-de = ["{count} Diktat", "{count} Diktate"]
-es = ["{count} dictado", "{count} dictados"]
-fr = ["{count} dictée", "{count} dictées"]
-it = ["{count} dettatura", "{count} dettature"]
-ja = ["{count}件の音声入力"]
-ko = ["받아쓰기 {count}개"]
-pl = ["{count} dyktowanie", "{count} dyktowania", "{count} dyktowań"]
-pt-BR = ["{count} ditado", "{count} ditados"]
-ru = ["{count} диктовка", "{count} диктовки", "{count} диктовок"]
-tr = ["{count} dikte", "{count} dikte"]
-uk = ["{count} диктування", "{count} диктування", "{count} диктувань"]
-zh-Hans = ["{count} 条听写"]
+en = { one = "{count} dictation", other = "{count} dictations" }
+de = { one = "{count} Diktat", other = "{count} Diktate" }
+es = { one = "{count} dictado", other = "{count} dictados" }
+fr = { one = "{count} dictée", other = "{count} dictées" }
+it = { one = "{count} dettatura", other = "{count} dettature" }
+ja = "{count}件の音声入力"
+ko = "받아쓰기 {count}개"
+pl = { one = "{count} dyktowanie", few = "{count} dyktowania", many = "{count} dyktowań" }
+pt-BR = { one = "{count} ditado", other = "{count} ditados" }
+ru = { one = "{count} диктовка", few = "{count} диктовки", many = "{count} диктовок" }
+tr = { one = "{count} dikte", other = "{count} dikte" }
+uk = { one = "{count} диктування", few = "{count} диктування", many = "{count} диктувань" }
+zh-Hans = "{count} 条听写"
 
 ["{count} dictation · {spoken}"]
-de = ["{count} Diktat · {spoken}", "{count} Diktate · {spoken}"]
-es = ["{count} dictado · {spoken}", "{count} dictados · {spoken}"]
-fr = ["{count} dictée · {spoken}", "{count} dictées · {spoken}"]
-it = ["{count} dettatura · {spoken}", "{count} dettature · {spoken}"]
-ja = ["{count}件の音声入力 · {spoken}"]
-ko = ["받아쓰기 {count}개 · {spoken}"]
-pl = [
-  "{count} dyktowanie · {spoken}",
-  "{count} dyktowania · {spoken}",
-  "{count} dyktowań · {spoken}",
-]
-pt-BR = ["{count} ditado · {spoken}", "{count} ditados · {spoken}"]
-ru = ["{count} диктовка · {spoken}", "{count} диктовки · {spoken}", "{count} диктовок · {spoken}"]
-tr = ["{count} dikte · {spoken}", "{count} dikte · {spoken}"]
-uk = [
-  "{count} диктування · {spoken}",
-  "{count} диктування · {spoken}",
-  "{count} диктувань · {spoken}",
-]
-zh-Hans = ["{count} 条听写 · {spoken}"]
+en = { one = "{count} dictation · {spoken}", other = "{count} dictations · {spoken}" }
+de = { one = "{count} Diktat · {spoken}", other = "{count} Diktate · {spoken}" }
+es = { one = "{count} dictado · {spoken}", other = "{count} dictados · {spoken}" }
+fr = { one = "{count} dictée · {spoken}", other = "{count} dictées · {spoken}" }
+it = { one = "{count} dettatura · {spoken}", other = "{count} dettature · {spoken}" }
+ja = "{count}件の音声入力 · {spoken}"
+ko = "받아쓰기 {count}개 · {spoken}"
+pl = { one = "{count} dyktowanie · {spoken}", few = "{count} dyktowania · {spoken}", many = "{count} dyktowań · {spoken}" }
+pt-BR = { one = "{count} ditado · {spoken}", other = "{count} ditados · {spoken}" }
+ru = { one = "{count} диктовка · {spoken}", few = "{count} диктовки · {spoken}", many = "{count} диктовок · {spoken}" }
+tr = { one = "{count} dikte · {spoken}", other = "{count} dikte · {spoken}" }
+uk = { one = "{count} диктування · {spoken}", few = "{count} диктування · {spoken}", many = "{count} диктувань · {spoken}" }
+zh-Hans = "{count} 条听写 · {spoken}"
 
 ["{count} found"]
-de = ["{count} Treffer", "{count} Treffer"]
-es = ["{count} encontrado", "{count} encontrados"]
-fr = ["{count} trouvé", "{count} trouvés"]
-it = ["{count} trovato", "{count} trovati"]
-ja = ["{count}件"]
-ko = ["결과 {count}개"]
-pl = ["{count} wynik", "{count} wyniki", "{count} wyników"]
-pt-BR = ["{count} encontrado", "{count} encontrados"]
-ru = ["{count} результат", "{count} результата", "{count} результатов"]
-tr = ["{count} sonuç", "{count} sonuç"]
-uk = ["{count} результат", "{count} результати", "{count} результатів"]
-zh-Hans = ["{count} 个结果"]
+en = { one = "{count} found", other = "{count} found" }
+de = { one = "{count} Treffer", other = "{count} Treffer" }
+es = { one = "{count} encontrado", other = "{count} encontrados" }
+fr = { one = "{count} trouvé", other = "{count} trouvés" }
+it = { one = "{count} trovato", other = "{count} trovati" }
+ja = "{count}件"
+ko = "결과 {count}개"
+pl = { one = "{count} wynik", few = "{count} wyniki", many = "{count} wyników" }
+pt-BR = { one = "{count} encontrado", other = "{count} encontrados" }
+ru = { one = "{count} результат", few = "{count} результата", many = "{count} результатов" }
+tr = { one = "{count} sonuç", other = "{count} sonuç" }
+uk = { one = "{count} результат", few = "{count} результати", many = "{count} результатів" }
+zh-Hans = "{count} 个结果"
 
 ["{count} meeting"]
-de = ["{count} Meeting", "{count} Meetings"]
-es = ["{count} reunión", "{count} reuniones"]
-fr = ["{count} réunion", "{count} réunions"]
-it = ["{count} riunione", "{count} riunioni"]
-ja = ["{count}件の会議"]
-ko = ["회의 {count}개"]
-pl = ["{count} spotkanie", "{count} spotkania", "{count} spotkań"]
-pt-BR = ["{count} reunião", "{count} reuniões"]
-ru = ["{count} встреча", "{count} встречи", "{count} встреч"]
-tr = ["{count} toplantı", "{count} toplantı"]
-uk = ["{count} зустріч", "{count} зустрічі", "{count} зустрічей"]
-zh-Hans = ["{count} 个会议"]
+en = { one = "{count} meeting", other = "{count} meetings" }
+de = { one = "{count} Meeting", other = "{count} Meetings" }
+es = { one = "{count} reunión", other = "{count} reuniones" }
+fr = { one = "{count} réunion", other = "{count} réunions" }
+it = { one = "{count} riunione", other = "{count} riunioni" }
+ja = "{count}件の会議"
+ko = "회의 {count}개"
+pl = { one = "{count} spotkanie", few = "{count} spotkania", many = "{count} spotkań" }
+pt-BR = { one = "{count} reunião", other = "{count} reuniões" }
+ru = { one = "{count} встреча", few = "{count} встречи", many = "{count} встреч" }
+tr = { one = "{count} toplantı", other = "{count} toplantı" }
+uk = { one = "{count} зустріч", few = "{count} зустрічі", many = "{count} зустрічей" }
+zh-Hans = "{count} 个会议"
 
 ["{count} meeting · {total}"]
-de = ["{count} Meeting · {total}", "{count} Meetings · {total}"]
-es = ["{count} reunión · {total}", "{count} reuniones · {total}"]
-fr = ["{count} réunion · {total}", "{count} réunions · {total}"]
-it = ["{count} riunione · {total}", "{count} riunioni · {total}"]
-ja = ["{count}件の会議 · {total}"]
-ko = ["회의 {count}개 · {total}"]
-pl = ["{count} spotkanie · {total}", "{count} spotkania · {total}", "{count} spotkań · {total}"]
-pt-BR = ["{count} reunião · {total}", "{count} reuniões · {total}"]
-ru = ["{count} встреча · {total}", "{count} встречи · {total}", "{count} встреч · {total}"]
-tr = ["{count} toplantı · {total}", "{count} toplantı · {total}"]
-uk = ["{count} зустріч · {total}", "{count} зустрічі · {total}", "{count} зустрічей · {total}"]
-zh-Hans = ["{count} 个会议 · {total}"]
+en = { one = "{count} meeting · {total}", other = "{count} meetings · {total}" }
+de = { one = "{count} Meeting · {total}", other = "{count} Meetings · {total}" }
+es = { one = "{count} reunión · {total}", other = "{count} reuniones · {total}" }
+fr = { one = "{count} réunion · {total}", other = "{count} réunions · {total}" }
+it = { one = "{count} riunione · {total}", other = "{count} riunioni · {total}" }
+ja = "{count}件の会議 · {total}"
+ko = "회의 {count}개 · {total}"
+pl = { one = "{count} spotkanie · {total}", few = "{count} spotkania · {total}", many = "{count} spotkań · {total}" }
+pt-BR = { one = "{count} reunião · {total}", other = "{count} reuniões · {total}" }
+ru = { one = "{count} встреча · {total}", few = "{count} встречи · {total}", many = "{count} встреч · {total}" }
+tr = { one = "{count} toplantı · {total}", other = "{count} toplantı · {total}" }
+uk = { one = "{count} зустріч · {total}", few = "{count} зустрічі · {total}", many = "{count} зустрічей · {total}" }
+zh-Hans = "{count} 个会议 · {total}"
 
 # Translators: a model in a list of models.
 ["{default} (default)"]
@@ -8650,185 +8617,124 @@ uk = "{name} — розпізнавання"
 zh-Hans = "{name} — 正在识别"
 
 ["{n} dictation and its recording are removed from the history."]
-de = [
-  "{n} Diktat und seine Aufnahme werden aus dem Verlauf entfernt.",
-  "{n} Diktate und ihre Aufnahmen werden aus dem Verlauf entfernt.",
-]
-es = [
-  "{n} dictado y su grabación se eliminarán del historial.",
-  "{n} dictados y sus grabaciones se eliminarán del historial.",
-]
-fr = [
-  "{n} dictée et son enregistrement seront supprimés de l’historique.",
-  "{n} dictées et leurs enregistrements seront supprimés de l’historique.",
-]
-it = [
-  "{n} dettatura e la sua registrazione verranno rimosse dalla cronologia.",
-  "{n} dettature e le loro registrazioni verranno rimosse dalla cronologia.",
-]
-ja = ["{n}件の音声入力とその録音が履歴から削除されます。"]
-ko = ["받아쓰기 {n}개와 녹음이 기록에서 삭제됩니다."]
-pl = [
-  "{n} dyktowanie i jego nagranie zostaną usunięte z historii.",
-  "{n} dyktowania i ich nagrania zostaną usunięte z historii.",
-  "{n} dyktowań i ich nagrania zostaną usunięte z historii.",
-]
-pt-BR = [
-  "{n} ditado e sua gravação serão apagados do histórico.",
-  "{n} ditados e suas gravações serão apagados do histórico.",
-]
-ru = [
-  "{n} диктовка и её запись будут удалены из истории.",
-  "{n} диктовки и их записи будут удалены из истории.",
-  "{n} диктовок и их записи будут удалены из истории.",
-]
-tr = ["{n} dikte ve kaydı geçmişten silinir.", "{n} dikte ve kayıtları geçmişten silinir."]
-uk = [
-  "{n} диктування та його запис буде видалено з історії.",
-  "{n} диктування та їхні записи буде видалено з історії.",
-  "{n} диктувань та їхні записи буде видалено з історії.",
-]
-zh-Hans = ["{n} 条听写及其录音将从历史记录中删除。"]
+en = { one = "{n} dictation and its recording are removed from the history.", other = "{n} dictations and their recordings are removed from the history." }
+de = { one = "{n} Diktat und seine Aufnahme werden aus dem Verlauf entfernt.", other = "{n} Diktate und ihre Aufnahmen werden aus dem Verlauf entfernt." }
+es = { one = "{n} dictado y su grabación se eliminarán del historial.", other = "{n} dictados y sus grabaciones se eliminarán del historial." }
+fr = { one = "{n} dictée et son enregistrement seront supprimés de l’historique.", other = "{n} dictées et leurs enregistrements seront supprimés de l’historique." }
+it = { one = "{n} dettatura e la sua registrazione verranno rimosse dalla cronologia.", other = "{n} dettature e le loro registrazioni verranno rimosse dalla cronologia." }
+ja = "{n}件の音声入力とその録音が履歴から削除されます。"
+ko = "받아쓰기 {n}개와 녹음이 기록에서 삭제됩니다."
+pl = { one = "{n} dyktowanie i jego nagranie zostaną usunięte z historii.", few = "{n} dyktowania i ich nagrania zostaną usunięte z historii.", many = "{n} dyktowań i ich nagrania zostaną usunięte z historii." }
+pt-BR = { one = "{n} ditado e sua gravação serão apagados do histórico.", other = "{n} ditados e suas gravações serão apagados do histórico." }
+ru = { one = "{n} диктовка и её запись будут удалены из истории.", few = "{n} диктовки и их записи будут удалены из истории.", many = "{n} диктовок и их записи будут удалены из истории." }
+tr = { one = "{n} dikte ve kaydı geçmişten silinir.", other = "{n} dikte ve kayıtları geçmişten silinir." }
+uk = { one = "{n} диктування та його запис буде видалено з історії.", few = "{n} диктування та їхні записи буде видалено з історії.", many = "{n} диктувань та їхні записи буде видалено з історії." }
+zh-Hans = "{n} 条听写及其录音将从历史记录中删除。"
 
 ["{n} dictation is removed from the history."]
-de = ["{n} Diktat wird aus dem Verlauf entfernt.", "{n} Diktate werden aus dem Verlauf entfernt."]
-es = ["{n} dictado se eliminará del historial.", "{n} dictados se eliminarán del historial."]
-fr = [
-  "{n} dictée sera supprimée de l’historique.",
-  "{n} dictées seront supprimées de l’historique.",
-]
-it = [
-  "{n} dettatura verrà rimossa dalla cronologia.",
-  "{n} dettature verranno rimosse dalla cronologia.",
-]
-ja = ["{n}件の音声入力が履歴から削除されます。"]
-ko = ["받아쓰기 {n}개가 기록에서 삭제됩니다."]
-pl = [
-  "{n} dyktowanie zostanie usunięte z historii.",
-  "{n} dyktowania zostaną usunięte z historii.",
-  "{n} dyktowań zostanie usuniętych z historii.",
-]
-pt-BR = ["{n} ditado será apagado do histórico.", "{n} ditados serão apagados do histórico."]
-ru = [
-  "{n} диктовка будет удалена из истории.",
-  "{n} диктовки будут удалены из истории.",
-  "{n} диктовок будут удалены из истории.",
-]
-tr = ["{n} dikte geçmişten silinir.", "{n} dikte geçmişten silinir."]
-uk = [
-  "{n} диктування буде видалено з історії.",
-  "{n} диктування буде видалено з історії.",
-  "{n} диктувань буде видалено з історії.",
-]
-zh-Hans = ["{n} 条听写将从历史记录中删除。"]
+en = { one = "{n} dictation is removed from the history.", other = "{n} dictations are removed from the history." }
+de = { one = "{n} Diktat wird aus dem Verlauf entfernt.", other = "{n} Diktate werden aus dem Verlauf entfernt." }
+es = { one = "{n} dictado se eliminará del historial.", other = "{n} dictados se eliminarán del historial." }
+fr = { one = "{n} dictée sera supprimée de l’historique.", other = "{n} dictées seront supprimées de l’historique." }
+it = { one = "{n} dettatura verrà rimossa dalla cronologia.", other = "{n} dettature verranno rimosse dalla cronologia." }
+ja = "{n}件の音声入力が履歴から削除されます。"
+ko = "받아쓰기 {n}개가 기록에서 삭제됩니다."
+pl = { one = "{n} dyktowanie zostanie usunięte z historii.", few = "{n} dyktowania zostaną usunięte z historii.", many = "{n} dyktowań zostanie usuniętych z historii." }
+pt-BR = { one = "{n} ditado será apagado do histórico.", other = "{n} ditados serão apagados do histórico." }
+ru = { one = "{n} диктовка будет удалена из истории.", few = "{n} диктовки будут удалены из истории.", many = "{n} диктовок будут удалены из истории." }
+tr = { one = "{n} dikte geçmişten silinir.", other = "{n} dikte geçmişten silinir." }
+uk = { one = "{n} диктування буде видалено з історії.", few = "{n} диктування буде видалено з історії.", many = "{n} диктувань буде видалено з історії." }
+zh-Hans = "{n} 条听写将从历史记录中删除。"
 
 ["{n} language"]
-de = ["{n} Sprache", "{n} Sprachen"]
-es = ["{n} idioma", "{n} idiomas"]
-fr = ["{n} langue", "{n} langues"]
-it = ["{n} lingua", "{n} lingue"]
-ja = ["{n}言語"]
-ko = ["{n}개 언어"]
-pl = ["{n} język", "{n} języki", "{n} języków"]
-pt-BR = ["{n} idioma", "{n} idiomas"]
-ru = ["{n} язык", "{n} языка", "{n} языков"]
-tr = ["{n} dil", "{n} dil"]
-uk = ["{n} мова", "{n} мови", "{n} мов"]
-zh-Hans = ["{n} 种语言"]
+en = { one = "{n} language", other = "{n} languages" }
+de = { one = "{n} Sprache", other = "{n} Sprachen" }
+es = { one = "{n} idioma", other = "{n} idiomas" }
+fr = { one = "{n} langue", other = "{n} langues" }
+it = { one = "{n} lingua", other = "{n} lingue" }
+ja = "{n}言語"
+ko = "{n}개 언어"
+pl = { one = "{n} język", few = "{n} języki", many = "{n} języków" }
+pt-BR = { one = "{n} idioma", other = "{n} idiomas" }
+ru = { one = "{n} язык", few = "{n} языка", many = "{n} языков" }
+tr = { one = "{n} dil", other = "{n} dil" }
+uk = { one = "{n} мова", few = "{n} мови", many = "{n} мов" }
+zh-Hans = "{n} 种语言"
 
 ["{n} model on disk"]
-de = ["{n} Modell vorhanden", "{n} Modelle vorhanden"]
-es = ["{n} modelo en el disco", "{n} modelos en el disco"]
-fr = ["{n} modèle sur le disque", "{n} modèles sur le disque"]
-it = ["{n} modello sul disco", "{n} modelli sul disco"]
-ja = ["ディスク上のモデル{n}個"]
-ko = ["디스크에 모델 {n}개"]
-pl = ["{n} model na dysku", "{n} modele na dysku", "{n} modeli na dysku"]
-pt-BR = ["{n} modelo no disco", "{n} modelos no disco"]
-ru = ["{n} модель на диске", "{n} модели на диске", "{n} моделей на диске"]
-tr = ["Diskte {n} model", "Diskte {n} model"]
-uk = ["{n} модель на диску", "{n} моделі на диску", "{n} моделей на диску"]
-zh-Hans = ["磁盘上有 {n} 个模型"]
+en = { one = "{n} model on disk", other = "{n} models on disk" }
+de = { one = "{n} Modell vorhanden", other = "{n} Modelle vorhanden" }
+es = { one = "{n} modelo en el disco", other = "{n} modelos en el disco" }
+fr = { one = "{n} modèle sur le disque", other = "{n} modèles sur le disque" }
+it = { one = "{n} modello sul disco", other = "{n} modelli sul disco" }
+ja = "ディスク上のモデル{n}個"
+ko = "디스크에 모델 {n}개"
+pl = { one = "{n} model na dysku", few = "{n} modele na dysku", many = "{n} modeli na dysku" }
+pt-BR = { one = "{n} modelo no disco", other = "{n} modelos no disco" }
+ru = { one = "{n} модель на диске", few = "{n} модели на диске", many = "{n} моделей на диске" }
+tr = { one = "Diskte {n} model", other = "Diskte {n} model" }
+uk = { one = "{n} модель на диску", few = "{n} моделі на диску", many = "{n} моделей на диску" }
+zh-Hans = "磁盘上有 {n} 个模型"
 
 ["{n} more"]
-de = ["{n} weiteres", "{n} weitere"]
-es = ["{n} más", "{n} más"]
-fr = ["{n} autre", "{n} autres"]
-it = ["Altro {n}", "Altri {n}"]
-ja = ["ほか{n}個"]
-ko = ["그 외 {n}개"]
-pl = ["Jeszcze {n} model", "Jeszcze {n} modele", "Jeszcze {n} modeli"]
-pt-BR = ["Mais {n}", "Mais {n}"]
-ru = ["Ещё {n} модель", "Ещё {n} модели", "Ещё {n} моделей"]
-tr = ["{n} model daha", "{n} model daha"]
-uk = ["Ще {n} модель", "Ще {n} моделі", "Ще {n} моделей"]
-zh-Hans = ["另有 {n} 个"]
+en = { one = "{n} more", other = "{n} more" }
+de = { one = "{n} weiteres", other = "{n} weitere" }
+es = { one = "{n} más", other = "{n} más" }
+fr = { one = "{n} autre", other = "{n} autres" }
+it = { one = "Altro {n}", other = "Altri {n}" }
+ja = "ほか{n}個"
+ko = "그 외 {n}개"
+pl = { one = "Jeszcze {n} model", few = "Jeszcze {n} modele", many = "Jeszcze {n} modeli" }
+pt-BR = { one = "Mais {n}", other = "Mais {n}" }
+ru = { one = "Ещё {n} модель", few = "Ещё {n} модели", many = "Ещё {n} моделей" }
+tr = { one = "{n} model daha", other = "{n} model daha" }
+uk = { one = "Ще {n} модель", few = "Ще {n} моделі", many = "Ще {n} моделей" }
+zh-Hans = "另有 {n} 个"
 
 ["{n} more, not measured in {lang}"]
-de = ["{n} weiteres, nicht auf {lang} gemessen", "{n} weitere, nicht auf {lang} gemessen"]
-es = ["{n} más, sin medir ({lang})", "{n} más, sin medir ({lang})"]
-fr = ["{n} autre, non mesuré ({lang})", "{n} autres, non mesurés ({lang})"]
-it = ["Altro {n}, non misurato ({lang})", "Altri {n}, non misurati ({lang})"]
-ja = ["ほか{n}個（{lang}は未測定）"]
-ko = ["그 외 {n}개, {lang} 측정 안 됨"]
-pl = [
-  "Jeszcze {n} model bez pomiarów ({lang})",
-  "Jeszcze {n} modele bez pomiarów ({lang})",
-  "Jeszcze {n} modeli bez pomiarów ({lang})",
-]
-pt-BR = ["Mais {n}, não medido ({lang})", "Mais {n}, não medidos ({lang})"]
-ru = [
-  "Ещё {n} модель без замеров ({lang})",
-  "Ещё {n} модели без замеров ({lang})",
-  "Ещё {n} моделей без замеров ({lang})",
-]
-tr = ["{n} model daha, ölçülmedi ({lang})", "{n} model daha, ölçülmedi ({lang})"]
-uk = [
-  "Ще {n} модель без вимірів ({lang})",
-  "Ще {n} моделі без вимірів ({lang})",
-  "Ще {n} моделей без вимірів ({lang})",
-]
-zh-Hans = ["另有 {n} 个，未针对{lang}测量"]
+en = { one = "{n} more, not measured in {lang}", other = "{n} more, not measured in {lang}" }
+de = { one = "{n} weiteres, nicht auf {lang} gemessen", other = "{n} weitere, nicht auf {lang} gemessen" }
+es = { one = "{n} más, sin medir ({lang})", other = "{n} más, sin medir ({lang})" }
+fr = { one = "{n} autre, non mesuré ({lang})", other = "{n} autres, non mesurés ({lang})" }
+it = { one = "Altro {n}, non misurato ({lang})", other = "Altri {n}, non misurati ({lang})" }
+ja = "ほか{n}個（{lang}は未測定）"
+ko = "그 외 {n}개, {lang} 측정 안 됨"
+pl = { one = "Jeszcze {n} model bez pomiarów ({lang})", few = "Jeszcze {n} modele bez pomiarów ({lang})", many = "Jeszcze {n} modeli bez pomiarów ({lang})" }
+pt-BR = { one = "Mais {n}, não medido ({lang})", other = "Mais {n}, não medidos ({lang})" }
+ru = { one = "Ещё {n} модель без замеров ({lang})", few = "Ещё {n} модели без замеров ({lang})", many = "Ещё {n} моделей без замеров ({lang})" }
+tr = { one = "{n} model daha, ölçülmedi ({lang})", other = "{n} model daha, ölçülmedi ({lang})" }
+uk = { one = "Ще {n} модель без вимірів ({lang})", few = "Ще {n} моделі без вимірів ({lang})", many = "Ще {n} моделей без вимірів ({lang})" }
+zh-Hans = "另有 {n} 个，未针对{lang}测量"
 
 ["{n} more, not measured yet"]
-de = ["{n} weiteres, noch nicht gemessen", "{n} weitere, noch nicht gemessen"]
-es = ["{n} más, aún sin medir", "{n} más, aún sin medir"]
-fr = ["{n} autre, pas encore mesuré", "{n} autres, pas encore mesurés"]
-it = ["Altro {n}, non ancora misurato", "Altri {n}, non ancora misurati"]
-ja = ["ほか{n}個（未測定）"]
-ko = ["그 외 {n}개, 아직 측정 안 됨"]
-pl = [
-  "Jeszcze {n} model, bez pomiarów",
-  "Jeszcze {n} modele, bez pomiarów",
-  "Jeszcze {n} modeli, bez pomiarów",
-]
-pt-BR = ["Mais {n}, ainda não medido", "Mais {n}, ainda não medidos"]
-ru = [
-  "Ещё {n} модель, пока без замеров",
-  "Ещё {n} модели, пока без замеров",
-  "Ещё {n} моделей, пока без замеров",
-]
-tr = ["{n} model daha, henüz ölçülmedi", "{n} model daha, henüz ölçülmedi"]
-uk = [
-  "Ще {n} модель, поки без вимірів",
-  "Ще {n} моделі, поки без вимірів",
-  "Ще {n} моделей, поки без вимірів",
-]
-zh-Hans = ["另有 {n} 个，尚未测量"]
+en = { one = "{n} more, not measured yet", other = "{n} more, not measured yet" }
+de = { one = "{n} weiteres, noch nicht gemessen", other = "{n} weitere, noch nicht gemessen" }
+es = { one = "{n} más, aún sin medir", other = "{n} más, aún sin medir" }
+fr = { one = "{n} autre, pas encore mesuré", other = "{n} autres, pas encore mesurés" }
+it = { one = "Altro {n}, non ancora misurato", other = "Altri {n}, non ancora misurati" }
+ja = "ほか{n}個（未測定）"
+ko = "그 외 {n}개, 아직 측정 안 됨"
+pl = { one = "Jeszcze {n} model, bez pomiarów", few = "Jeszcze {n} modele, bez pomiarów", many = "Jeszcze {n} modeli, bez pomiarów" }
+pt-BR = { one = "Mais {n}, ainda não medido", other = "Mais {n}, ainda não medidos" }
+ru = { one = "Ещё {n} модель, пока без замеров", few = "Ещё {n} модели, пока без замеров", many = "Ещё {n} моделей, пока без замеров" }
+tr = { one = "{n} model daha, henüz ölçülmedi", other = "{n} model daha, henüz ölçülmedi" }
+uk = { one = "Ще {n} модель, поки без вимірів", few = "Ще {n} моделі, поки без вимірів", many = "Ще {n} моделей, поки без вимірів" }
+zh-Hans = "另有 {n} 个，尚未测量"
 
 ["{n} on disk"]
-de = ["{n} vorhanden", "{n} vorhanden"]
-es = ["{n} en el disco", "{n} en el disco"]
-fr = ["{n} sur le disque", "{n} sur le disque"]
-it = ["{n} sul disco", "{n} sul disco"]
-ja = ["ディスクに{n}個"]
-ko = ["디스크에 {n}개"]
-pl = ["{n} na dysku", "{n} na dysku", "{n} na dysku"]
-pt-BR = ["{n} no disco", "{n} no disco"]
-ru = ["{n} на диске", "{n} на диске", "{n} на диске"]
-tr = ["{n} diskte", "{n} diskte"]
-uk = ["{n} на диску", "{n} на диску", "{n} на диску"]
-zh-Hans = ["{n} 个在磁盘上"]
+en = { one = "{n} on disk", other = "{n} on disk" }
+de = { one = "{n} vorhanden", other = "{n} vorhanden" }
+es = { one = "{n} en el disco", other = "{n} en el disco" }
+fr = { one = "{n} sur le disque", other = "{n} sur le disque" }
+it = { one = "{n} sul disco", other = "{n} sul disco" }
+ja = "ディスクに{n}個"
+ko = "디스크에 {n}개"
+pl = { one = "{n} na dysku", few = "{n} na dysku", many = "{n} na dysku" }
+pt-BR = { one = "{n} no disco", other = "{n} no disco" }
+ru = { one = "{n} на диске", few = "{n} на диске", many = "{n} на диске" }
+tr = { one = "{n} diskte", other = "{n} diskte" }
+uk = { one = "{n} на диску", few = "{n} на диску", many = "{n} на диску" }
+zh-Hans = "{n} 个在磁盘上"
 
 # Translators: hours, short: "312h".
 ["{n}h"]

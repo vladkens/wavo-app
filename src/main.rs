@@ -261,6 +261,11 @@ mod tests {
   use super::*;
   use crate::testing::TempDir;
 
+  #[test]
+  fn localizations() {
+    nimbo::check_localizations("locales.toml", "src");
+  }
+
   /// Each language but English is in locales.toml, every text translated into it: `make i18n`
   /// brings the file up to the code, and `make check` checks the rest (scripts/i18n.py --check).
   #[test]

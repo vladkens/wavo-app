@@ -10,7 +10,6 @@ prepare:
 
 check:
 	cargo +nightly fmt --check
-	$(I18N) --check
 	cargo clippy $(CARGO_FLAGS) --all-targets -- -D warnings
 	$(if $(CROSS),cargo solo clippy $(CARGO_FLAGS) --keep-going --all-targets \
 	  $(addprefix --target ,$(CROSS)) -- -D warnings)
@@ -92,13 +91,10 @@ shots: # the settings window's pages, the update window's and the HUD's states i
 	WAVO_SHOTS=$(CURDIR)/target/shots$(if $(LOCALE),/$(LOCALE)) $(if $(LOCALE),WAVO_SHOTS_LOCALE=$(LOCALE)) \
 	  cargo test $(CARGO_FLAGS) -- every_page_renders every_state_renders
 
-# The translations, every language side by side in locales.toml: scripts/i18n.py (nimbo's; Python
-# 3.11 or newer, nothing else) reads the texts of t! and tn! and their `// Translators:` comments
-# from the code without its tests, and lists what a language lacks; `make check` runs its --check.
-I18N := python3 scripts/i18n.py locales.toml src
-
+# The translations, every language side by side in locales.toml, which the test `localizations`
+# (nimbo::check_localizations) checks against the code's t! and tn!.
 i18n: # locales.toml from the code: new texts in, gone ones out, sorted, then checked
-	$(I18N)
+	NIMBO_WRITE_LOCALES=1 cargo test $(CARGO_FLAGS) localizations
 
 # WAV fixtures and reference transcripts in target/fixtures/ (scripts/fixtures.py, macOS
 # voices and ffmpeg); regenerated when the script or a text changes.
