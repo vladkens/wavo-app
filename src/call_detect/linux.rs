@@ -2,8 +2,10 @@
 
 //! Linux: the sound server's streams through the PulseAudio protocol, which PipeWire speaks too
 //! (`pipewire-pulse`), with no microphone opened: a source output not paused records, a sink input
-//! not paused plays, each its process's binary's. A connection of its own, as the crate's client
-//! ([crate::system_audio]) lists neither.
+//! not paused plays, each its process's binary's, told by the stream or else by its client
+//! (PipeWire names an ALSA app's process only there). A stream of no app, a loopback or a filter,
+//! is left out. A connection of its own, as the crate's client ([crate::system_audio]) lists none
+//! of them.
 
 use std::ffi::CStr;
 use std::io::BufReader;
@@ -13,8 +15,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use pulseaudio::protocol::{
-  self, AuthParams, AuthReply, Command, CommandReply, Prop, Props, SetClientNameReply,
-  SinkInputInfoList, SourceOutputInfoList,
+  self, AuthParams, AuthReply, ClientInfoList, Command, CommandReply, Prop, Props,
+  SetClientNameReply, SinkInputInfoList, SourceOutputInfoList,
 };
 
 use super::{POLL, Sample, by_app, poll};
@@ -84,20 +86,25 @@ impl Server {
   fn streams(&mut self) -> Result<Vec<Sample>> {
     let records: SourceOutputInfoList = self.ask(Command::GetSourceOutputInfoList)?;
     let plays: SinkInputInfoList = self.ask(Command::GetSinkInputInfoList)?;
-    let records = records.iter().filter(|s| !s.corked).map(|s| (&s.props, true));
-    let plays = plays.iter().filter(|s| !s.corked).map(|s| (&s.props, false));
-    let samples = records
-      .chain(plays)
-      .filter_map(|(props, input)| Some(Sample { app: app(props)?, input, output: !input }));
+    let clients: ClientInfoList = self.ask(Command::GetClientInfoList)?;
+    let client = |i: Option<u32>| clients.iter().find(|c| Some(c.index) == i).map(|c| &c.props);
+    let records = records.iter().filter(|s| !s.corked).map(|s| (&s.props, s.client_index, true));
+    let plays = plays.iter().filter(|s| !s.corked).map(|s| (&s.props, s.client_index, false));
+    let samples = records.chain(plays).filter_map(|(props, c, input)| {
+      Some(Sample { app: app(props, client(c))?, input, output: !input })
+    });
     Ok(by_app(samples))
   }
 }
 
-/// A stream's app: its process's binary, else the name it gave; none for Wavo's own.
-fn app(props: &Props) -> Option<String> {
+/// A stream's app: its process's binary, else the name it gave, from the stream or else its
+/// `client`; none for Wavo's own or a stream that names none.
+fn app(stream: &Props, client: Option<&Props>) -> Option<String> {
   let prop = |key| {
-    let value = CStr::from_bytes_until_nul(props.get(key)?).ok()?.to_string_lossy();
-    (!value.is_empty()).then(|| value.into_owned())
+    [Some(stream), client].into_iter().flatten().find_map(|props| {
+      let value = CStr::from_bytes_until_nul(props.get(key)?).ok()?.to_string_lossy();
+      (!value.is_empty()).then(|| value.into_owned())
+    })
   };
   let pid = prop(Prop::ApplicationProcessId);
   if pid.as_deref() == Some(std::process::id().to_string().as_str()) {
@@ -125,16 +132,26 @@ mod tests {
     props
   }
 
+  /// The binary, from the stream or its client, as PipeWire's ALSA streams have it; Wavo's own
+  /// and a loopback's streams are no app's.
   #[test]
   fn a_stream_is_its_binarys() {
     let me = std::ffi::CString::new(std::process::id().to_string()).unwrap();
+    let app = |stream: &[(Prop, &CStr)], client: Option<&[(Prop, &CStr)]>| {
+      app(&props(stream), client.map(props).as_ref())
+    };
     let firefox =
       [(Prop::ApplicationProcessBinary, c"firefox"), (Prop::ApplicationName, c"Firefox")];
-    assert_eq!(app(&props(&firefox)).as_deref(), Some("firefox"));
-    assert_eq!(app(&props(&[(Prop::ApplicationName, c"Zoom")])).as_deref(), Some("Zoom"));
-    assert_eq!(app(&props(&[(Prop::ApplicationProcessId, c"42")])).as_deref(), Some("pid 42"));
-    assert_eq!(app(&props(&[(Prop::ApplicationProcessId, &me), firefox[0]])), None);
-    assert_eq!(app(&props(&[])), None);
+    assert_eq!(app(&firefox, None).as_deref(), Some("firefox"));
+    assert_eq!(app(&[(Prop::ApplicationName, c"Zoom")], None).as_deref(), Some("Zoom"));
+    assert_eq!(app(&[(Prop::ApplicationProcessId, c"42")], None).as_deref(), Some("pid 42"));
+    let alsa = [(Prop::ApplicationName, c"PipeWire ALSA [fakecall]")];
+    let alsa_client = [(Prop::ApplicationProcessBinary, c"fakecall"), alsa[0]];
+    assert_eq!(app(&alsa, Some(&alsa_client)).as_deref(), Some("fakecall"));
+    let wavo = [(Prop::ApplicationProcessId, me.as_c_str()), alsa_client[0]];
+    assert_eq!(app(&alsa, Some(&wavo)), None);
+    assert_eq!(app(&[(Prop::ApplicationProcessId, &me), firefox[0]], None), None);
+    assert_eq!(app(&[(Prop::MediaName, c"loopback")], None), None);
   }
 
   /// This machine's streams as the detector sees them for 10 s, each look through the rule (no
