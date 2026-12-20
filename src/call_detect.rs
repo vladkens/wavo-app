@@ -31,7 +31,7 @@ const POLL: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sample {
   /// macOS: its outermost `.app` ([outermost_app]), else its process's bundle id; Windows: its
-  /// executable; Linux: its process's binary.
+  /// executable's file name; Linux: its process's binary.
   pub app: String,
   pub input: bool,
   pub output: bool,
@@ -122,7 +122,7 @@ pub fn name(app: &str) -> String {
     return "FaceTime".into();
   }
 
-  let file = app.rsplit(['/', '\\']).next().unwrap_or(app);
+  let file = app.rsplit('/').next().unwrap_or(app);
   match file.rsplit_once('.') {
     Some((stem, ext)) if ["app", "exe"].iter().any(|e| ext.eq_ignore_ascii_case(e)) => stem.into(),
     _ => app.into(),
@@ -382,8 +382,8 @@ mod tests {
     assert_eq!(name("/Applications/zoom.us.app"), "zoom.us");
     assert_eq!(name("/Applications/Microsoft Teams.app"), "Microsoft Teams");
     assert_eq!(name("com.apple.avconferenced"), "FaceTime");
-    assert_eq!(name(r"C:\Program Files\Zoom\bin\Zoom.exe"), "Zoom");
-    assert_eq!(name(r"C:\Windows\SYSTEM32\SVCHOST.EXE"), "SVCHOST");
+    assert_eq!(name("Zoom.exe"), "Zoom");
+    assert_eq!(name("SVCHOST.EXE"), "SVCHOST");
     assert_eq!(name("firefox"), "firefox");
     assert_eq!(name("com.example.Helper"), "com.example.Helper");
     assert_eq!(name("pid 42"), "pid 42");

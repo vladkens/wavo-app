@@ -1,11 +1,11 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
 //! Linux: the sound server's streams through the PulseAudio protocol, which PipeWire speaks too
-//! (`pipewire-pulse`), with no microphone opened: a source output not paused records, a sink input
-//! not paused plays, each its process's binary's, told by the stream or else by its client
-//! (PipeWire names an ALSA app's process only there). A stream of no app, a loopback or a filter,
-//! is left out. A connection of its own, as the crate's client ([crate::system_audio]) lists none
-//! of them.
+//! (`pipewire-pulse`), with no microphone opened: a source output not paused records, unless from
+//! an output's monitor (the sound of the system, as OBS records it), a sink input not paused plays,
+//! each its process's binary's, told by the stream or else by its client (PipeWire names an ALSA
+//! app's process only there). A stream of no app, a loopback or a filter, is left out. A connection
+//! of its own, as the crate's client ([crate::system_audio]) lists none of them.
 
 use std::ffi::CStr;
 use std::io::BufReader;
@@ -16,7 +16,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 use pulseaudio::protocol::{
   self, AuthParams, AuthReply, ClientInfoList, Command, CommandReply, Prop, Props,
-  SetClientNameReply, SinkInputInfoList, SourceOutputInfoList,
+  SetClientNameReply, SinkInputInfoList, SourceInfoList, SourceOutputInfoList,
 };
 
 use super::{POLL, Sample, by_app, poll};
@@ -87,8 +87,11 @@ impl Server {
     let records: SourceOutputInfoList = self.ask(Command::GetSourceOutputInfoList)?;
     let plays: SinkInputInfoList = self.ask(Command::GetSinkInputInfoList)?;
     let clients: ClientInfoList = self.ask(Command::GetClientInfoList)?;
+    let sources: SourceInfoList = self.ask(Command::GetSourceInfoList)?;
     let client = |i: Option<u32>| clients.iter().find(|c| Some(c.index) == i).map(|c| &c.props);
-    let records = records.iter().filter(|s| !s.corked).map(|s| (&s.props, s.client_index, true));
+    let monitor = |i| sources.iter().any(|s| s.index == i && s.monitor_of_sink_index.is_some());
+    let records = records.iter().filter(|s| !s.corked && !monitor(s.source_index));
+    let records = records.map(|s| (&s.props, s.client_index, true));
     let plays = plays.iter().filter(|s| !s.corked).map(|s| (&s.props, s.client_index, false));
     let samples = records.chain(plays).filter_map(|(props, c, input)| {
       Some(Sample { app: app(props, client(c))?, input, output: !input })

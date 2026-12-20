@@ -2,7 +2,8 @@
 
 //! Windows: the audio sessions of every microphone and output through WASAPI, with no permission
 //! and no microphone opened: an active session on a microphone records, one on an output plays,
-//! each its process's executable's. The system sounds' session is no app's.
+//! each its process's executable's, by its file name: Discord's and Slack's sit in a folder of
+//! their version, which an update changes. The system sounds' session is no app's.
 
 use std::thread;
 use std::time::Instant;
@@ -81,7 +82,7 @@ fn sessions(devices: &IMMDeviceEnumerator) -> Result<Vec<Sample>> {
   Ok(by_app(apps))
 }
 
-/// A process's executable, its full path.
+/// A process's executable's file name, `Zoom.exe`.
 fn exe(pid: u32) -> Option<String> {
   let mut path = [0u16; 1024];
   let mut len = path.len() as u32;
@@ -94,7 +95,8 @@ fn exe(pid: u32) -> Option<String> {
     read
   };
   read.ok()?;
-  Some(String::from_utf16_lossy(&path[..len as usize]))
+  let path = String::from_utf16_lossy(&path[..len as usize]);
+  Some(path.rsplit('\\').next().unwrap_or(&path).to_owned())
 }
 
 #[cfg(test)]
