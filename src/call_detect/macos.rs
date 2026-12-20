@@ -12,7 +12,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Result, bail};
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -30,11 +30,10 @@ use objc2_core_audio::{
 use objc2_core_foundation::{CFRetained, CFString};
 use tracing::warn;
 
-use super::{END, Sample, outermost_app};
+use super::{END, POLL, Sample, by_app, outermost_app};
 use crate::system_audio::macos::{check, property};
 use crate::{DEV, RELEASE};
 
-const POLL: Duration = Duration::from_secs(2);
 const SYSTEM: AudioObjectID = kAudioObjectSystemObject as AudioObjectID;
 const RUNNING: AudioObjectPropertySelector = kAudioDevicePropertyDeviceIsRunningSomewhere;
 
@@ -148,13 +147,10 @@ fn processes() -> Vec<Sample> {
 
     let app = exe(pid).and_then(|p| outermost_app(&p)).map(|p| p.display().to_string());
     let app = app.unwrap_or(if bundle.is_empty() { format!("pid {pid}") } else { bundle });
-    match apps.iter_mut().find(|a| a.app == app) {
-      Some(a) => (a.input, a.output) = (a.input || input, a.output || output),
-      None => apps.push(Sample { app, input, output }),
-    }
+    apps.push(Sample { app, input, output });
   }
 
-  apps
+  by_app(apps)
 }
 
 /// The devices with an input stream: microphones, virtual and aggregate inputs.
@@ -243,6 +239,7 @@ fn address(
 #[cfg(test)]
 mod tests {
   use std::sync::{Arc, Mutex};
+  use std::time::Duration;
 
   use super::*;
   use crate::call_detect::Calls;

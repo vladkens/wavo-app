@@ -8,9 +8,7 @@
 
 mod app;
 mod audio;
-#[cfg(any(target_os = "macos", test))]
 mod call_detect;
-#[cfg(any(target_os = "macos", test))]
 mod call_prompt;
 mod cleanup;
 mod cli;

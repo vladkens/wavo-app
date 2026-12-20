@@ -865,35 +865,6 @@ fn general_has_seven_settings() {
   }
 }
 
-/// Where calls aren't told (Windows, Linux), Record calls shows, a beta still: its choice disabled
-/// at the stored value, its caption and its ⓘ saying it isn't built there yet.
-#[test]
-fn record_calls_shows_disabled_where_calls_arent_told() {
-  let home = Home::new("window-no-calls", &["parakeet-v3"]);
-  let fake = Fake::default();
-  fake.log().settings.meetings_calls = OnCall::Always;
-  let settings = Settings { meetings_calls: OnCall::Always, ..Settings::default() };
-  let mut h = home.harness(&fake, settings);
-  h.app_mut().calls = false;
-  h.app_mut().show(Page::Settings(Tab::General));
-  h.frame();
-  let tree = h.a11y();
-  for shown in [
-    "\"Always\"",
-    "disabled",
-    "\"Beta\"",
-    "\"Only on macOS for now.\"",
-    "Pull requests are welcome.",
-  ] {
-    assert!(tree.contains(shown), "{shown} in\n{tree}");
-  }
-
-  assert!(!tree.contains("Starts with a call"), "{tree}");
-  h.click_id(Id::of("record-calls"));
-  h.frame();
-  assert!(menu_items(&h).is_empty(), "disabled: no menu");
-}
-
 /// The apps answered Never show under Record calls by name, until Ask Again clears them.
 #[test]
 fn ignored_apps_show_until_asked_again() {
