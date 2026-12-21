@@ -77,6 +77,9 @@ pub struct Settings {
   pub skipped_update: Option<String>,
   /// The window asked once for a star on GitHub, answered either way: it doesn't again.
   pub star_asked: bool,
+  /// Since when dictations and meetings count toward that ask (Unix ms): the first start that
+  /// has it, so an update with many dictations behind it doesn't ask at once.
+  pub star_since: Option<i64>,
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
@@ -173,6 +176,7 @@ impl Default for Settings {
       auto_update: true,
       skipped_update: None,
       star_asked: false,
+      star_since: None,
       app_language: None,
       meetings_dictations: true,
       meetings_echo: true,

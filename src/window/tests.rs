@@ -1026,13 +1026,17 @@ fn the_footer_fits_the_narrowest_window() {
   }
 }
 
-/// Once Wavo has been of use, 50 dictations or a meeting's transcript, the sidebar asks for a
-/// star on GitHub, never before nor after an answer: Star on GitHub opens the repository, and
-/// either answer puts the plate away for good.
+/// Once Wavo has been of use since it began to count, 50 dictations or a meeting's transcript, the
+/// sidebar asks for a star on GitHub, never before nor after an answer: Star on GitHub opens the
+/// repository, and either answer puts the plate away for good. What came before doesn't count.
 #[test]
 fn a_star_is_asked_for_once() {
   let star = Id::of(STAR);
   let many = |n: i64| (0..n).map(|i| ("A dictation.", n - i)).collect::<Vec<_>>();
+  let since = |min: f64| Settings {
+    star_since: Some(now_ms() - (min * 60_000.0) as i64),
+    ..Settings::default()
+  };
   let shown = |home: &Home, settings: Settings| {
     let fake = Fake::default();
     let mut h = home.harness(&fake, settings);
@@ -1044,12 +1048,14 @@ fn a_star_is_asked_for_once() {
 
   let home = Home::new("window-star-early", &["parakeet-v3"]);
   home.dictations(&many(49));
-  assert!(!shown(&home, Settings::default()).2, "49 dictations");
+  assert!(!shown(&home, since(60.0)).2, "49 dictations");
 
   let home = Home::new("window-star", &["parakeet-v3"]);
   home.dictations(&many(50));
-  assert!(!shown(&home, Settings { star_asked: true, ..Settings::default() }).2, "asked");
-  let (fake, mut h, on) = shown(&home, Settings::default());
+  assert!(!shown(&home, Settings::default()).2, "not counting yet");
+  assert!(!shown(&home, since(49.5)).2, "one of them before");
+  assert!(!shown(&home, Settings { star_asked: true, ..since(60.0) }).2, "asked");
+  let (fake, mut h, on) = shown(&home, since(60.0));
   assert!(on, "50 dictations");
   assert!(h.a11y().contains("\"Enjoying Wavo?\""), "{}", h.a11y());
   if let Some(dir) = std::env::var_os("WAVO_SHOTS").map(PathBuf::from) {
@@ -1068,7 +1074,8 @@ fn a_star_is_asked_for_once() {
 
   let home = Home::new("window-star-meeting", &["parakeet-v3"]);
   home.meeting(5, &[(None, 0, "Hello there."), (Some(0), 2, "Hi.")]);
-  let (fake, mut h, on) = shown(&home, Settings::default());
+  assert!(!shown(&home, since(1.0)).2, "a meeting before");
+  let (fake, mut h, on) = shown(&home, since(10.0));
   assert!(on, "a meeting's transcript");
   click(&mut h, Id::of((STAR, "close")));
   assert!(fake.log().urls.is_empty() && h.app().settings.star_asked);

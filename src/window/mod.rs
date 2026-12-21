@@ -753,12 +753,17 @@ impl Wavo {
     });
   }
 
-  /// Once Wavo has been of use, 50 dictations or a meeting's transcript: a star on GitHub asked
-  /// for, under the topics; Star on GitHub opens the repository, and either answer puts the plate
-  /// away for good.
+  /// Once Wavo has been of use since [Settings::star_since], 50 dictations or a meeting's
+  /// transcript: a star on GitHub asked for, under the topics; Star on GitHub opens the
+  /// repository, and either answer puts the plate away for good.
   fn star_plate(&mut self, ui: &mut Ui) {
-    let used = self.dictations.total.is_some_and(|t| t.0 >= STAR_AFTER);
-    if self.settings.star_asked || !(used || self.meetings.transcribed()) {
+    self.dictations.star_since = self.settings.star_since;
+    let Some(since) = self.settings.star_since.filter(|_| !self.settings.star_asked) else {
+      return;
+    };
+
+    let used = self.dictations.since_star >= STAR_AFTER;
+    if !(used || self.meetings.transcribed(since)) {
       return;
     }
 

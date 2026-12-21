@@ -71,6 +71,10 @@ pub(super) struct Dictations {
   days: Vec<(Day, Range<usize>, i64)>,
   /// The whole history's ([crate::history::Db::get_total]), read with the entries.
   pub(super) total: Option<(usize, i64, Option<i64>)>,
+  /// Since when they count toward the star's ask ([Settings::star_since]), and how many have
+  /// come since, read with the entries.
+  pub(super) star_since: Option<i64>,
+  pub(super) since_star: usize,
   /// The recordings' size on disk.
   size: DiskSize,
   /// What the entries were loaded for: the search and the revision.
@@ -141,6 +145,8 @@ impl Dictations {
     };
 
     self.total = history.db.get_total().inspect_err(|e| warn!("history: {e:#}")).ok();
+    let since = self.star_since.map_or(Ok(0), |ms| history.db.get_count_since(ms));
+    self.since_star = since.inspect_err(|e| warn!("history: {e:#}")).unwrap_or(0);
     // All of them: 86k entries read in about 0.1 s.
     match history.db.get_page(&key.0, i64::MAX as usize) {
       Ok(entries) => {
