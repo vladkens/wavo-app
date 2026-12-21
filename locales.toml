@@ -277,6 +277,20 @@ tr = "Tek tuş için Erişilebilirlik izni gerekir ve bu Mac’te bunu yalnızca
 uk = "Для однієї клавіші потрібен універсальний доступ, а дозволити його на цьому Mac може лише адміністратор. Використовуйте сполучення, наприклад ⌥Space."
 zh-Hans = "单个按键需要辅助功能权限，而在这台 Mac 上只有管理员可以允许。请使用组合键，如 ⌥Space。"
 
+["A star on GitHub helps others find it."]
+de = "Ein Stern auf GitHub hilft anderen, es zu finden."
+es = "Una estrella en GitHub ayuda a que otros lo encuentren."
+fr = "Une étoile sur GitHub aide d’autres personnes à le trouver."
+it = "Una stella su GitHub aiuta altri a trovarlo."
+ja = "GitHub でスターを付けると、ほかの人が見つけやすくなります。"
+ko = "GitHub에 별을 남겨 주시면 다른 사람들이 더 쉽게 찾을 수 있습니다."
+pl = "Gwiazdka na GitHubie pomaga innym go znaleźć."
+pt-BR = "Uma estrela no GitHub ajuda outras pessoas a encontrá-lo."
+ru = "Звезда на GitHub помогает другим его найти."
+tr = "GitHub’da bir yıldız, başkalarının onu bulmasına yardımcı olur."
+uk = "Зірка на GitHub допомагає іншим його знайти."
+zh-Hans = "在 GitHub 上点个星标，能让更多人发现它。"
+
 ["Activation"]
 de = "Aktivierung"
 es = "Activación"
@@ -2473,6 +2487,20 @@ ru = "Английский"
 tr = "İngilizce"
 uk = "Англійська"
 zh-Hans = "英语"
+
+["Enjoying {name}?"]
+de = "Gefällt dir {name}?"
+es = "¿Te gusta {name}?"
+fr = "Vous aimez {name} ?"
+it = "Ti piace {name}?"
+ja = "{name}を気に入っていただけましたか？"
+ko = "{name}, 마음에 드시나요?"
+pl = "Podoba Ci się {name}?"
+pt-BR = "Está gostando do {name}?"
+ru = "Нравится {name}?"
+tr = "{name} hoşunuza gidiyor mu?"
+uk = "Подобається {name}?"
+zh-Hans = "喜欢 {name} 吗？"
 
 ["entry {entry} could not be transcribed again: {why}"]
 de = "Eintrag {entry} konnte nicht erneut transkribiert werden: {why}"
@@ -6130,6 +6158,20 @@ ru = "Распознавание речи — wavo, интерфейс — nimbo
 tr = "Konuşma tanıma wavo ile, arayüz nimbo ile çizildi."
 uk = "Розпізнавання мовлення — wavo, інтерфейс — nimbo."
 zh-Hans = "语音识别由 wavo 提供，界面由 nimbo 绘制。"
+
+["Star on GitHub"]
+de = "Stern auf GitHub geben"
+es = "Dar una estrella en GitHub"
+fr = "Mettre une étoile sur GitHub"
+it = "Metti una stella su GitHub"
+ja = "GitHub でスターを付ける"
+ko = "GitHub에서 별 주기"
+pl = "Daj gwiazdkę na GitHubie"
+pt-BR = "Dar uma estrela no GitHub"
+ru = "Поставить звезду на GitHub"
+tr = "GitHub’da yıldız ver"
+uk = "Поставити зірку на GitHub"
+zh-Hans = "在 GitHub 上点星标"
 
 ["Starts with a call in any app and stops when the call ends."]
 de = "Startet mit einem Anruf in einer beliebigen App und stoppt, wenn er endet."

@@ -196,6 +196,12 @@ impl Meetings {
   }
 
   /// A meeting started, stopped, was transcribed or deleted: the list is read again.
+  /// A meeting has its transcript on disk.
+  pub(super) fn transcribed(&mut self) -> bool {
+    self.load();
+    self.list.iter().any(|m| m.transcript)
+  }
+
   pub(super) fn changed(&mut self) {
     self.stale = true;
   }

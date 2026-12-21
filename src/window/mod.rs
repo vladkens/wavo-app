@@ -29,7 +29,8 @@ use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
-  Align, Answer, App, Binding, ButtonRole, Command, Config, ContentMode, Cx, Dialog, Event, Icon,
+  Align, Answer, App, Binding, BorderedProminentButtonStyle, ButtonRole, Command, Config,
+  ContentMode, ControlSize, Cx, Dialog, Event, Icon,
   Id, Picker, PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag,
   TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px, t,
 };
@@ -62,6 +63,9 @@ const TABS: &str = "tabs";
 /// The sidebar's side inset: its switch, its search, its rows' selection; their text, a day's
 /// head and the line under the list [ROW_X] further in. The page's.
 const INSET: f32 = 12.0;
+/// The star plate's id, and how many dictations come before it asks.
+const STAR: &str = "star";
+const STAR_AFTER: usize = 50;
 const ROW_X: f32 = 10.0;
 const PAGE_X: f32 = 28.0;
 
@@ -741,11 +745,55 @@ impl Wavo {
         ui.picker(&mut self.topic, &topics())
       });
 
+      self.star_plate(ui);
       match self.topic {
         Topic::Dictations => self.dictation_list(ui),
         Topic::Meetings => self.meeting_list(ui),
       }
     });
+  }
+
+  /// Once Wavo has been of use, 50 dictations or a meeting's transcript: a star on GitHub asked
+  /// for, under the topics; Star on GitHub opens the repository, and either answer puts the plate
+  /// away for good.
+  fn star_plate(&mut self, ui: &mut Ui) {
+    let used = self.dictations.total.is_some_and(|t| t.0 >= STAR_AFTER);
+    if self.settings.star_asked || !(used || self.meetings.transcribed()) {
+      return;
+    }
+
+    let t = ui.theme();
+    let name = crate::INFO.name();
+    let mut answer = None;
+    let pads = Style::new().w(grow()).pads([0.0, INSET, 8.0, INSET]);
+    ui.col(pads, |ui| {
+      let plate = Style::new().w(grow()).pads([10.0, 8.0, 12.0, 12.0]).gap(4.0).radius(10.0);
+      ui.id(STAR).col(plate.bg(alpha(t.text(), 0.05)), |ui| {
+        ui.row(Style::new().w(grow()).align(Align::Start, Align::Center), |ui| {
+          let title = TextStyle::new(t.bold().size(13.0), t.text()).line_limit(2);
+          ui.col(Style::new().w(grow()), |ui| ui.text(&t!("Enjoying {name}?", name), title));
+          let ui = ui.help(&t!("Close")).a11y_label(&t!("Close")).id((STAR, "close"));
+          if icons::icon_button(ui, Icon::X).clicked {
+            answer = Some(false);
+          }
+        });
+        ui.text(&t!("A star on GitHub helps others find it."), t.body().color(t.secondary()));
+        let buttons = Style::new().pads([6.0, 0.0, 0.0, 0.0]);
+        ui.row(buttons, |ui| {
+          let ui = ui.control_size(ControlSize::Small).button_style(&BorderedProminentButtonStyle);
+          if ui.id((STAR, "github")).button(t!("Star on GitHub").as_str()).clicked {
+            answer = Some(true);
+          }
+        });
+      });
+    });
+    let Some(star) = answer else { return };
+    info!("star plate: {}", if star { "github" } else { "closed" });
+    if star {
+      self.shell.open_url(general::SOURCE);
+    }
+
+    self.edit(|s| s.star_asked = true);
   }
 
   /// The settings in place of the list's item, or the item.

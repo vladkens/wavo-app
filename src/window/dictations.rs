@@ -70,7 +70,7 @@ pub(super) struct Dictations {
   /// Their days: each one's entries and their length in ms.
   days: Vec<(Day, Range<usize>, i64)>,
   /// The whole history's ([crate::history::Db::get_total]), read with the entries.
-  total: Option<(usize, i64, Option<i64>)>,
+  pub(super) total: Option<(usize, i64, Option<i64>)>,
   /// The recordings' size on disk.
   size: DiskSize,
   /// What the entries were loaded for: the search and the revision.
