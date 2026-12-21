@@ -998,7 +998,8 @@ fn the_footer_fits_the_narrowest_window() {
       h.shot(&PathBuf::from(dir).join(format!("foot-narrow-{tag}.png"))).unwrap();
     }
 
-    let line = (Id::of("version"), format!("Wavo {}", crate::VERSION));
+    // A release's version, as on its commit: a dev build's longer one may be cut.
+    let line = (Id::of("version"), format!("Wavo v{}", env!("CARGO_PKG_VERSION")));
     let links = [
       (Id::of("updates"), t!("Check for Updates").to_string()),
       (Id::of(("link", "source")), "GitHub".to_owned()),
@@ -1007,8 +1008,8 @@ fn the_footer_fits_the_narrowest_window() {
     let mut rects = vec![];
     for (id, text) in std::iter::once(&line).chain(&links) {
       let r = h.rect(*id).unwrap_or_else(|| panic!("{tag}: {id:?}"));
-      let whole = r.w + 0.5 >= h.measure(text, small);
-      assert!(whole || (*id == line.0 && crate::VERSION.contains('-')), "{tag}: {text} cut");
+      let font = if *id == line.0 { nimbo::Font::ui(12.0) } else { small };
+      assert!(r.w + 0.5 >= h.measure(text, font), "{tag}: {text} cut");
       rects.push(r);
     }
 
