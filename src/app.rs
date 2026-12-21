@@ -438,18 +438,19 @@ fn called(main: &mut Main, call: Call) {
   }
 }
 
-/// Shows the notice of `ask` in place of any other; its time running out answers it.
+/// Shows the notice of `ask` at the tray icon in place of any other; its time running out answers
+/// it.
 fn notify(main: &mut Main, ask: Ask, hud: HudPosition) {
-  let Some(id) = with_app(|app| {
+  let Some((id, icon)) = with_app(|app| {
     app.close_notice();
     app.notices += 1;
-    app.notices
+    (app.notices, app.tray.frame())
   }) else {
     return;
   };
 
   let answer = move |a| proxy().post(move |main| answered(main, id, a));
-  let window = main.open(&call_prompt::config(hud), Notice::new(ask.clone(), answer));
+  let window = main.open(&call_prompt::config(icon, hud), Notice::new(ask.clone(), answer));
   window.front();
   let (wait, timeout) = match ask {
     Ask::Record(_) => (OFFER_FOR, Answer::NotNow),
