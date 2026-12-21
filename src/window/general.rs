@@ -629,13 +629,11 @@ impl Wavo {
     }
   }
 
-  /// One line under the settings: `Wavo 0.5.0`, which opens the About window, beside it the
+  /// One line under the settings: `v0.5.0`, which opens the About window, beside it the
   /// updater's calm states (Check for Updates, Checking…, Up to date: an update to act on is the
   /// plate's), and the links; a copy that doesn't update itself shows the version alone.
   fn foot(&mut self, ui: &mut Ui) {
     let small = foot_text(ui);
-    let name = crate::INFO.name();
-    let line = format!("{name} {}", crate::VERSION);
     let said = match self.shell.update_state() {
       Some(Update::Checking) => Some(t!("Checking…")),
       Some(Update::UpToDate) => Some(t!("Up to date")),
@@ -647,7 +645,7 @@ impl Wavo {
     let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
       // As the links beside it: no tip, no underline.
-      if ui.button_style(&QuietLink).id("version").button(line.as_str()).clicked {
+      if ui.button_style(&QuietLink).id("version").button(crate::VERSION).clicked {
         self.shell.about();
       }
 
