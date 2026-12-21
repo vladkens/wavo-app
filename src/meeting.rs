@@ -309,8 +309,9 @@ impl Meeting {
   /// "Me" is zeros while paused; the microphone stays open. A pause on is in the manifest from the
   /// next sync on.
   pub fn pause_mic(&mut self, paused: bool) {
-    let now = self.clock.ms(Instant::now());
-    self.shared.me.lock().unwrap().pause(paused);
+    let at = Instant::now();
+    let now = self.clock.ms(at);
+    self.shared.me.lock().unwrap().pause(paused, at);
     let mut manifest = self.shared.manifest.lock().unwrap();
     match (paused, manifest.mic_paused_since) {
       (true, None) => manifest.mic_paused_since = Some(now),
