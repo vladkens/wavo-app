@@ -4,7 +4,7 @@
 
 # Wavo
 
-**Local dictation for macOS, Windows and Linux**
+**Local dictation and meeting transcripts**
 
 [<img src="https://badges.ws/badge/-/macOS%2014.2%2B/424a53?logo=apple&label" alt="macOS 14.2+" />](#-usage)
 [<img src="https://badges.ws/badge/-/Windows%2010%2B/0969da?logo=windows11&label" alt="Windows 10+" />](#-usage)
@@ -15,7 +15,9 @@
 
 </div>
 
-**Hold a hotkey, speak, release**, and the text lands where you were typing: a chat, an editor, a terminal, any app. Speech is recognized **on your computer**, on the GPU or a Mac's Neural Engine: no account, no subscription, and your voice never leaves the machine. Wavo lives in the menu bar or the tray.
+**Hold a hotkey, speak, release**, and the text lands where you were typing: a chat, an editor, a terminal, any app. **Record a call**, and Wavo writes down who said what: you as "Me", the others as "Them 1", "Them 2"…
+
+Speech is recognized **on your computer**, on the GPU or a Mac's Neural Engine: no account, no subscription, and your voice never leaves the machine. Wavo lives in the menu bar or the tray.
 
 <p align="center">
   <a href="https://github.com/user-attachments/assets/1826b949-3c28-47e8-a6f4-9affad10cc09"><img src="https://github.com/vladkens/wavo-app/blob/assets/wavo-greeting.webp?raw=true" width="640" alt="A dictation typed into TextEdit, then found in Wavo's history; click for the video with sound" /></a>
@@ -27,7 +29,7 @@ Wavo is inspired by [Handy](https://github.com/cjpais/Handy) and runs the same G
 
 - Handy is a webview app (Tauri) on its own engine, transcribe.cpp. Wavo draws a native UI on each OS with [nimbo](https://github.com/vladkens/nimbo), light on memory, and runs its own engine, [`wavo-cli`](https://github.com/vladkens/wavo), in pure Rust on the GPU.
 - On a Mac with macOS 15 or later, Wavo runs on the Neural Engine: 11 s of speech becomes text in 61 ms on an M2, 2.5× faster than on the GPU and 4.4× faster than transcribe.cpp, for about 6× less energy than the GPU ([measured](https://github.com/vladkens/wavo#-speed)).
-- It adds what I missed in Handy: an automatic microphone choice, and a history that can be exported with its recordings.
+- It adds what I missed in Handy: an automatic microphone choice, a history that can be exported with its recordings, and meeting transcripts.
 - Most alternatives are paid at the time of writing, and many are built on Whisper, whose last model came out in 2024. Wavo is free, works offline on macOS, Windows and Linux, and uses newer models, such as Parakeet Ultra.
 
 ## 🌟 Features
@@ -40,7 +42,7 @@ Wavo is inspired by [Handy](https://github.com/cjpais/Handy) and runs the same G
 - 💊 **A quiet indicator**: a small pill shows the level while you speak and never takes the focus
 - 🎧 **Picks the microphone**: a USB one first, then the built-in one, a Bluetooth headset only when there is nothing else
 - 📜 **History**: every dictation with its recording, searchable; play it back, transcribe it again, export it
-- 📞 **Meetings**: record a call from the tray, or from the question Wavo asks as one starts, and get a transcript of "Me" and each voice of "Them"
+- 📞 **Meetings**: record a call from the tray or when Wavo asks as one starts; a transcript by speaker
 - 📦 **Shared models**: kept in the standard Hugging Face cache, so other tools that use the same models share them
 - 🖥️ **Every desktop**: macOS, Windows and Linux on X11 and Wayland, in about 10 MB
 
@@ -49,17 +51,18 @@ Wavo is inspired by [Handy](https://github.com/cjpais/Handy) and runs the same G
 1. Download the file for your system from the [latest release](https://github.com/vladkens/wavo-app/releases/latest) and run it.
 2. Pick a model in Settings › Models: **Parakeet Ultra**, about 0.7 GB, downloaded once.
 
-   **Which model?** Parakeet Ultra is the default: one model for 25 languages with the lowest error rate of them. If you speak one or two languages, smaller single-language models can be faster and as accurate: I dictate with Parakeet v2 for English and GigaAM v3 for Russian, and switch between them in the menu.
+   **Which model?** Parakeet Ultra is the default: one model for 25 languages with the lowest error rate of them. If you speak one or two languages, smaller single-language models can be faster and as accurate: I dictate with Parakeet v2 for English and GigaAM v3 for Russian, and the keyboard layout picks between them (Settings › General › Language › Keyboard layout).
 
 3. Hold **Option-Space** (Ctrl+Alt+Space on Windows and Linux), speak and let go. A short tap starts a longer dictation that the next press ends; Esc cancels.
+4. For a call, choose Record Meeting in the tray, or Record when Wavo asks as the call starts. The transcript is under Meetings once you stop.
 
-**Coming from Handy?** Quit Handy and run this, then bring in `~/Downloads/handy-export.zip` with Advanced › Data › Import…: your history comes over with its recordings, and Handy itself is only read.
+**Coming from Handy?** Quit Handy and run this, then bring in `~/Downloads/handy-export.zip` with Import Dictations… in the ⋯ menu under the dictations: your history comes over with its recordings, and Handy itself is only read.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vladkens/wavo-app/main/scripts/handy.py | python3 -
 ```
 
-The same Export… and Import… in Advanced › Data move your history to another computer.
+Export All Dictations… and Import Dictations… in the same menu move your history to another computer.
 
 <details>
 <summary>Which file, and the first launch</summary>

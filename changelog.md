@@ -1,3 +1,33 @@
+## v0.5.0 – 2026-12-21
+
+### Breaking Changes
+
+- Removed 10 of the 23 settings: what they set is now the same for everyone (#108)
+
+### Features
+
+- Added meetings: Record Meeting in the tray records a call, your microphone as "Me" and the computer's sound as "Them", and transcribes it after Stop; dictation keeps working during it, and nothing leaves the computer (#101)
+- Added speakers in meetings: two or more voices in "Them" become "Them 1", "Them 2"…, and you can name them (#104, #108)
+- Added Record calls (beta) on macOS, Windows and Linux: when an app uses the microphone and plays sound for 5 s, Wavo asks whether to record the call, or records it, and stops when the call ends (#106, #108, #110)
+- Added live text while a meeting records, and transcribing a meeting again with another model (#108)
+- Added `wavo-app meeting start|stop|pause-mic|resume-mic`, for scripts and call apps' hooks (#101)
+- Added a model of your own from a Hugging Face link (#108)
+
+### Improvements
+
+- Redesigned Wavo as one window: dictations and meetings side by side, each a searchable list by day, with the settings behind the gear (#108)
+- Improved the tray menu: shorter, with a red icon while a meeting records (#108)
+- Improved the slow microphone warning: it comes at 100 ms over the microphone's usual start instead of 200 ms, before first words are lost (#102)
+
+### Fixes
+
+- Fixed the Secure Input warning staying in the tray after a sleep until the menu was opened (#103)
+- Fixed model names in the menu's warnings, such as "Gigaam-v3" for GigaAM v3; the model transcribing in place of a missing one can now be chosen with Use (#109)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.4.0...v0.5.0
+
+---
+
 ## v0.4.0 – 2026-12-04
 
 ### Features
