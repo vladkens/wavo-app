@@ -57,10 +57,11 @@ pub fn poll<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) 
   }
 }
 
-/// `seconds` of a 440 Hz sine of amplitude `a`, 16 kHz.
+/// `seconds` of a 300 Hz sine of amplitude `a`, 16 kHz: speech to the voice activity detector
+/// wherever it starts, which 440 Hz, on its threshold, is not.
 pub fn tone(seconds: f64, a: f32) -> Vec<f32> {
   let n = (seconds * f64::from(SAMPLE_RATE)) as usize;
-  (0..n).map(|i| a * (TAU * 440.0 * i as f32 / SAMPLE_RATE as f32).sin()).collect()
+  (0..n).map(|i| a * (TAU * 300.0 * i as f32 / SAMPLE_RATE as f32).sin()).collect()
 }
 
 /// `seconds` of silence with half a second of the tone at each of `at` s.
@@ -789,6 +790,20 @@ mod tests {
     assert!(unmarked("static text \"⌥Space · 12:04\"", &["Space"]).is_empty());
     assert!(unmarked("static text \"Ctrl+Alt+Space\"", &["Ctrl", "Alt", "Space"]).is_empty());
     assert_eq!(unmarked("static text \"P Paste\"", &["P"]), ["P Paste"]);
+  }
+
+  /// The tone is speech wherever it starts in its file, as in a meeting's track, which has it as
+  /// late as its source took to open: 440 Hz isn't 73–103 samples in.
+  #[test]
+  fn the_tone_is_speech_wherever_it_starts() {
+    let dir = TempDir::new("tone");
+    let path = dir.path().join("tone.wav");
+    write_wav(&path, &tone(1.0, 0.5));
+    let tone = read_wav(&path).unwrap();
+    for k in 0..512 {
+      let pcm = [vec![0.0; k], tone.clone()].concat();
+      assert!(Clip::analyze(pcm).has_speech(), "no speech {k} samples in");
+    }
   }
 
   #[test]
