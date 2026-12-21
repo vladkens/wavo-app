@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A release PR builds the version its commit on main will (build.rs), so the PR passes the very
+# build that is released.
+env:
+  WAVO_RELEASE: ${{ github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'release: v') }}
+
 concurrency:
   group: ${{ github.workflow }}-${{ startsWith(github.event.head_commit.message, 'release:') && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
