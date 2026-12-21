@@ -777,7 +777,7 @@ impl Wavo {
             answer = Some(false);
           }
         });
-        ui.text(&t!("A star on GitHub helps others find it."), t.body().color(t.secondary()));
+        ui.text(t!("A star on GitHub helps others find it."), t.body().color(t.secondary()));
         let buttons = Style::new().pads([6.0, 0.0, 0.0, 0.0]);
         ui.row(buttons, |ui| {
           let ui = ui.control_size(ControlSize::Small).button_style(&BorderedProminentButtonStyle);
