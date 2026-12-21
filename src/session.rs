@@ -4223,6 +4223,9 @@ mod tests {
     let gate = s.models.hold();
     let dir = record_meeting(&s, 7.0);
     // The first chunk waits in its first piece meanwhile.
+    poll("the first chunk", Duration::from_secs(15), || {
+      (!s.models.vad_jobs().is_empty()).then_some(())
+    });
     s.record(0.3);
     thread::sleep(Duration::from_millis(300));
     s.press();
@@ -4314,9 +4317,12 @@ mod tests {
     let s = InProcess::start_in(home, &no_preview(), Some(&loud(30.0)), fake, &models);
     let dir = record_meeting(&s, 7.0);
     transcribed(&dir);
-    let (gate, before) = (s.models.hold(), s.models.runs().len());
+    let (gate, before, jobs) = (s.models.hold(), s.models.runs().len(), s.models.vad_jobs().len());
     s.handle.request(Request::RetryMeeting(dir.clone(), Some("gigaam-v3".into()))).unwrap();
     // The first chunk waits in its first piece meanwhile.
+    poll("the first chunk", Duration::from_secs(15), || {
+      (s.models.vad_jobs().len() > jobs).then_some(())
+    });
     s.record(0.3);
     thread::sleep(Duration::from_millis(300));
     s.press();
