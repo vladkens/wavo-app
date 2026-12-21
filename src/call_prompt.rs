@@ -1,15 +1,17 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The call's notice: a card in an overlay over every app at the screen edge the HUD isn't at,
-//! which takes clicks but never the focus, so the call's app keeps it. A call's start asks whether
-//! to record it (Record, Not Now, Never for This App) for [OFFER_FOR]; the end of the call a
-//! recording saw counts down [STOP_IN] to its stop (Keep Recording, Stop Now). The app acts on the
-//! answer and on the time running out ([crate::app]).
+//! The call's notice: a card in an overlay over every app at Wavo's tray icon (under the menu
+//! bar's, above the taskbar's), or at the screen edge the HUD isn't at where the OS gives no place
+//! for the icon, which takes clicks but never the focus, so the call's app keeps it. A call's start
+//! asks whether to record it (Record, Not Now, Never for This App) for [OFFER_FOR]; the end of the
+//! call a recording saw counts down [STOP_IN] to its stop (Keep Recording, Stop Now). The app acts
+//! on the answer and on the time running out ([crate::app]).
 
 use std::time::Duration;
 
 use nimbo::{
-  Align, Anchor, App, BorderedProminentButtonStyle, Config, Shadow, Style, TextStyle, Ui, grow, t,
+  Align, Anchor, App, BorderedProminentButtonStyle, Config, Rect, Shadow, Style, TextStyle, Ui,
+  grow, t,
 };
 
 use crate::call_detect;
@@ -60,12 +62,14 @@ pub enum Answer {
   Stop,
 }
 
-/// The overlay at the edge the HUD at `hud` isn't at, hidden until shown.
-pub fn config(hud: HudPosition) -> Config {
-  let anchor = match hud {
+/// The overlay at the tray icon's frame `icon`, else at the edge the HUD at `hud` isn't at, hidden
+/// until shown.
+pub fn config(icon: Option<Rect>, hud: HudPosition) -> Config {
+  let edge = match hud {
     HudPosition::Bottom => Anchor::Top(8.0),
     HudPosition::Top => Anchor::Bottom(44.0),
   };
+  let anchor = icon.map_or(edge, Anchor::Icon);
 
   let cfg = Config::new(crate::INFO.name(), WIDTH + 2.0 * MARGIN, HEIGHT + 2.0 * MARGIN);
   crate::app_config(cfg.overlay(anchor).allows_hit_testing(true).hidden())
@@ -182,7 +186,7 @@ mod tests {
     let answers = Rc::new(RefCell::new(Vec::new()));
     let chosen = answers.clone();
     let n = Notice::new(ask, move |a| chosen.borrow_mut().push(a));
-    let mut h = Harness::new(n, config(HudPosition::Bottom).size(), 2.0);
+    let mut h = Harness::new(n, config(None, HudPosition::Bottom).size(), 2.0);
     crate::testing::shots_locale(&mut h);
     h.set_transparent(true);
     h.event(Event::Appearance(appearance));
@@ -263,13 +267,17 @@ mod tests {
     }
   }
 
-  /// The overlay is at the top under the HUD at the bottom, and at the bottom under it at the top;
-  /// it takes the mouse.
+  /// The overlay is at the tray icon wherever the HUD is; with no frame for the icon, at the top
+  /// under the HUD at the bottom, and at the bottom under it at the top.
   #[test]
-  fn the_notice_keeps_clear_of_the_hud() {
-    let top = config(HudPosition::Bottom);
-    assert_eq!(top.get_overlay(), Some(Anchor::Top(8.0)));
-    assert_eq!(config(HudPosition::Top).get_overlay(), Some(Anchor::Bottom(44.0)));
+  fn the_notice_goes_to_the_icon_else_clear_of_the_hud() {
+    let icon = Rect::new(1200.0, 0.0, 30.0, 24.0);
+    for hud in [HudPosition::Bottom, HudPosition::Top] {
+      assert_eq!(config(Some(icon), hud).get_overlay(), Some(Anchor::Icon(icon)));
+    }
+
+    assert_eq!(config(None, HudPosition::Bottom).get_overlay(), Some(Anchor::Top(8.0)));
+    assert_eq!(config(None, HudPosition::Top).get_overlay(), Some(Anchor::Bottom(44.0)));
   }
 
   /// Shots of both asks in both looks into `WAVO_SHOTS`, a long app name's never cut.
