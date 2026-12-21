@@ -3,6 +3,7 @@
 //! A meeting's track: a [Tee](crate::audio::Tee)'s blocks written to a WAV file on the meeting's
 //! clock, sample n at n/16000 s from the start, so the two tracks stay in step.
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -93,7 +94,10 @@ pub struct Track {
   /// `None` once finished, or after a write failed.
   wav: Option<WavSink>,
   clock: Clock,
+  /// Zeros in the microphone's place, as of where the last block ended.
   paused: bool,
+  /// The pauses and resumes the blocks haven't reached yet: when, and which.
+  switches: VecDeque<(Instant, bool)>,
   written: u64,
   /// Where the last block ended in the file.
   came: u64,
@@ -114,6 +118,7 @@ impl Track {
       wav: Some(WavSink::create(path)?),
       clock,
       paused: false,
+      switches: VecDeque::new(),
       written: 0,
       came: 0,
       last: None,
@@ -158,14 +163,17 @@ impl Track {
       self.stretch = Some((start, self.written));
     }
 
-    match self.paused {
-      true => self.write_zeros(len),
-      false => self.write(block.pcm),
+    // A pause by when the audio came: a block late from inside one is zeros all the same.
+    let mut from = 0;
+    while let Some(&(at, paused)) = self.switches.front().filter(|s| s.0 <= block.end) {
+      let k = at.saturating_duration_since(start).as_secs_f64() * f64::from(SAMPLE_RATE);
+      let k = (k as usize).clamp(from, block.pcm.len());
+      self.put(&block.pcm[from..k], block.end);
+      (from, self.paused) = (k, paused);
+      self.switches.pop_front();
     }
 
-    if !self.paused && block.pcm.iter().any(|s| s.abs() >= SOUND) {
-      self.stats.sound = Some(block.end);
-    }
+    self.put(&block.pcm[from..], block.end);
 
     if self.stats.device != block.device {
       self.stats.device = block.device.to_owned();
@@ -184,9 +192,10 @@ impl Track {
     (self.clock.ms(now) > came + GAP.as_millis() as u64).then_some(came)
   }
 
-  /// Zeros in the microphone's place from now on, or its audio again.
-  pub fn pause(&mut self, paused: bool) {
-    self.paused = paused;
+  /// Zeros in the microphone's place from `at` on, or its audio again: by when the audio came,
+  /// whenever its blocks do.
+  pub fn pause(&mut self, paused: bool, at: Instant) {
+    self.switches.push_back((at, paused));
   }
 
   /// The clock stops at `at`: blocks are dropped until [wake](Track::wake).
@@ -261,6 +270,19 @@ impl Track {
     let ((start, before), (_, end)) = (self.stretch?, self.last?);
     let took = end.saturating_duration_since(start);
     (took >= MEASURED).then(|| (took.as_secs_f64(), self.written - before))
+  }
+
+  /// `pcm`, or zeros in its place while paused; a sound in it is noted, as of `end`.
+  fn put(&mut self, pcm: &[f32], end: Instant) {
+    if self.paused {
+      return self.write_zeros(pcm.len() as u64);
+    }
+
+    if pcm.iter().any(|s| s.abs() >= SOUND) {
+      self.stats.sound = Some(end);
+    }
+
+    self.write(pcm);
   }
 
   fn write_zeros(&mut self, n: u64) {
@@ -412,7 +434,8 @@ mod tests {
     }
   }
 
-  /// Paused, the microphone's blocks are zeros of their length.
+  /// Paused, the microphone's audio is zeros of its length, by when it came: the blocks that come
+  /// late from inside a pause too, and one across its edge from there.
   #[test]
   fn a_pause_is_zeros_of_the_same_length() {
     let dir = TempDir::new("track-pause");
@@ -421,16 +444,23 @@ mod tests {
     let mut track = Track::create(&path, Clock::new(start)).unwrap();
     let mut source = Source::new(start);
     source.send(&mut track, 1.0);
-    track.pause(true);
+    track.pause(true, source.at);
     source.send(&mut track, 1.0);
-    track.pause(false);
+    track.pause(false, source.at);
     source.send(&mut track, 1.0);
+    // Both before the blocks come, in the middle of theirs.
+    let at = |s: f64| start + Duration::from_secs_f64(s);
+    track.pause(true, at(3.05));
+    track.pause(false, at(3.95));
+    source.send(&mut track, 2.0);
     track.finish(source.at).unwrap();
 
     let pcm = read_wav(&path).unwrap();
-    assert_eq!(pcm.len(), 48_000);
-    assert!(pcm[16_000..32_000].iter().all(|&s| s == 0.0));
-    assert!(pcm[..16_000].iter().chain(&pcm[32_000..]).all(|&s| s != 0.0));
+    assert_eq!(pcm.len(), 80_000);
+    let zeros = |from: usize, to: usize| pcm[from..to].iter().all(|&s| s == 0.0);
+    let sound = |from: usize, to: usize| pcm[from..to].iter().all(|&s| s != 0.0);
+    assert!(zeros(16_000, 32_000) && zeros(48_800, 63_200));
+    assert!(sound(0, 16_000) && sound(32_000, 48_800) && sound(63_200, 80_000));
   }
 
   /// Asleep, the clock stops and nothing is written; after the wake the streams are new and the
