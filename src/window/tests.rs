@@ -1915,7 +1915,8 @@ fn a_voice_is_named_for_all_its_lines() {
   assert!(h.rect(voice.key("popover")).is_none(), "closed");
 }
 
-/// Stop Recording in the window stops the meeting.
+/// Stop Recording in the window stops the meeting; till then its day and the totals count its
+/// time so far, not the 0 s its manifest has.
 #[test]
 fn stop_recording_is_in_the_window() {
   let home = Home::new("window-stop", &["parakeet-v3"]);
@@ -1933,12 +1934,16 @@ fn stop_recording_is_in_the_window() {
     mic_paused: false,
     warnings: Vec::new(),
     live: None,
+    hearing: false,
   };
   let status = Status { meeting: Some(meeting), ..Status::default() };
   h.app_mut().update(&Settings::default(), &status, 0);
   h.app_mut().show(Page::Meetings);
   h.frame();
   h.frame();
+  let tree = h.a11y();
+  assert!(tree.contains("1 · 1m ") && tree.contains("1 meeting · 1m "), "{tree}");
+  assert!(!tree.contains("0s"), "{tree}");
   click(&mut h, Id::of("stop-recording"));
   assert_eq!(fake.log().requests, [Request::StopMeeting]);
 }
@@ -3433,6 +3438,7 @@ fn recording(dir: &Path, mic_paused: bool) -> Status {
     mic_paused,
     warnings: Vec::new(),
     live: None,
+    hearing: false,
   };
   Status { meeting: Some(meeting), ..Status::default() }
 }
@@ -3520,7 +3526,8 @@ fn live_parts(lines: &[(Option<u32>, u64, &str)]) -> std::sync::Arc<Vec<Part>> {
 }
 
 /// A meeting recording shows what is said as it is transcribed, by turn, "Them" one voice, under
-/// its clock and buttons; until a line, what will come there. Its end stays in view as lines
+/// its clock and buttons; until a line, what will come there; under them "Transcribing…" while
+/// speech waits for its text, nothing moving as it comes and goes. Its end stays in view as lines
 /// come, unless scrolled up, and again once scrolled back down.
 #[test]
 fn a_recording_shows_its_text_as_it_comes() {
@@ -3531,19 +3538,32 @@ fn a_recording_shows_its_text_as_it_comes() {
   let (key, fake) = (meetings::key(&live), Fake::default());
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Meetings);
-  let show = |h: &mut Harness<Wavo>, lines: &[(Option<u32>, u64, &str)]| {
+  let hears = |h: &mut Harness<Wavo>, lines: &[(Option<u32>, u64, &str)], hearing: bool| {
     let mut status = recording(&live, false);
-    status.meeting.as_mut().unwrap().live = Some(live_parts(lines));
+    let m = status.meeting.as_mut().unwrap();
+    (m.live, m.hearing) = (Some(live_parts(lines)), hearing);
     h.app_mut().update(&Settings::default(), &status, 0);
     h.frame();
     h.frame();
   };
+  let show = |h: &mut Harness<Wavo>, lines: &[(Option<u32>, u64, &str)]| hears(h, lines, false);
   show(&mut h, &[]);
   let (area, tree) = (Id::of((meetings::LIVE, key)), h.a11y());
   assert!(tree.contains("What is said appears here as it is transcribed."), "{tree}");
+  assert!(!tree.contains("Transcribing…"), "{tree}");
   assert!(h.rect(area).is_none(), "no lines yet");
+  let quiet = h.rect(Id::of("stop-recording")).unwrap();
+  hears(&mut h, &[], true);
+  assert!(h.a11y().contains("Transcribing…"), "{}", h.a11y());
+  assert_eq!(h.rect(Id::of("stop-recording")), Some(quiet), "nothing moves");
 
+  hears(&mut h, &CALL[..3], true);
+  let (hearing, last) = (h.rect(Id::of("hearing")).unwrap(), h.rect(meetings::part_id(key, 2)));
+  assert!(h.a11y().contains("Transcribing…"), "{}", h.a11y());
+  assert!(hearing.y > last.unwrap().y, "under the lines: {hearing:?} {last:?}");
+  let heard = h.rect(area);
   show(&mut h, &CALL[..3]);
+  assert_eq!(h.rect(area), heard, "nothing moves");
   let tree = h.a11y();
   assert!(tree.contains("\"Me\"") && tree.contains("\"Them\""), "{tree}");
   assert!(tree.contains("Off how much") && tree.contains("rounding happens per line"), "{tree}");
@@ -3555,12 +3575,13 @@ fn a_recording_shows_its_text_as_it_comes() {
   assert!(r.y > stop.y + stop.h && r.y - stop.y < 120.0, "{stop:?} {r:?}");
   assert!(r.y + r.h - (last.y + last.h) < 40.0, "as high as its lines: {r:?} {last:?}");
 
-  // Lines past the page: the area to the window's bottom, the buttons as they were, the end in
-  // view as more come.
+  // Lines past the page: the area to the line under it at the window's bottom, the buttons as
+  // they were, the end in view as more come.
   let call = long_call(80, 2);
   show(&mut h, &borrowed(&call[..60]));
-  let (r, size) = (h.rect(area).unwrap(), h.size());
-  assert!((r.y + r.h - size.h).abs() < 1.0, "to the bottom: {r:?} {size:?}");
+  let (r, size, under) = (h.rect(area).unwrap(), h.size(), h.rect(Id::of("hearing")).unwrap());
+  assert!((r.y + r.h - under.y).abs() < 1.0, "to the line under it: {r:?} {under:?}");
+  assert!(size.h - (under.y + under.h) < 20.0, "at the bottom: {under:?} {size:?}");
   assert_eq!(h.rect(Id::of("stop-recording")), Some(stop), "the buttons stay");
   let at_end = |h: &Harness<Wavo>| {
     let sc = h.scroll(area).unwrap();
@@ -3762,6 +3783,7 @@ fn every_state_renders_in_the_lists() {
     mic_paused: false,
     warnings: Vec::new(),
     live: None,
+    hearing: false,
   };
   let recording = Status { meeting: Some(meeting), ..Status::default() };
   let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
@@ -3859,6 +3881,15 @@ fn every_state_renders_in_the_lists() {
     h.app_mut().update(&Settings::default(), &said, 0);
     h.frame();
     shot(&mut h, &format!("meeting-recording-live-{look}"));
+    said.meeting.as_mut().unwrap().hearing = true;
+    h.app_mut().update(&Settings::default(), &said, 0);
+    h.frame();
+    shot(&mut h, &format!("meeting-recording-hearing-{look}"));
+    let m = said.meeting.as_mut().unwrap();
+    m.live = Some(live_parts(&[]));
+    h.app_mut().update(&Settings::default(), &said, 0);
+    h.frame();
+    shot(&mut h, &format!("meeting-recording-hearing-first-{look}"));
     // A search's matches past a row's first line: where they are said, marked as in the page.
     click_with(&mut h, meeting_row(&done), Modifiers::empty(), false);
     click(&mut h, Id::of(meetings::SEARCH));

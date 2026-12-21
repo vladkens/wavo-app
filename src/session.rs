@@ -395,6 +395,8 @@ pub struct MeetingStatus {
   /// What was said so far ([Meeting::parts]); `None` while nothing transcribes it as it records
   /// (no model, no voice activity detector).
   pub live: Option<Arc<Vec<Part>>>,
+  /// Speech waits for its words in [MeetingStatus::live] ([Meeting::next_chunk]).
+  pub hearing: bool,
 }
 
 /// The meetings recorded before.
@@ -775,13 +777,15 @@ struct Live {
   next: Instant,
   /// [MeetingStatus::live]
   parts: Option<Arc<Vec<Part>>>,
+  /// Speech waits for its words, as the tracks were last looked at.
+  speech: bool,
   /// It stopped on an error: the stop transcribes the rest.
   failed: bool,
 }
 
 impl Live {
   fn new() -> Self {
-    Self { chunk: None, next: Instant::now(), parts: None, failed: false }
+    Self { chunk: None, next: Instant::now(), parts: None, speech: false, failed: false }
   }
 }
 
@@ -2101,10 +2105,13 @@ impl<O: TextOutput> Controller<O> {
 
     self.live.parts.get_or_insert_default();
     let chunk = match m.next_chunk() {
-      Ok(Some(chunk)) => chunk,
-      Ok(None) => return,
+      Ok((chunk, speech)) => {
+        self.live.speech = speech;
+        chunk
+      }
       Err(e) => return self.live_failed(format!("{e:#}")),
     };
+    let Some(chunk) = chunk else { return };
 
     if chunk.pcm.is_empty() {
       self.meeting_next = true;
@@ -2533,6 +2540,7 @@ impl<O: TextOutput> Controller<O> {
         mic_paused: m.mic_paused(),
         warnings: m.warnings(),
         live: self.live.parts.clone(),
+        hearing: self.live.speech && self.live.parts.is_some() && !self.live.failed,
       }),
       meetings: Meetings {
         unfinished: self.unfinished.clone(),
@@ -4256,14 +4264,17 @@ mod tests {
   }
 
   /// While a meeting records its tracks are transcribed, a chunk at a pause past 6 s, into the
-  /// words files and the status as they are said; the stop transcribes only the rest: the lines
-  /// before it stay as they were, and each word is there once.
+  /// words files and the status as they are said, which says the speech waits before; the stop
+  /// transcribes only the rest: the lines before it stay as they were, and each word is there once.
   #[test]
   fn a_meetings_text_comes_while_it_records() {
     let (settings, models) = (no_preview(), ["parakeet-v3"]);
     let s = InProcess::start("session-meeting-live", &settings, Some(&talk(30.0)), "hi", &models);
     let m = start_meeting(&s);
     let live = |u: &Update| u.status.meeting.as_ref().and_then(|m| m.live.clone());
+    let hearing = |u: &Update| u.status.meeting.as_ref().is_some_and(|m| m.hearing);
+    let waits = s.update_where("the speech waiting for its text", hearing);
+    assert!(live(&waits).is_none_or(|p| p.is_empty()), "before the text");
     let said = s.update_where("the text as it is said", |u| live(u).is_some_and(|p| !p.is_empty()));
     let elapsed = m.began.elapsed();
     assert!(elapsed < Duration::from_secs(12), "{elapsed:?}");

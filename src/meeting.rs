@@ -499,8 +499,9 @@ impl Meeting {
 
   /// The next chunk to transcribe while it records: of the track behind, else the other, from its
   /// `done_ms` to a pause ([live_end]); `None` until one of them has one. A track [BACKLOG_MS]
-  /// behind skips ahead first.
-  pub fn next_chunk(&self) -> Result<Option<Chunk>> {
+  /// behind skips ahead first. With it, whether speech waits for its words: in the chunk, else
+  /// after either track's `done_ms`.
+  pub fn next_chunk(&self) -> Result<(Option<Chunk>, bool)> {
     let now_ms = self.clock.ms(Instant::now());
     let mut tracks = self.shared.manifest.lock().unwrap().tracks.clone();
     let chunk = live_chunk(&self.shared.dir, &mut tracks, now_ms);
@@ -548,9 +549,10 @@ impl Meeting {
 
 /// [Meeting::next_chunk] of the tracks in `dir`, done as `tracks` says, at `now_ms` on the
 /// meeting's clock.
-fn live_chunk(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Result<Option<Chunk>> {
+fn live_chunk(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Result<(Option<Chunk>, bool)> {
   let mut sides = [Side::Me, Side::Them];
   sides.sort_by_key(|&side| tracks.get(side).done_ms);
+  let (mut chunk, mut speech) = (None, false);
   for side in sides {
     let path = dir.join(side.wav());
     let (_, len) = audio::read_part(&path, 0, 0)?;
@@ -560,24 +562,29 @@ fn live_chunk(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Result<Option<Chu
     }
 
     let read = (LIVE_MAX_MS as usize + 1000) * 16;
-    let (mut pcm, _) = audio::read_part(&path, info.done_ms * 16, read)?;
-    if let Some(end) = live_end(&pcm, now_ms > end_ms + ENDED_MS) {
-      pcm.truncate(end);
-      return Ok(Some(Chunk::new(side, info.done_ms, pcm)));
+    let (pcm, _) = audio::read_part(&path, info.done_ms * 16, read)?;
+    let mut clip = Clip::analyze(pcm);
+    speech |= clip.has_speech();
+    if chunk.is_none()
+      && let Some(end) = live_end(&clip, now_ms > end_ms + ENDED_MS)
+    {
+      clip.pcm.truncate(end);
+      chunk = Some(Chunk::new(side, info.done_ms, clip.pcm));
     }
   }
 
-  Ok(None)
+  Ok((chunk, speech))
 }
 
-/// Where a chunk of `pcm`, a track from its `done_ms` to where it is written, ends while it
+/// Where a chunk of `clip`, a track from its `done_ms` to where it is written, ends while it
 /// records, a sample: in a pause ([Clip::pause_cut]); past [LIVE_MAX_MS] where [wavo::split] cuts
 /// it, its quietest moment; with `ended` (silence follows) at its end.
-fn live_end(pcm: &[f32], ended: bool) -> Option<usize> {
-  if let Some(cut) = Clip::analyze(pcm.to_vec()).pause_cut(LIVE_MIN_MS, LIVE_PAUSE_MS) {
+fn live_end(clip: &Clip, ended: bool) -> Option<usize> {
+  if let Some(cut) = clip.pause_cut(LIVE_MIN_MS, LIVE_PAUSE_MS) {
     return Some(cut);
   }
 
+  let pcm = &clip.pcm;
   match () {
     _ if pcm.len() > LIVE_MAX_MS as usize * 16 => Some(wavo::split(pcm, LIVE_MAX_MS)[0].end),
     _ if ended && !pcm.is_empty() => Some(pcm.len()),
@@ -1645,7 +1652,7 @@ mod tests {
   /// the words files, as [Meeting::chunk_done] does.
   fn live(dir: &Path, tracks: &mut Tracks, now_ms: u64) -> Vec<(Side, u64, u64, bool)> {
     let mut chunks = Vec::new();
-    while let Some(chunk) = live_chunk(dir, tracks, now_ms).unwrap() {
+    while let Some(chunk) = live_chunk(dir, tracks, now_ms).unwrap().0 {
       append(dir, &chunk, sounds(&chunk.pcm, "w")).unwrap();
       tracks.get_mut(chunk.side).transcribed(&chunk);
       chunks.push((chunk.side, chunk.from_ms, chunk.to_ms, !chunk.pcm.is_empty()));
@@ -1667,7 +1674,8 @@ mod tests {
   /// While a meeting records, a track is cut in its first pause past 6 s; speech without one past
   /// 15 s at its quietest moment; never in a word. Silence goes in chunks without speech, the
   /// engine never gets. The track behind goes first; what is written past the last pause waits
-  /// until the file is behind the clock (nothing plays), then goes whole.
+  /// until the file is behind the clock (nothing plays), then goes whole; until then its speech
+  /// is said to wait.
   #[test]
   fn a_recording_is_cut_as_it_is_written() {
     let home = TempDir::new("meeting-live");
@@ -1694,6 +1702,8 @@ mod tests {
     // "Me"'s last word, less than 6 s past its last cut, waits for more.
     let done = [tracks.me.done_ms, tracks.them.done_ms];
     assert!((16_000..19_000).contains(&done[0]) && done[1] > 21_000, "{done:?}");
+    let waits = |tracks: &Tracks, now_ms| live_chunk(dir, &mut tracks.clone(), now_ms).unwrap();
+    assert!(matches!(waits(&tracks, 22_000), (None, true)), "the word waits for its text");
     let starts =
       |side| -> Vec<u64> { words(dir, side).unwrap().iter().map(|w| w.start_ms).collect() };
     assert!(near(&starts(Side::Me), &ms(&me[..9])), "{:?}", starts(Side::Me));
@@ -1703,6 +1713,7 @@ mod tests {
     let ends: Vec<_> = ended.iter().map(|c| (c.0, c.2, c.3)).collect();
     assert_eq!(ends, [(Side::Me, 22_000, true), (Side::Them, 22_000, false)], "{ended:?}");
     assert!(live(dir, &mut tracks, 30_000).is_empty());
+    assert!(matches!(waits(&tracks, 30_000), (None, false)), "nothing waits");
     assert!(near(&starts(Side::Me), &ms(&me)), "{:?}", starts(Side::Me));
 
     // Silence alone, in chunks of nothing past a second.
@@ -1712,6 +1723,8 @@ mod tests {
     let chunks = live(home.path(), &mut Tracks::default(), 10_000);
     assert!(!chunks.is_empty() && chunks.iter().all(|c| c.0 == Side::Me && !c.3), "{chunks:?}");
     assert!(chunks.last().unwrap().2 >= 9_000, "{chunks:?}");
+    let (_, speech) = live_chunk(home.path(), &mut Tracks::default(), 10_000).unwrap();
+    assert!(!speech, "silence is no speech");
   }
 
   /// A recording's text 2 minutes behind skips ahead to a pause half a minute before where its
@@ -1845,7 +1858,8 @@ mod tests {
         write_wav(&dir.join(file), &pcm[..end as usize * 16]);
       }
 
-      while let Some(chunk) = live.then(|| live_chunk(&dir, &mut tracks, end).unwrap()).flatten() {
+      while let Some((chunk, _)) = live.then(|| live_chunk(&dir, &mut tracks, end).unwrap()) {
+        let Some(chunk) = chunk else { break };
         let words = if chunk.pcm.is_empty() { Vec::new() } else { run(&chunk.pcm).words };
         append(&dir, &chunk, words).unwrap();
         tracks.get_mut(chunk.side).transcribed(&chunk);
