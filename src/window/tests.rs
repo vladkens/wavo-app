@@ -989,7 +989,6 @@ fn the_footer_fits_the_narrowest_window() {
   let w = SIDE_MIN + DETAIL_MIN;
   h.resize(nimbo::Size::new(w, 600.0), 2.0);
   h.app_mut().show(Page::Settings(Tab::General));
-  let small = nimbo::Font::ui(11.0);
   for (tag, _) in crate::LANGUAGES {
     h.set_locale(Locale::Tag(tag), crate::LOCALES);
     h.frame();
@@ -998,7 +997,8 @@ fn the_footer_fits_the_narrowest_window() {
       h.shot(&PathBuf::from(dir).join(format!("foot-narrow-{tag}.png"))).unwrap();
     }
 
-    let line = (Id::of("version"), format!("Wavo {}", crate::VERSION));
+    // A release's version, as on its commit: a dev build's longer one may be cut.
+    let line = (Id::of("version"), format!("v{}", env!("CARGO_PKG_VERSION")));
     let links = [
       (Id::of("updates"), t!("Check for Updates").to_string()),
       (Id::of(("link", "source")), "GitHub".to_owned()),
@@ -1007,8 +1007,8 @@ fn the_footer_fits_the_narrowest_window() {
     let mut rects = vec![];
     for (id, text) in std::iter::once(&line).chain(&links) {
       let r = h.rect(*id).unwrap_or_else(|| panic!("{tag}: {id:?}"));
-      let whole = r.w + 0.5 >= h.measure(text, small);
-      assert!(whole || (*id == line.0 && crate::VERSION.contains('-')), "{tag}: {text} cut");
+      let font = nimbo::Font::ui(if *id == line.0 { 12.0 } else { 13.0 });
+      assert!(r.w + 0.5 >= h.measure(text, font), "{tag}: {text} cut");
       rects.push(r);
     }
 
@@ -1055,8 +1055,7 @@ fn the_version_opens_about() {
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
-  let line = format!("Wavo {}", crate::VERSION);
-  let button = h.find(Role::Button, &line).expect("the version, a button");
+  let button = h.find(Role::Button, crate::VERSION).expect("the version, a button");
   assert_eq!(Some(button.rect), h.rect(Id::of("version")));
   let r = button.rect;
   h.move_to(r.x + r.w / 2.0, r.y + r.h / 2.0);
