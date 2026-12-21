@@ -106,7 +106,7 @@ fn capital(word: &str) -> String {
 /// A chosen model's name to read: [pretty] where wavo knows it, else its file's ([label]), a
 /// custom model's as [pretty] says it.
 pub(super) fn shown(name: &str) -> String {
-  hub::lookup(name).map_or_else(|_| label(name), pretty)
+  crate::session::shown(name)
 }
 
 /// Whether `choice`, a name the settings keep, names `m`: its name, or any name wavo has for it.
@@ -879,7 +879,7 @@ impl Wavo {
         let get = glyph(ui, Id::of(("download", m.name)), Icon::CLOUD_DOWNLOAD, accent, Some(&tip));
         get.then(|| Act::Download(vec![m]))
       }
-      None if self.dictates(m) => {
+      None if self.chosen_in_use(m) => {
         let (id, tip) = (Id::of(("in-use", m.name)), t!("In Use"));
         let draw = move |f: &mut Frame, r: Rect| icons::draw(f, r, Icon::CHECK_CIRCLE, accent);
         let s = Style::new().w(px(GLYPH)).h(px(GLYPH)).center().hit();
@@ -1091,7 +1091,7 @@ impl Wavo {
       });
       let Some(m) = model.filter(|_| !meetings) else { return };
       let (label, does) = match &state {
-        _ if self.on_disk(m) && self.dictates(m) => (t!("In Use"), None),
+        _ if self.on_disk(m) && self.chosen_in_use(m) => (t!("In Use"), None),
         _ if self.on_disk(m) => (t!("Use"), Some(Act::Use(m))),
         Some(Download::Running { .. } | Download::Preparing) => {
           (t!("Stop"), Some(Act::Stop(vec![m])))

@@ -1687,6 +1687,20 @@ fn a_custom_model_gone_is_as_a_built_in_one_gone() {
   assert!(h.rect(model_row(m.name)).is_none(), "neither on disk nor downloading");
 }
 
+/// A model transcribing in place of a chosen one gone is not in use as chosen: Use makes it the
+/// choice from Models, the page that says so (#100).
+#[test]
+fn a_model_in_a_gone_one_s_place_can_be_used() {
+  let home = Home::new("window-gone-use", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut h =
+    home.harness(&fake, Settings { model: Some("gigaam-v3".into()), ..Settings::default() });
+  models_tab(&mut h, "ru");
+  assert!(h.rect(Id::of(("in-use", "parakeet-v3"))).is_none(), "{}", h.a11y());
+  click(&mut h, Id::of(("use", "parakeet-v3")));
+  assert_eq!(fake.log().settings.model.as_deref(), Some("parakeet-v3"));
+}
+
 /// A custom model chosen whose file is gone, with no other on disk: the note doesn't send to a
 /// row Models doesn't have, as it does for wavo's model.
 #[test]
