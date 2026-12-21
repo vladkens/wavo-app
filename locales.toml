@@ -5947,6 +5947,20 @@ tr = "Hugging Face’te göster"
 uk = "Показати на Hugging Face"
 zh-Hans = "在 Hugging Face 上显示"
 
+["Show the text while speaking"]
+de = "Text beim Sprechen zeigen"
+es = "Mostrar el texto al hablar"
+fr = "Afficher le texte pendant la dictée"
+it = "Mostra il testo mentre parli"
+ja = "話している間テキストを表示"
+ko = "말하는 동안 텍스트 표시"
+pl = "Pokazuj tekst podczas mówienia"
+pt-BR = "Mostrar o texto ao falar"
+ru = "Показывать текст во время речи"
+tr = "Konuşurken metni göster"
+uk = "Показувати текст під час мовлення"
+zh-Hans = "说话时显示文字"
+
 ["since {since}"]
 de = "seit dem {since}"
 es = "desde el {since}"
@@ -6581,6 +6595,20 @@ ru = "Сочетание клавиш «{label}» не работает: {e}"
 tr = "“{label}” kısayolu çalışmıyor: {e}"
 uk = "Сполучення клавіш «{label}» не працює: {e}"
 zh-Hans = "快捷键“{label}”不起作用：{e}"
+
+["The HUD shows the words as you speak, recognized again every half second.\n\nThe text pasted is still recognized from the whole recording after the stop.\n\nOn by default on a Mac or with a discrete GPU: an integrated one is kept busy while you speak."]
+de = "Die Anzeige zeigt die Wörter beim Sprechen, jede halbe Sekunde neu erkannt.\n\nDer eingesetzte Text wird trotzdem nach dem Stopp aus der ganzen Aufnahme erkannt.\n\nStandardmäßig an auf einem Mac oder mit eigener Grafikkarte: Eine integrierte wäre beim Sprechen ausgelastet."
+es = "El indicador muestra las palabras mientras hablas, reconocidas de nuevo cada medio segundo.\n\nEl texto que se pega se sigue reconociendo a partir de toda la grabación tras detenerse.\n\nActivado de forma predeterminada en un Mac o con una GPU dedicada: una integrada queda ocupada mientras hablas."
+fr = "L’indicateur affiche les mots pendant que vous parlez, reconnus à nouveau toutes les demi-secondes.\n\nLe texte collé est toujours reconnu à partir de tout l’enregistrement après l’arrêt.\n\nActivé par défaut sur un Mac ou avec un GPU dédié : un GPU intégré reste occupé pendant que vous parlez."
+it = "L’indicatore mostra le parole mentre parli, riconosciute di nuovo ogni mezzo secondo.\n\nIl testo incollato viene comunque riconosciuto dall’intera registrazione dopo lo stop.\n\nAttivo per impostazione predefinita su un Mac o con una GPU dedicata: una integrata resta occupata mentre parli."
+ja = "話している間、言葉をインジケータに表示し、0.5秒ごとに認識し直します。\n\nペーストされるテキストは、停止後に録音全体から改めて認識されます。\n\nMacまたはディスクリートGPUではデフォルトでオンです（内蔵GPUは話している間ずっと負荷がかかるため）。"
+ko = "말하는 동안 표시기에 단어를 보여 주며 0.5초마다 다시 인식합니다.\n\n붙여넣는 텍스트는 중지 후 전체 녹음에서 다시 인식됩니다.\n\nMac이나 외장 GPU에서는 기본적으로 켜져 있습니다. 내장 GPU는 말하는 동안 계속 사용되기 때문입니다."
+pl = "Wskaźnik pokazuje słowa w trakcie mówienia, rozpoznając je na nowo co pół sekundy.\n\nWklejany tekst i tak jest rozpoznawany z całego nagrania po zatrzymaniu.\n\nDomyślnie włączone na Macu lub z oddzielną kartą graficzną: zintegrowana jest zajęta, gdy mówisz."
+pt-BR = "O indicador mostra as palavras enquanto você fala, reconhecidas de novo a cada meio segundo.\n\nO texto colado ainda é reconhecido da gravação inteira depois da parada.\n\nLigado por padrão em um Mac ou com uma GPU dedicada: uma integrada fica ocupada enquanto você fala."
+ru = "Индикатор показывает слова по ходу речи, распознавая их заново каждые полсекунды.\n\nВставляемый текст всё равно распознаётся по всей записи после остановки.\n\nПо умолчанию включено на Mac и с дискретной видеокартой: встроенная будет занята, пока вы говорите."
+tr = "Gösterge, siz konuşurken sözcükleri her yarım saniyede yeniden tanıyarak gösterir.\n\nYapıştırılan metin yine de durdurduktan sonra kaydın tamamından tanınır.\n\nMac’te ya da ayrı bir GPU ile varsayılan olarak açık: tümleşik GPU siz konuşurken meşgul kalır."
+uk = "Індикатор показує слова під час мовлення, розпізнаючи їх наново щопів секунди.\n\nТекст для вставлення все одно розпізнається з усього запису після зупинки.\n\nТипово ввімкнено на Mac і з дискретною відеокартою: вбудована буде зайнята, поки ви говорите."
+zh-Hans = "说话时悬浮窗会显示文字，每半秒重新识别一次。\n\n粘贴的文本仍会在停止后根据完整录音识别。\n\n在 Mac 或配有独立 GPU 的电脑上默认打开：集成 GPU 会在你说话时一直被占用。"
 
 ["The last 1,000 dictations"]
 de = "Die letzten 1.000 Diktate"

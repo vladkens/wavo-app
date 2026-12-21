@@ -676,10 +676,10 @@ impl Wavo {
 /// The app's icon on the update plate: 80 px, 40 points at 2x.
 const ICON: Png = Png::new(crate::ICON).side(80);
 
-/// The foot's version and the updater's state: 12 points, secondary.
+/// The foot's version and the updater's state: the links' font beside them, secondary.
 fn foot_text(ui: &Ui) -> TextStyle {
   let t = ui.theme();
-  TextStyle::new(t.font().size(12.0), t.secondary()).line_limit(1)
+  TextStyle::new(t.font(), t.secondary()).line_limit(1)
 }
 
 /// The version line's look: the foot's text, the pointing hand over it as over the links beside
