@@ -37,7 +37,7 @@ use crate::history::{Local, local_time, now_ms};
 use crate::meeting::{self, Manifest, Side, State};
 use crate::meeting_text::{self, Part, Person};
 use crate::menu;
-use crate::session::Request;
+use crate::session::{MeetingStatus, Request};
 
 pub(super) const LIST: &str = "meetings";
 pub(super) const SEARCH: &str = "meeting-search";
@@ -361,14 +361,35 @@ fn at(ms: u64) -> String {
   menu::clock(Duration::from_millis(ms))
 }
 
+/// Under what is said while it records: a spinner and "Transcribing…" while speech waits for
+/// its words, else as high and empty, so nothing moves when it goes.
+fn hearing(ui: &mut Ui, on: bool, x: Align) {
+  let t = ui.theme();
+  let s = Style::new().w(grow()).h(px(16.0)).gap(6.0).align(x, Align::Center);
+  ui.id("hearing").row(s, |ui| {
+    if on {
+      ui.control_size(ControlSize::Small).spinner();
+      ui.text(t!("Transcribing…"), TextStyle::new(t.font().size(12.0), t.secondary()).nowrap());
+    }
+  });
+}
+
 /// `32m`, `1h 2m`, `40s`.
 fn length(ms: u64) -> String {
   compact(ms as i64)
 }
 
 /// Meetings' length added up, each to the second, as the days and the totals say it.
-fn total(list: &[&Listed]) -> u64 {
-  list.iter().map(|l| to_second(l.manifest.duration_ms as i64) as u64).sum()
+fn total(list: &[&Listed], live: Option<&MeetingStatus>) -> u64 {
+  list.iter().map(|l| lasted(l, live)).sum()
+}
+
+/// A meeting's length to the second; the one recording ([MeetingStatus]), its clock's.
+fn lasted(l: &Listed, live: Option<&MeetingStatus>) -> u64 {
+  match live.filter(|m| m.dir == l.dir) {
+    Some(m) => m.began.elapsed().as_secs() * 1000,
+    None => to_second(l.manifest.duration_ms as i64) as u64,
+  }
 }
 
 /// The strip's lines: how many chips of `widths` each holds, the lines `room` wide, the chips
@@ -600,9 +621,9 @@ impl Wavo {
     let (m, now) = (&mut self.meetings, now_ms());
     let mut days: Vec<(usize, String, usize, u64)> = Vec::new();
     for (i, &at) in m.found.iter().enumerate() {
-      let started = &m.list[at].manifest;
-      let title = day_title(date_of(started.started_at), now);
-      let ms = to_second(started.duration_ms as i64) as u64;
+      let l = &m.list[at];
+      let title = day_title(date_of(l.manifest.started_at), now);
+      let ms = lasted(l, self.status.meeting.as_ref());
       match days.last_mut() {
         Some(d) if d.1 == title => (d.2, d.3) = (d.2 + 1, d.3 + ms),
         _ => days.push((i, title, 1, ms)),
@@ -869,10 +890,17 @@ impl Wavo {
         let note = note.iter().map(|n| n.as_str()).collect::<Vec<_>>().join("\n");
         ui.text(note, small.alignment(nimbo::TextAlignment::Center));
       }
+
+      if m.live.is_some() && !said {
+        hearing(ui, m.hearing, Align::Center);
+      }
     });
     if said {
       hairline(ui);
       self.transcript(ui);
+      ui.row(Style::new().w(grow()).pads([0.0, PAGE_X, 12.0, PAGE_X]), |ui| {
+        hearing(ui, m.hearing, Align::Start);
+      });
     }
 
     if pause {
@@ -986,7 +1014,7 @@ impl Wavo {
     ui.toolbar(|_| {});
     let chosen = self.meetings.chosen();
     let n = chosen.len();
-    let ms = total(&chosen);
+    let ms = total(&chosen, self.status.meeting.as_ref());
     let text = chosen.iter().any(|l| l.transcript && l.manifest.state == State::Done);
     let dirs = self.meetings.chosen_dirs();
     let deletes = self.all_deletable(&dirs);
@@ -1088,7 +1116,7 @@ impl Wavo {
       None if m.list.is_empty() => Foot::lines(t!("No meetings").to_string(), String::new()),
       None => {
         let n = m.list.len();
-        let ms = total(&m.list.iter().collect::<Vec<_>>());
+        let ms = total(&m.list.iter().collect::<Vec<_>>(), self.status.meeting.as_ref());
         let (count, total) = (thousands(n), length(ms));
         let line = tn!("{count} meeting · {total}", "{count} meetings · {total}", n, count, total);
         let dirs: Vec<PathBuf> = m.list.iter().map(|l| l.dir.clone()).collect();

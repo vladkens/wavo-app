@@ -851,6 +851,7 @@ mod tests {
       mic_paused: false,
       warnings: vec![quiet.into()],
       live: None,
+      hearing: false,
     });
     let list = warnings(&fine, "f5", &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
@@ -1008,6 +1009,7 @@ mod tests {
         mic_paused: true,
         warnings: Vec::new(),
         live: None,
+        hearing: false,
       });
       let mics = (&devices[..], &usb, false);
       let meeting = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
