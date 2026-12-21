@@ -30,9 +30,9 @@ use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
   Align, Answer, App, Binding, BorderedProminentButtonStyle, ButtonRole, Command, Config,
-  ContentMode, ControlSize, Cx, Dialog, Event, Icon,
-  Id, Picker, PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag,
-  TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px, t,
+  ContentMode, ControlSize, Cx, Dialog, Event, Icon, Id, Picker, PickerConfiguration, PickerStyle,
+  Png, Shadow, Shortcut, Split, Style, Tag, TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px,
+  t,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};

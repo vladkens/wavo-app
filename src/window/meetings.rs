@@ -195,13 +195,13 @@ impl Meetings {
     Self { home: home.to_owned(), stale: true, ..Self::default() }
   }
 
-  /// A meeting started, stopped, was transcribed or deleted: the list is read again.
   /// A meeting has its transcript on disk.
   pub(super) fn transcribed(&mut self) -> bool {
     self.load();
     self.list.iter().any(|m| m.transcript)
   }
 
+  /// A meeting started, stopped, was transcribed or deleted: the list is read again.
   pub(super) fn changed(&mut self) {
     self.stale = true;
   }
