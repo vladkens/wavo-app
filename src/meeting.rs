@@ -1196,6 +1196,10 @@ mod tests {
       ((opened.as_secs_f64() + 1.0) * f64::from(SAMPLE_RATE)) as usize
     };
     let (me_at, them_at) = (click_at(&meeting.mic().unwrap()), click_at(meeting.system()));
+    // Where each source's first sound is on the meeting's clock: from when it opened, however
+    // long the machine took to open it.
+    let opened_ms = |tee: &Tee| tee.opened().since.unwrap().duration_since(started).as_millis();
+    let (me_from, them_from) = (opened_ms(&meeting.mic().unwrap()), opened_ms(meeting.system()));
     thread::sleep(Duration::from_millis(2_500));
     let (folder, manifest) = meeting.stop().unwrap();
 
@@ -1210,8 +1214,9 @@ mod tests {
 
     assert_eq!(manifest.state, State::Stopped);
     let (me, them) = (&manifest.tracks.me, &manifest.tracks.them);
-    assert!(me.first_ms.unwrap() <= 50, "{me:?}");
-    assert!(them.first_ms.unwrap().abs_diff(384) <= 50, "{them:?}");
+    assert!(u128::from(me.first_ms.unwrap()).abs_diff(me_from) <= 50, "{me:?} from {me_from}");
+    let them_first = u128::from(them.first_ms.unwrap());
+    assert!(them_first.abs_diff(them_from + 384) <= 50, "{them:?} from {them_from}");
     assert!(them.filled_ms.abs_diff(1_000) <= 60, "{them:?}");
     assert_eq!((me.drift_ppm, them.drift_ppm), (None, None), "measured over a minute or more");
     assert_eq!((me.device.as_str(), me.rate), ("fake mic (mic.wav)", 16_000));

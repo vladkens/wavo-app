@@ -25,7 +25,7 @@ use crate::session::label;
 use crate::settings::{Activation, KEYBOARD, OnCall, Settings, language_name};
 use crate::updater::{self, Act, State as Update};
 
-const SOURCE: &str = "https://github.com/vladkens/wavo-app";
+pub(super) const SOURCE: &str = "https://github.com/vladkens/wavo-app";
 const COFFEE: &str = "https://buymeacoffee.com/vladkens";
 
 // What Automatic does here ([audio::automatic]): macOS tells the built-in microphone from a

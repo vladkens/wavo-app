@@ -19,9 +19,7 @@
 
 Speech is recognized **on your computer**, on the GPU or a Mac's Neural Engine: no account, no subscription, and your voice never leaves the machine. Wavo lives in the menu bar or the tray.
 
-<p align="center">
-  <a href="https://github.com/user-attachments/assets/1826b949-3c28-47e8-a6f4-9affad10cc09"><img src="https://github.com/vladkens/wavo-app/blob/assets/wavo-greeting.webp?raw=true" width="640" alt="A dictation typed into TextEdit, then found in Wavo's history; click for the video with sound" /></a>
-</p>
+https://github.com/user-attachments/assets/cd5c9111-fc14-4749-bbb2-220a00ac6892
 
 ## 💡 Why
 
