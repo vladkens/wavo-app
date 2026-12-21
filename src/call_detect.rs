@@ -5,25 +5,33 @@
 //! other than Wavo that records the microphone and plays sound for [START], unbroken; it goes on
 //! while an app in it records or plays, as some let the microphone go while muted, and ends once
 //! none has done either for [END]. Dictation and voice notes only record, so they are no call, nor
-//! is a camera alone. macOS reads Core Audio's processes ([macos]); Windows and Linux have no calls
-//! yet.
+//! is a camera alone. macOS reads Core Audio's processes ([macos]), Windows its audio sessions
+//! ([windows]), Linux the sound server's streams ([linux]).
 
 use std::collections::BTreeMap;
+#[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tracing::info;
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(windows)]
+pub mod windows;
 
 const START: Duration = Duration::from_secs(5);
 const END: Duration = Duration::from_secs(20);
+/// How often the apps' sound is read while one records.
+const POLL: Duration = Duration::from_secs(2);
 
 /// An app's audio at a look: any of its processes records, any plays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sample {
-  /// Its outermost `.app` ([outermost_app]), else its process's bundle id.
+  /// macOS: its outermost `.app` ([outermost_app]), else its process's bundle id; Windows: its
+  /// executable's file name; Linux: its process's binary.
   pub app: String,
   pub input: bool,
   pub output: bool,
@@ -107,20 +115,75 @@ impl Calls {
   }
 }
 
-/// An app's name for the person: its `.app`'s, FaceTime for the daemon its calls record through,
-/// else the id.
+/// An app's name for the person: its `.app`'s or `.exe`'s, FaceTime for the daemon its calls
+/// record through, else the id.
 pub fn name(app: &str) -> String {
-  match app {
-    "com.apple.avconferenced" => "FaceTime".into(),
-    _ if app.ends_with(".app") => {
-      Path::new(app).file_stem().unwrap_or_default().to_string_lossy().into()
-    }
+  if app == "com.apple.avconferenced" {
+    return "FaceTime".into();
+  }
+
+  let file = app.rsplit('/').next().unwrap_or(app);
+  match file.rsplit_once('.') {
+    Some((stem, ext)) if ["app", "exe"].iter().any(|e| ext.eq_ignore_ascii_case(e)) => stem.into(),
     _ => app.into(),
+  }
+}
+
+/// One sample per app of its processes' or streams': it records if any records, plays if any
+/// plays.
+fn by_app(samples: impl IntoIterator<Item = Sample>) -> Vec<Sample> {
+  let mut apps: Vec<Sample> = Vec::new();
+  for s in samples {
+    match apps.iter_mut().find(|a| a.app == s.app) {
+      Some(a) => (a.input, a.output) = (a.input || s.input, a.output || s.output),
+      None => apps.push(s),
+    }
+  }
+
+  apps
+}
+
+/// Windows and Linux, on the calling thread for the app's life: every [POLL], the apps that record
+/// or play (`look`, none when it fails); `send` gets them while one records, [END] after, or while
+/// a call is on, and tells whether a call is on.
+#[cfg(any(windows, target_os = "linux"))]
+fn poll(
+  mut look: impl FnMut() -> anyhow::Result<Vec<Sample>>,
+  send: &impl Fn(Instant, Vec<Sample>) -> bool,
+) {
+  let (mut ran, mut call, mut failed) = (None, false, false);
+  loop {
+    let now = Instant::now();
+    // A failure warns once, until a look works again.
+    let samples = match look() {
+      Ok(samples) => {
+        failed = false;
+        samples
+      }
+      Err(e) => {
+        if !failed {
+          tracing::warn!("calls: {e:#}");
+        }
+
+        failed = true;
+        Vec::new()
+      }
+    };
+    if samples.iter().any(|s| s.input) {
+      ran = Some(now);
+    }
+
+    if call || ran.is_some_and(|t| now.duration_since(t) <= END + POLL) {
+      call = send(now, samples);
+    }
+
+    std::thread::sleep(POLL);
   }
 }
 
 /// The outermost `.app` an executable is in: a helper's app, `/Applications/Helium.app` for
 /// `/Applications/Helium.app/Contents/Frameworks/…/Helium Helper.app/Contents/MacOS/Helium Helper`.
+#[cfg(target_os = "macos")]
 fn outermost_app(exe: &Path) -> Option<PathBuf> {
   let mut app = PathBuf::new();
   for part in exe.components() {
@@ -300,6 +363,7 @@ mod tests {
     assert_eq!(run(&mut Calls::default(), &s, &[]), [(56, Call::Ended)]);
   }
 
+  #[cfg(target_os = "macos")]
   #[test]
   fn a_helper_belongs_to_its_outermost_app() {
     let helium = "/Applications/Helium.app/Contents/Frameworks/Helium Framework.framework/\
@@ -314,10 +378,25 @@ mod tests {
   }
 
   #[test]
-  fn an_app_is_named_as_finder_names_it() {
+  fn an_app_is_named_as_finder_or_explorer_names_it() {
     assert_eq!(name("/Applications/zoom.us.app"), "zoom.us");
     assert_eq!(name("/Applications/Microsoft Teams.app"), "Microsoft Teams");
     assert_eq!(name("com.apple.avconferenced"), "FaceTime");
+    assert_eq!(name("Zoom.exe"), "Zoom");
+    assert_eq!(name("SVCHOST.EXE"), "SVCHOST");
+    assert_eq!(name("firefox"), "firefox");
+    assert_eq!(name("com.example.Helper"), "com.example.Helper");
     assert_eq!(name("pid 42"), "pid 42");
+  }
+
+  #[test]
+  fn an_apps_processes_make_one_sample() {
+    let streams = [
+      sample("chrome", true, false),
+      sample("Music", false, true),
+      sample("chrome", false, true),
+      sample("chrome", false, false),
+    ];
+    assert_eq!(by_app(streams), [sample("chrome", true, true), sample("Music", false, true)]);
   }
 }

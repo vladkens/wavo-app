@@ -5090,20 +5090,6 @@ tr = "Bu Mac’te buna yalnızca bir yönetici izin verebilir: metin yalnızca k
 uk = "Дозволити це на цьому Mac може лише адміністратор: текст лише копіюється, вставляйте його через ⌘V."
 zh-Hans = "在这台 Mac 上只有管理员可以允许：文本只会被拷贝，请用 ⌘V 粘贴。"
 
-["Only on macOS for now."]
-de = "Vorerst nur auf macOS."
-es = "Por ahora, solo en macOS."
-fr = "Pour l’instant, uniquement sur macOS."
-it = "Per ora solo su macOS."
-ja = "現在はmacOSのみです。"
-ko = "현재는 macOS에서만 지원됩니다."
-pl = "Na razie tylko w macOS."
-pt-BR = "Por enquanto, só no macOS."
-ru = "Пока только в macOS."
-tr = "Şimdilik yalnızca macOS’te."
-uk = "Поки що лише в macOS."
-zh-Hans = "目前仅支持 macOS。"
-
 ["Open at login"]
 de = "Bei Anmeldung öffnen"
 es = "Abrir al iniciar sesión"
@@ -7562,20 +7548,6 @@ ru = "Wavo не может его запустить: {e}"
 tr = "Wavo bunu çalıştıramıyor: {e}"
 uk = "Wavo не може його запустити: {e}"
 zh-Hans = "Wavo 无法运行它：{e}"
-
-["Wavo doesn’t detect calls on this system yet. Pull requests are welcome."]
-de = "Wavo erkennt auf diesem System noch keine Anrufe. Pull-Requests sind willkommen."
-es = "Wavo aún no detecta llamadas en este sistema. Las pull requests son bienvenidas."
-fr = "Wavo ne détecte pas encore les appels sur ce système. Les pull requests sont les bienvenues."
-it = "Wavo non rileva ancora le chiamate su questo sistema. Le pull request sono benvenute."
-ja = "このシステムでは、Wavoはまだ通話を検出できません。プルリクエストを歓迎します。"
-ko = "이 시스템에서는 Wavo가 아직 통화를 감지하지 못합니다. 풀 리퀘스트를 환영합니다."
-pl = "Wavo nie wykrywa jeszcze rozmów w tym systemie. Pull requesty mile widziane."
-pt-BR = "O Wavo ainda não detecta chamadas neste sistema. Pull requests são bem-vindos."
-ru = "Wavo пока не умеет определять звонки в этой системе. Пул-реквесты приветствуются."
-tr = "Wavo bu sistemde aramaları henüz algılamıyor. Pull request’lere açığız."
-uk = "Wavo поки не вміє визначати дзвінки в цій системі. Пул-реквести вітаються."
-zh-Hans = "Wavo 目前还无法在此系统上检测通话。欢迎提交 Pull Request。"
 
 ["Wavo hears you only while you hold the shortcut."]
 de = "Wavo hört dich nur, während du das Tastenkürzel hältst."

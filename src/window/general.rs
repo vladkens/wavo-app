@@ -103,9 +103,6 @@ const STOP_WITH_CALL_HELP: Localized = t!(
   doesn’t end the call, as its app still plays sound. Other sound from it, like a video in the \
   same browser, keeps the call going too."
 );
-// Under the call rule where calls aren't told ([Wavo::calls]): Windows, Linux.
-const NOT_HERE: Localized =
-  t!("Wavo doesn’t detect calls on this system yet. Pull requests are welcome.");
 
 fn calls() -> [Tag<'static, OnCall>; 3] {
   [
@@ -495,26 +492,14 @@ impl Wavo {
     });
   }
 
-  /// Record calls, a beta: where calls are told ([Wavo::calls], macOS), its choice; elsewhere the
-  /// row shows disabled, with its stored value, and says it isn't built there yet. The apps never
-  /// asked about follow, with Ask Again.
+  /// Record calls, a beta, and the apps never asked about, with Ask Again.
   fn record_calls_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let here = self.calls;
-    let mut help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
-    if !here {
-      help = format!("{help}\n\n{NOT_HERE}");
-    }
-
+    let help = format!("{RECORD_CALLS_HELP}\n\n{STOP_WITH_CALL_HELP}");
     let mut cur = self.settings.meetings_calls;
-    let caption = match (here, cur) {
-      (false, _) => Some(t!("Only on macOS for now.")),
-      (true, OnCall::Ask) => {
-        Some(t!("Asks when a call starts in any app, and stops when it ends."))
-      }
-      (true, OnCall::Always) => {
-        Some(t!("Starts with a call in any app and stops when the call ends."))
-      }
-      (true, OnCall::Never) => None,
+    let caption = match cur {
+      OnCall::Ask => Some(t!("Asks when a call starts in any app, and stops when it ends.")),
+      OnCall::Always => Some(t!("Starts with a call in any app and stops when the call ends.")),
+      OnCall::Never => None,
     };
     let name = move |ui: &mut Ui, s: TextStyle| {
       ui.text(t!("Record calls"), s);
@@ -529,13 +514,12 @@ impl Wavo {
       None => row,
     };
     ui.form_row(fs, row, |ui| {
-      if ui.disabled(!here).id("record-calls").picker(&mut cur, &calls()).changed {
+      if ui.id("record-calls").picker(&mut cur, &calls()).changed {
         info!("settings: record calls {cur:?}");
         self.edit(move |s| s.meetings_calls = cur);
       }
     });
 
-    #[cfg(any(target_os = "macos", test))]
     if !self.settings.meetings_ignored_apps.is_empty() {
       let names: Vec<String> =
         self.settings.meetings_ignored_apps.iter().map(|a| crate::call_detect::name(a)).collect();
