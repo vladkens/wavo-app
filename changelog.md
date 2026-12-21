@@ -1,3 +1,25 @@
+## v0.5.1 – 2026-12-21
+
+### Features
+
+- Added a one-time request for a star on GitHub, after 50 dictations or the first meeting transcript; either answer hides it for good (#116)
+- Added a spinner under a meeting's live text while what was said waits to be transcribed (#118)
+
+### Fixes
+
+- Fixed the live text that couldn't be turned off: "Show the text while speaking" is back in Advanced → HUD (#115)
+- Fixed the version in the settings' footer, smaller than the links beside it (#115)
+- Fixed "0s" as the length of a meeting being recorded, in the sidebar's day and the footer (#118)
+- Fixed the end of a microphone pause getting into a meeting's recording on a busy computer (#121)
+
+### Improvements
+
+- Moved the call notice to Wavo's icon in the menu bar or the taskbar, from the screen's top edge (#120)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.0...v0.5.1
+
+---
+
 ## v0.5.0 – 2026-12-21
 
 ### Breaking Changes
