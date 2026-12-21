@@ -63,7 +63,6 @@ pub struct Settings {
   pub hud_position: HudPosition,
   pub hud_style: HudStyle,
   /// The HUD shows the text while the person speaks ([crate::live]).
-  #[serde(skip)]
   pub live_preview: bool,
   /// After each dictation the HUD says how long the text took: a debugging aid.
   #[serde(skip)]

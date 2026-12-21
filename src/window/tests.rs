@@ -759,7 +759,7 @@ fn every_state_renders_a_big_foot() {
 }
 
 /// A settings file from before the redesign loads into the values of the settings, a fixed one's
-/// dropped, and Advanced shows each as stored; its switch changes its setting.
+/// dropped, and Advanced shows each as stored; its switches change their settings.
 #[test]
 fn advanced_shows_an_older_files_values() {
   use crate::settings::{Activation, HudPosition, HudStyle};
@@ -799,6 +799,7 @@ fn advanced_shows_an_older_files_values() {
     "\"Gradient\"",
     "\"After 15 minutes\"",
     "\"System\"",
+    "switch \"Show the text while speaking\" off",
   ] {
     assert!(tree.contains(shown), "{shown} in\n{tree}");
   }
@@ -814,6 +815,8 @@ fn advanced_shows_an_older_files_values() {
 
   click(&mut h, Id::of("paste"));
   assert!(!fake.log().settings.auto_paste);
+  click(&mut h, Id::of("live"));
+  assert!(fake.log().settings.live_preview);
 }
 
 /// General says how the key records under the shortcut, as Advanced › Activation sets it.
@@ -1007,14 +1010,18 @@ fn the_footer_fits_the_narrowest_window() {
     let mut rects = vec![];
     for (id, text) in std::iter::once(&line).chain(&links) {
       let r = h.rect(*id).unwrap_or_else(|| panic!("{tag}: {id:?}"));
-      let font = nimbo::Font::ui(if *id == line.0 { 12.0 } else { 13.0 });
-      assert!(r.w + 0.5 >= h.measure(text, font), "{tag}: {text} cut");
+      assert!(r.w + 0.5 >= h.measure(text, nimbo::Font::ui(13.0)), "{tag}: {text} cut");
       rects.push(r);
     }
 
     assert!(rects[0].x >= SIDE_MIN && rects[3].x + rects[3].w <= w, "{tag}: {rects:?}");
     for pair in rects.windows(2) {
       assert!(pair[0].x + pair[0].w <= pair[1].x, "{tag}: {rects:?}");
+      // One line: the same height and middle, so the same font sits on one baseline.
+      let mid = |r: &nimbo::Rect| r.y + r.h / 2.0;
+      let level =
+        (pair[0].h - pair[1].h).abs() < 0.5 && (mid(&pair[0]) - mid(&pair[1])).abs() < 0.5;
+      assert!(level, "{tag}: {rects:?}");
     }
   }
 }

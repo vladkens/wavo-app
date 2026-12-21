@@ -33,6 +33,11 @@ const PASTE_HELP: Localized = if cfg!(target_os = "macos") {
     copied.\n\nOff: the text is only copied; paste it with Ctrl+V."
   )
 };
+const LIVE_HELP: Localized = t!(
+  "The HUD shows the words as you speak, recognized again every half second.\n\nThe text pasted \
+  is still recognized from the whole recording after the stop.\n\nOn by default on a Mac or with \
+  a discrete GPU: an integrated one is kept busy while you speak."
+);
 const UNLOAD_HELP: Localized = t!(
   "Frees the model’s memory after Wavo has been idle this long.\n\nThe next dictation loads it \
   again, which takes a moment."
@@ -124,7 +129,7 @@ impl Wavo {
     });
   }
 
-  /// Where the HUD shows, and how it looks.
+  /// Where the HUD shows, how it looks, and whether it shows the text while you speak.
   fn hud_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
     // Translators: where the HUD shows on the screen.
     ui.form_row(fs, FormRow::new(t!("Position")), |ui| {
@@ -139,6 +144,19 @@ impl Wavo {
       let mut cur = self.settings.hud_style;
       if ui.id("hud-style").picker(&mut cur, &hud_styles()).changed {
         self.edit(move |s| s.hud_style = cur);
+      }
+    });
+
+    let row = FormRow::new(marked(
+      t!("Show the text while speaking"),
+      Mark::Info(LIVE_HELP.as_str()),
+      None,
+    ));
+    ui.form_row(fs, row, |ui| {
+      let mut on = self.settings.live_preview;
+      if ui.id("live").toggle(&mut on, ()).changed {
+        info!("settings: live text {on}");
+        self.edit(move |s| s.live_preview = on);
       }
     });
   }
