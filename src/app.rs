@@ -42,7 +42,7 @@ use crate::hud::{self, Hud, Mode, Show};
 use crate::menu::{self, Action, Icon, Warn, Warning};
 use crate::session::{self, Handle, Input, NotPasted, Phase, Request, Session, TextOutput, Update};
 use crate::settings::{self, HudPosition, Settings};
-use crate::updater::{Act, State, UpdateWindow, Updater};
+use crate::updater::{Act, State, Updater};
 use crate::window::{
   self, Check, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
@@ -124,9 +124,7 @@ struct App {
   clipboard: bool,
   fake_mic: bool,
   fake_system: bool,
-  /// Shared with the update's window.
   updater: Arc<Mutex<Updater>>,
-  update_window: Option<Window<UpdateWindow>>,
   /// The update downloaded, put in place once no dictation runs.
   staged: Option<Staged>,
   /// The installer runs: the app quits once no dictation runs, [QUIT_WAIT] at the latest.
@@ -314,7 +312,6 @@ fn start(
     fake_mic,
     fake_system,
     updater: Arc::new(Mutex::new(Updater::new(supported))),
-    update_window: None,
     staged: None,
     quitting: false,
     awake: None,
@@ -450,7 +447,8 @@ fn notify(main: &mut Main, ask: Ask, hud: HudPosition) {
   };
 
   let answer = move |a| proxy().post(move |main| answered(main, id, a));
-  let window = main.open(&call_prompt::config(icon, hud), Notice::new(ask.clone(), answer));
+  let window =
+    main.open(&call_prompt::config(icon, hud), Notice::new(ask.clone(), icon.is_some(), answer));
   window.front();
   let (wait, timeout) = match ask {
     Ask::Record(_) => (OFFER_FOR, Answer::NotNow),
@@ -461,8 +459,18 @@ fn notify(main: &mut Main, ask: Ask, hud: HudPosition) {
 }
 
 /// The answer to the notice `id`, the person's or its time's: the notice goes and the answer acts.
-/// One gone already, or replaced, does nothing.
+/// One gone already, or replaced, does nothing. The end of a call's countdown closed only hides:
+/// its time still stops the recording.
 fn answered(main: &mut Main, id: u64, answer: Answer) {
+  let hid = with_app(|app| {
+    let n = app.notice.as_ref().filter(|n| n.id == id && n.ask == Ask::Stop)?;
+    (answer == Answer::Close).then(|| n.window.hide())
+  });
+  if let Some(Some(())) = hid {
+    info!("calls: the countdown hidden");
+    return;
+  }
+
   let ask = with_app(|app| {
     let shown = app.notice.take_if(|n| n.id == id)?;
     shown.window.close();
@@ -476,7 +484,7 @@ fn answered(main: &mut Main, id: u64, answer: Answer) {
     (Answer::Never, Ask::Record(app)) => {
       with_app(|a| a.handle.edit_settings(move |s| s.meetings_ignored_apps.push(app)));
     }
-    (Answer::Never | Answer::NotNow | Answer::Keep, _) => {}
+    (Answer::Never | Answer::NotNow | Answer::Keep | Answer::Close, _) => {}
   }
 }
 
@@ -508,7 +516,7 @@ fn chosen(main: &mut Main, action: Action) {
       with_app(|app| app.handle.edit_settings(move |s| s.model = Some(name.to_owned())));
     }
     Action::CopyLast => _ = with_app(App::copy_last),
-    Action::Update => open_update(main),
+    Action::Update => open_window(main, Some(Page::Updates)),
     Action::RecordMeeting => {
       _ = with_app(|app| {
         app.pull_meetings();
@@ -1276,42 +1284,6 @@ impl App {
 
 // MARK: Updates
 
-/// The menu's items: the update's window ([UpdateWindow]), brought to the front if open, with a
-/// check when there is nothing else to show.
-fn open_update(main: &mut Main) {
-  let Some((start, open, updater)) = with_app(|app| {
-    let start = app.updater.lock().unwrap().open();
-    let open = app.update_window.clone().filter(Window::is_open);
-    (start, open, app.updater.clone())
-  }) else {
-    return;
-  };
-
-  match open {
-    Some(w) => w.front(),
-    None => {
-      let chosen = |act| proxy().post(move |_| _ = with_app(|app| app.update_act(act)));
-      let w = main.open(&updater::config(), UpdateWindow::new(updater, chosen));
-      w.on_close(|_| {
-        with_app(|app| {
-          app.update_window = None;
-          app.updater.lock().unwrap().closed();
-          app.update_changed();
-        });
-      });
-      with_app(|app| app.update_window = Some(w));
-    }
-  }
-
-  with_app(|app| {
-    if start {
-      App::spawn_check();
-    }
-
-    app.update_changed();
-  });
-}
-
 impl App {
   /// At launch and every [updater::TICK]: an automatic check when one is due and they are on.
   fn update_tick(&mut self) {
@@ -1345,10 +1317,9 @@ impl App {
     self.update_changed();
   }
 
-  /// From the update's window.
+  /// From Check for Updates' popover.
   fn update_act(&mut self, act: Act) {
     let mut updater = self.updater.lock().unwrap();
-    let mut close = false;
     match act {
       Act::Install | Act::Retry => {
         if let Some(release) = updater.install() {
@@ -1371,18 +1342,6 @@ impl App {
           App::spawn_check();
         }
       }
-      Act::Later => {
-        updater.later();
-        close = true;
-      }
-      Act::Skip => {
-        if let Some(version) = updater.skip() {
-          info!("update: {version} skipped");
-          self.handle.edit_settings(move |s| s.skipped_update = Some(version));
-        }
-
-        close = true;
-      }
       Act::Notes => {
         if let State::Available(r) = &updater.state
           && let Some(notes) = &r.notes
@@ -1391,18 +1350,9 @@ impl App {
           warn!("the release notes: {e}");
         }
       }
-      Act::Close => close = true,
     }
 
     drop(updater);
-    if close {
-      proxy().post(|_| {
-        if let Some(w) = with_app(|app| app.update_window.clone()).flatten() {
-          w.close();
-        }
-      });
-    }
-
     self.update_changed();
   }
 
@@ -1498,15 +1448,9 @@ impl App {
     });
   }
 
-  /// The menu's items, the update's window if it shows, and the settings window's plate and
-  /// gear.
+  /// The menu's items and the settings window's footer and popover.
   fn update_changed(&mut self) {
     self.refresh();
-    proxy().post(|_| {
-      if let Some(w) = with_app(|app| app.update_window.clone()).flatten() {
-        w.redraw();
-      }
-    });
     redraw();
   }
 
@@ -1783,7 +1727,24 @@ impl window::Shell for AppShell {
   }
 
   fn check_updates(&self) {
-    proxy().post(open_update);
+    proxy().post(|_| {
+      with_app(|app| {
+        if app.updater.lock().unwrap().open() {
+          App::spawn_check();
+        }
+
+        app.update_changed();
+      });
+    });
+  }
+
+  fn updates_closed(&self) {
+    proxy().post(|_| {
+      with_app(|app| {
+        app.updater.lock().unwrap().closed();
+        app.update_changed();
+      });
+    });
   }
 
   fn update(&self, act: Act) {

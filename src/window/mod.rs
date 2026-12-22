@@ -98,6 +98,8 @@ pub enum Tab {
 pub enum Page {
   Meetings,
   Settings(Tab),
+  /// General with Check for Updates' popover open on what the update waits for.
+  Updates,
 }
 
 fn topics() -> [Tag<'static, Topic>; 2] {
@@ -208,8 +210,10 @@ pub trait Shell {
     None
   }
 
-  /// The update's window: what it offers, or a check.
+  /// A check the person asked for, its answer in Check for Updates' popover.
   fn check_updates(&self) {}
+  /// That popover closed: the answer it showed goes.
+  fn updates_closed(&self) {}
   /// What the person chose on General's update plate, as in the update's window.
   fn update(&self, _act: updater::Act) {}
   /// The About window, as the app menu's About Wavo opens it.
@@ -276,6 +280,8 @@ pub struct Wavo {
   tried: String,
   /// Cmd-F: the search shown takes the focus in the next frame.
   find: bool,
+  /// Check for Updates' popover is open.
+  pub(super) updates: bool,
 }
 
 impl Wavo {
@@ -300,6 +306,7 @@ impl Wavo {
       home: home.to_owned(),
       devices: Vec::new(),
       lid_closed: false,
+      updates: false,
       layouts: Vec::new(),
       found: Vec::new(),
       pick: Pick::default(),
@@ -325,6 +332,7 @@ impl Wavo {
     match page {
       Page::Meetings => (self.topic, self.tab) = (Topic::Meetings, None),
       Page::Settings(tab) => self.tab = Some(tab),
+      Page::Updates => (self.tab, self.updates) = (Some(Tab::General), true),
     }
   }
 

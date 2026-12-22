@@ -40,6 +40,8 @@ struct Log {
   autostarts: Vec<bool>,
   update: Option<updater::State>,
   checks: usize,
+  /// Check for Updates' popover closed.
+  closed: usize,
   acts: Vec<updater::Act>,
   abouts: usize,
   export: Option<Export>,
@@ -174,6 +176,10 @@ impl Shell for Fake {
 
   fn check_updates(&self) {
     self.log().checks += 1;
+  }
+
+  fn updates_closed(&self) {
+    self.log().closed += 1;
   }
 
   fn update(&self, act: updater::Act) {
@@ -935,8 +941,9 @@ fn models_tab(h: &mut Harness<Wavo>, lang: &'static str) {
 }
 
 /// The foot is one line: the version, which asks for the About window, beside it the updater's
-/// calm states, Check for Updates while idle, nothing of an update to act on (the plate's); the
-/// version alone when this copy doesn't update itself; GitHub opens the source.
+/// calm states, and the link to Check for Updates' popover, which says what the update waits for;
+/// nothing over General's settings in any state, level with the sidebar's foot; the version alone
+/// when this copy doesn't update itself; GitHub opens the source.
 #[test]
 fn the_footer_says_what_the_updater_does() {
   let home = Home::new("window-footer", &["parakeet-v3"]);
@@ -947,36 +954,68 @@ fn the_footer_says_what_the_updater_does() {
   let (version, state, check) = (Id::of("version"), Id::of("update-state"), Id::of("updates"));
   // A copy that doesn't update itself: the version alone.
   assert!(h.rect(state).is_none() && h.rect(check).is_none());
+  // Level with the sidebar's foot beside it.
+  let mid = |r: Rect| r.y + r.h / 2.0;
+  let (v, bar) =
+    (h.rect(version).unwrap(), h.rect(dictations::foot_id("dictations-more")).unwrap());
+  assert!((mid(v) - mid(bar)).abs() <= 1.0, "{v:?} beside {bar:?}");
+  let mic = |h: &Harness<Wavo>| h.rect(Id::of("mic-row")).unwrap().y;
+  let top = mic(&h);
 
   let r = || Release::test("1.2.0");
   for (update, said, link) in [
-    (updater::State::Idle, None, true),
-    (updater::State::Checking, Some("Checking…"), false),
-    (updater::State::UpToDate, Some("Up to date"), false),
-    (updater::State::Available(r()), None, false),
-    (updater::State::Downloading(r(), 42), None, false),
-    (updater::State::Restarting(r()), None, false),
-    (updater::State::Failed(None, "offline".into()), None, false),
-    (updater::State::Relaunched("the swap failed".into()), None, false),
+    (updater::State::Idle, None, Some("Check for Updates")),
+    (updater::State::Checking, Some("Checking…"), None),
+    (updater::State::UpToDate, Some("Up to date"), None),
+    (updater::State::Available(r()), None, Some("Update Available")),
+    (updater::State::Downloading(r(), 42), None, Some("Downloading… 42%")),
+    (updater::State::Restarting(r()), None, Some("Restarting to Update")),
+    (updater::State::Failed(Some(r()), "no space left".into()), None, Some("Update Failed")),
+    (updater::State::Failed(None, "offline".into()), None, Some("Check Failed")),
+    (updater::State::Relaunched("the swap failed".into()), None, Some("Update Failed")),
   ] {
     fake.log().update = Some(update.clone());
     h.redraw();
     h.frame();
-    assert_eq!((h.text(state), h.rect(check).is_some()), (said, link), "{update:?}");
+    let named = h.rect(check).and_then(|_| h.find(Role::Link, link?)).map(|l| l.name);
+    assert_eq!((h.text(state), named.as_deref()), (said, link), "{update:?}: {}", h.a11y());
+    assert_eq!(mic(&h), top, "{update:?}: nothing over the settings");
     // One line: the version, the state and the links side by side.
     let mid = |id| h.rect(id).map(|r: Rect| (r.y + r.h / 2.0).round());
     let line = [version, Id::of(("link", "source")), Id::of(("link", "coffee"))].map(mid);
     assert!(line.iter().all(|y| y.is_some() && *y == line[0]), "{update:?}: {line:?}");
-    if said.is_some() || link {
-      assert_eq!(mid(if link { check } else { state }), line[0], "{update:?}");
+    if said.is_some() || link.is_some() {
+      assert_eq!(mid(if link.is_some() { check } else { state }), line[0], "{update:?}");
     }
   }
 
+  // While the popover shows, the link stays and says the update's state; the popover says the
+  // rest.
   fake.log().update = Some(updater::State::Idle);
   h.redraw();
   h.frame();
   click(&mut h, check);
   assert_eq!(fake.log().checks, 1);
+  assert!(h.rect(Id::of("updates-slot").key("popover")).is_some(), "the check's popover");
+  for (update, link) in [
+    (updater::State::Checking, "Check for Updates"),
+    (updater::State::UpToDate, "Check for Updates"),
+    (updater::State::Available(r()), "Update Available"),
+    (updater::State::Downloading(r(), 7), "Downloading… 7%"),
+  ] {
+    fake.log().update = Some(update.clone());
+    h.redraw();
+    h.frame();
+    assert!(h.rect(Id::of("updates-slot").key("popover")).is_some(), "{update:?}: closed");
+    assert!(h.rect(state).is_none(), "{update:?}: said twice");
+    assert!(h.find(Role::Link, link).is_some(), "{update:?}: {}", h.a11y());
+    assert_eq!(mic(&h), top, "{update:?}: nothing over the settings");
+  }
+
+  h.key(NamedKey::Escape, Modifiers::empty());
+  h.frame();
+  assert!(h.rect(Id::of("updates-slot").key("popover")).is_none(), "closed");
+  assert_eq!(fake.log().closed, 1, "the updater is told");
   click(&mut h, Id::of(("link", "source")));
   assert_eq!(fake.log().urls, ["https://github.com/vladkens/wavo-app"]);
 }
@@ -1166,39 +1205,45 @@ fn the_version_opens_about() {
   assert_eq!(fake.log().abouts, 1);
 }
 
-/// An update to act on is a plate over General's settings: the app's icon, what goes on, the
-/// download's percent, the reason a failure gives in its ⓘ, and its one step, which goes to the
-/// updater as the update's window's would; none in the calm states.
+/// Check for Updates' popover says what goes on in a short title, a failure's reason under it,
+/// the download's percent beside its bar, and its one step, which goes to the updater; it stays
+/// in the window at the link as its content changes.
 #[test]
-fn the_update_plate_says_what_goes_on() {
-  let home = Home::new("window-plate", &["parakeet-v3"]);
+fn the_update_popover_says_what_goes_on() {
+  let home = Home::new("window-update-popover", &["parakeet-v3"]);
   let fake = Fake::default();
+  fake.log().update = Some(updater::State::Available(Release::test("1.2.0")));
   let mut h = home.harness(&fake, Settings::default());
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
-  let (plate, step, notes) = (Id::of("update-plate"), Id::of("plate-step"), Id::of("plate-notes"));
-  let set = |h: &mut Harness<Wavo>, update: Option<updater::State>| {
-    fake.log().update = update;
+  let (link, step, notes) = (Id::of("updates"), Id::of("updates-step"), Id::of("updates-notes"));
+  let card = Id::of("updates-slot").key("popover");
+  click(&mut h, link);
+  assert_eq!(fake.log().checks, 0, "an update to show: no check");
+  let set = |h: &mut Harness<Wavo>, update: updater::State| {
+    // The pointer away, as it rests while a download runs: no hover lays it out again.
+    h.leave();
+    h.frame();
+    fake.log().update = Some(update);
     h.redraw();
     h.frame();
+    // Placed again from its new size.
+    h.frame();
   };
-  let calm = [updater::State::Idle, updater::State::Checking, updater::State::UpToDate];
-  for update in calm.map(Some).into_iter().chain([None]) {
-    set(&mut h, update.clone());
-    assert!(h.rect(plate).is_none(), "{update:?}");
-  }
 
   let r = || Release::test("1.2.0");
   let mut noted = r();
   noted.notes = Some("https://github.com/vladkens/wavo-app/releases/tag/v1.2.0".into());
-  let mic = |h: &Harness<Wavo>| h.rect(Id::of("mic-row")).unwrap().y;
+  let mut x = None;
   for (update, title, button, why) in [
-    (updater::State::Available(noted), "Wavo v1.2.0 is available", Some("Update"), None),
-    (updater::State::Downloading(r(), 42), "Downloading Wavo v1.2.0…", None, None),
-    (updater::State::Restarting(r()), "Wavo restarts to update", None, None),
+    (updater::State::Checking, "Checking for updates…", None, None),
+    (updater::State::UpToDate, "You’re up to date", None, None),
+    (updater::State::Available(noted.clone()), "Wavo 1.2.0 is available", Some("Update"), None),
+    (updater::State::Downloading(r(), 42), "Downloading Wavo 1.2.0…", None, None),
+    (updater::State::Restarting(r()), "Wavo will restart to update", None, None),
     (
       updater::State::Failed(Some(r()), "no space left".into()),
-      "The update failed",
+      "Couldn’t update Wavo",
       Some("Try Again"),
       Some("No space left"),
     ),
@@ -1210,36 +1255,57 @@ fn the_update_plate_says_what_goes_on() {
     ),
     (
       updater::State::Relaunched("the swap failed".into()),
-      "The update failed",
+      "Couldn’t update Wavo",
       Some("Try Again"),
       Some("The swap failed"),
     ),
   ] {
-    set(&mut h, Some(update.clone()));
-    let at = h.rect(plate).unwrap_or_else(|| panic!("{update:?}: no plate"));
-    assert!(at.y + at.h < mic(&h), "{update:?}: over the settings");
-    assert!(h.find(Role::StaticText, title).is_some(), "{update:?}: {}", h.a11y());
+    set(&mut h, update.clone());
+    let at = h.rect(card).unwrap_or_else(|| panic!("{update:?}: closed"));
+    h.redraw();
+    h.frame();
+    assert_eq!(h.rect(card), Some(at), "{update:?}: placed from its old size");
+    assert_eq!(at.x, *x.get_or_insert(at.x), "{update:?}: moved sideways");
+    let (size, by) = (h.size(), h.rect(link).unwrap());
+    assert!(at.y >= 0.0 && at.y + at.h <= size.h, "{update:?}: {at:?} out of the window");
+    assert!(at.y + at.h <= by.y || at.y >= by.y + by.h, "{update:?}: {at:?} over the link");
+    assert_eq!(h.text(Id::of("updates-title")), Some(title), "{update:?}");
     let shown = h.rect(step).and_then(|_| h.find(Role::Button, button?)).map(|b| b.name);
     assert_eq!(shown.as_deref(), button, "{update:?}");
-    let info = h.rect(Id::of("update-plate").key("info"));
-    assert_eq!(info.is_some(), why.is_some(), "{update:?}");
     if let Some(why) = why {
-      assert!(h.a11y().contains(why), "{update:?}: {}", h.a11y());
+      assert!(h.find(Role::StaticText, why).is_some(), "{update:?}: {}", h.a11y());
     }
   }
 
+  // The percent beside the bar, on its line.
+  set(&mut h, updater::State::Downloading(r(), 42));
+  let percent = h.rect(Id::of("updates-percent")).unwrap();
+  assert_eq!(h.text(Id::of("updates-percent")), Some("42%"));
+  let bar = h.find_all(Role::ProgressIndicator);
+  let bar = bar.first().expect("the bar").rect;
+  assert!(percent.x >= bar.x + bar.w, "{percent:?} beside {bar:?}");
+  let mid = |r: Rect| (r.y + r.h / 2.0).round();
+  assert_eq!(mid(percent), mid(bar), "{percent:?} on the bar's line {bar:?}");
+
+  // Update to the download and as it counts, the popover stays where it was, the title too.
+  let mut was = None;
+  for update in [
+    updater::State::Available(r()),
+    updater::State::Downloading(r(), 5),
+    updater::State::Downloading(r(), 100),
+  ] {
+    set(&mut h, update.clone());
+    let now = (h.rect(card), h.rect(Id::of("updates-title")).map(|t| t.y));
+    assert_eq!(now, *was.get_or_insert(now), "{update:?}");
+  }
+
   // Its steps go to the updater.
-  set(&mut h, Some(updater::State::Downloading(r(), 42)));
-  assert_eq!(h.text(Id::of("plate-percent")), Some("42%"));
-  assert!(!h.find_all(Role::ProgressIndicator).is_empty());
-  let mut noted = r();
-  noted.notes = Some("https://github.com/vladkens/wavo-app/releases/tag/v1.2.0".into());
-  set(&mut h, Some(updater::State::Available(noted)));
+  set(&mut h, updater::State::Available(noted));
   click(&mut h, notes);
   click(&mut h, step);
-  set(&mut h, Some(updater::State::Available(r())));
+  set(&mut h, updater::State::Available(r()));
   assert!(h.rect(notes).is_none(), "no notes, no link");
-  set(&mut h, Some(updater::State::Failed(Some(r()), "no space left".into())));
+  set(&mut h, updater::State::Failed(Some(r()), "no space left".into()));
   click(&mut h, step);
   assert_eq!(fake.log().acts, [updater::Act::Notes, updater::Act::Install, updater::Act::Retry]);
 }
@@ -4246,5 +4312,55 @@ fn models_every_state_renders() {
     click(&mut h, Id::of("keyboard-ru"));
     h.frame();
     shot(&mut h, &format!("keyboard-menu-{look}"));
+  }
+}
+
+/// Check for Updates opens a popover at the link with the check and its answer.
+#[test]
+fn check_for_updates_is_a_popover() {
+  use updater::State as U;
+  let home = Home::new("window-updates-pop", &["parakeet-v3"]);
+  let fake = Fake::default();
+  fake.log().update = Some(U::Idle);
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  click(&mut h, Id::of("updates"));
+  assert_eq!(fake.log().checks, 1);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  let r = || Release::test("0.5.2");
+  for (name, state) in [
+    ("checking", U::Checking),
+    ("current", U::UpToDate),
+    ("found", U::Available(r())),
+    ("failed", U::Failed(None, "The server could not be reached.".into())),
+    ("downloading", U::Downloading(r(), 40)),
+    ("restarting", U::Restarting(r())),
+  ] {
+    fake.log().update = Some(state);
+    h.move_to(10.0, 10.0);
+    h.frame();
+    h.leave();
+    h.wait(Duration::from_millis(300));
+    assert!(h.rect(Id::of("updates-slot").key("popover")).is_some(), "{name}");
+    if let Some(dir) = &dir {
+      std::fs::create_dir_all(dir).unwrap();
+      h.shot(&dir.join(format!("window-updates-{name}.png"))).unwrap();
+    }
+  }
+  h.key(NamedKey::Escape, Modifiers::empty());
+  for (name, state) in [
+    ("link-found", U::Available(r())),
+    ("link-downloading", U::Downloading(r(), 60)),
+    ("link-failed", U::Failed(Some(r()), "no disk".into())),
+  ] {
+    fake.log().update = Some(state);
+    h.redraw();
+    h.frame();
+    h.leave();
+    h.wait(Duration::from_millis(300));
+    if let Some(dir) = &dir {
+      h.shot(&dir.join(format!("window-updates-{name}.png"))).unwrap();
+    }
   }
 }
