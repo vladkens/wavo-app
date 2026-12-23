@@ -672,9 +672,6 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     with_app(|app| {
       app.window = None;
       app.hotkeys.pause(false);
-      // Check for Updates' popover goes with the window.
-      app.updater.lock().unwrap().closed();
-      app.update_changed();
     });
   });
   w.front();

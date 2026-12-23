@@ -1018,6 +1018,11 @@ fn the_footer_says_what_the_updater_does() {
   assert_eq!(fake.log().closed, 1, "the updater is told");
   click(&mut h, Id::of(("link", "source")));
   assert_eq!(fake.log().urls, ["https://github.com/vladkens/wavo-app"]);
+
+  // The window closed over the popover: the updater is told too.
+  click(&mut h, check);
+  drop(h);
+  assert_eq!(fake.log().closed, 2, "closed with the window");
 }
 
 /// The foot's one line fits the narrowest window in every language, Check for Updates its

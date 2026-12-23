@@ -284,6 +284,15 @@ pub struct Wavo {
   pub(super) updates: bool,
 }
 
+/// The window closed with Check for Updates' popover open: the popover closed too.
+impl Drop for Wavo {
+  fn drop(&mut self) {
+    if self.updates {
+      self.shell.updates_closed();
+    }
+  }
+}
+
 impl Wavo {
   /// `history`: the app's connection, `None` when it could not open.
   pub fn new(
