@@ -643,6 +643,20 @@ tr = "İzin ver…"
 uk = "Дозволити…"
 zh-Hans = "允许…"
 
+["Already Starred"]
+de = "Schon erledigt"
+es = "Ya la di"
+fr = "Déjà fait"
+it = "Già fatto"
+ja = "スター済み"
+ko = "이미 줬어요"
+pl = "Już jest"
+pt-BR = "Já Dei"
+ru = "Уже есть"
+tr = "Zaten verdim"
+uk = "Вже є"
+zh-Hans = "已点星标"
+
 ["Always"]
 de = "Immer"
 es = "Siempre"

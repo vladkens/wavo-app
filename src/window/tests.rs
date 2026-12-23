@@ -1027,8 +1027,9 @@ fn the_footer_fits_the_narrowest_window() {
 }
 
 /// Once Wavo has been of use since it began to count, 50 dictations or a meeting's transcript, the
-/// sidebar asks for a star on GitHub, never before nor after an answer: Star on GitHub opens the
-/// repository, and either answer puts the plate away for good. What came before doesn't count.
+/// sidebar asks for a star on GitHub, never before: Star on GitHub opens the repository, it and
+/// Already Starred put the plate away for good, its × until a later round, which counts again.
+/// What came before doesn't count.
 #[test]
 fn a_star_is_asked_for_once() {
   let star = Id::of(STAR);
@@ -1054,7 +1055,10 @@ fn a_star_is_asked_for_once() {
   home.dictations(&many(50));
   assert!(!shown(&home, Settings::default()).2, "not counting yet");
   assert!(!shown(&home, since(49.5)).2, "one of them before");
-  assert!(!shown(&home, Settings { star_asked: true, ..since(60.0) }).2, "asked");
+  let answered = |star| Settings { star: Some(star), ..since(60.0) };
+  assert!(!shown(&home, answered(Star::Starred)).2, "starred");
+  assert!(!shown(&home, answered(Star::Later(STAR_ROUND))).2, "put off in this round");
+  assert!(shown(&home, answered(Star::Later(STAR_ROUND - 1))).2, "put off in an earlier round");
   let (fake, mut h, on) = shown(&home, since(60.0));
   assert!(on, "50 dictations");
   assert!(h.a11y().contains("\"Enjoying Wavo?\""), "{}", h.a11y());
@@ -1066,11 +1070,41 @@ fn a_star_is_asked_for_once() {
     h.shot(&dir.join("window-star-ru-dark.png")).unwrap();
   }
 
+  // Its buttons and its × inside it in every language, beside each other.
+  // The topics' switch as wide as the sidebar lets it be, in English: a plate too wide widens it.
+  let side = h.rect(Id::of(TOPICS)).unwrap();
+  for (tag, _) in crate::LANGUAGES {
+    h.set_locale(Locale::Tag(tag), crate::LOCALES);
+    h.frame();
+    let plate = h.rect(star).unwrap();
+    let [github, starred, close] =
+      ["github", "starred", "close"].map(|k| h.rect(Id::of((STAR, k))).unwrap());
+    let inside =
+      plate.x + plate.w <= side.x + side.w + 0.5 && close.x + close.w <= plate.x + plate.w;
+    assert!(
+      inside && starred.x + starred.w <= plate.x + plate.w,
+      "{tag}: {plate:?} {starred:?} {close:?} in {side:?}"
+    );
+    assert!(
+      github.x + github.w <= starred.x && (github.y - starred.y).abs() < 4.0,
+      "{tag}: {github:?} {starred:?}"
+    );
+  }
+
+  h.set_locale(Locale::Tag("en"), crate::LOCALES);
+  h.frame();
   click(&mut h, Id::of((STAR, "github")));
   assert_eq!(fake.log().urls, ["https://github.com/vladkens/wavo-app"]);
-  assert!(h.app().settings.star_asked);
+  assert_eq!(h.app().settings.star, Some(Star::Starred));
   h.frame();
   assert!(h.rect(star).is_none(), "answered");
+
+  let (fake, mut h, _) = shown(&home, since(60.0));
+  click(&mut h, Id::of((STAR, "starred")));
+  assert!(fake.log().urls.is_empty());
+  assert_eq!(h.app().settings.star, Some(Star::Starred));
+  h.frame();
+  assert!(h.rect(star).is_none(), "already starred");
 
   let home = Home::new("window-star-meeting", &["parakeet-v3"]);
   home.meeting(5, &[(None, 0, "Hello there."), (Some(0), 2, "Hi.")]);
@@ -1078,9 +1112,11 @@ fn a_star_is_asked_for_once() {
   let (fake, mut h, on) = shown(&home, since(10.0));
   assert!(on, "a meeting's transcript");
   click(&mut h, Id::of((STAR, "close")));
-  assert!(fake.log().urls.is_empty() && h.app().settings.star_asked);
+  assert!(fake.log().urls.is_empty());
+  let s = &h.app().settings;
+  assert_eq!((s.star, s.star_since), (Some(Star::Later(STAR_ROUND)), None), "counted again later");
   h.frame();
-  assert!(h.rect(star).is_none(), "closed");
+  assert!(h.rect(star).is_none(), "put off");
 }
 
 /// The gear has a dot while an update waits for the person: one to install, or one that failed

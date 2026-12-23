@@ -587,7 +587,7 @@ impl Session {
     }
 
     // The star's ask counts from the first start that has it.
-    if settings.star_since.is_none() && !settings.star_asked && warning.is_none() {
+    if settings.star_since.is_none() && settings.star_due() && warning.is_none() {
       settings.star_since = Some(now_ms());
       if let Err(e) = settings.save(&file) {
         warn!("settings: {e:#}");
