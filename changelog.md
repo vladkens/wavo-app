@@ -1,3 +1,19 @@
+## v0.5.2 – 2026-12-23
+
+### Fixes
+
+- Fixed the star request showing right after the update to people with 50 dictations already: it counts only new dictations and meetings (#122)
+- Fixed the clipboard getting a dictation's text whenever a paste was refused, such as after switching to another window: with auto-paste on, the text stays in Dictations and the clipboard is left alone (#123)
+- Fixed pasting setup on macOS 27.3, which asks nothing: Permissions shows the steps in System Settings and opens it (#124)
+
+### Improvements
+
+- Added "Already Starred" to the star request; its × only puts it off until a later release (#122)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.1...v0.5.2
+
+---
+
 ## v0.5.1 – 2026-12-21
 
 ### Features
