@@ -25,7 +25,7 @@ pub const STOP_IN: Duration = Duration::from_secs(15);
 
 // Points: the card's width and height.
 const WIDTH: f32 = 340.0;
-const HEIGHT: f32 = 96.0;
+const HEIGHT: f32 = 102.0;
 // Room for the card's shadow.
 const MARGIN: f32 = 16.0;
 // Over a card at the tray icon, its arrow's tip a point under the icon (the window touches it),
@@ -33,7 +33,7 @@ const MARGIN: f32 = 16.0;
 const TIP: f32 = 1.0;
 const ARROW: f32 = 9.0;
 // The card's padding, a notification banner's and the callout's.
-const BOX_PAD: f32 = 14.0;
+const BOX_PAD: f32 = 16.0;
 // The close button's size, and its middle in from the card's top-right corner: on the arc of the
 // callout's 16-point corner, 16 (1 - 1/√2) in.
 const CLOSE_D: f32 = 18.0;
