@@ -380,6 +380,13 @@ impl Db {
     Ok(self.db.prepare_cached(qs)?.query_row([], total)?)
   }
 
+  /// The entries from `since` (Unix ms) on.
+  pub fn get_count_since(&self, since: i64) -> Result<usize> {
+    let qs = "SELECT COUNT(*) FROM entries WHERE created_at >= ?1;";
+    let count = |r: &Row| Ok(r.get::<_, i64>(0)? as usize);
+    Ok(self.db.prepare_cached(qs)?.query_row([since], count)?)
+  }
+
   /// The newest entry without text that `model` has not tried and nothing transcribes now.
   pub fn get_untried(&self, model: &str) -> Result<Option<Entry>> {
     let qs = "

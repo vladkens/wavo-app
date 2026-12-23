@@ -584,9 +584,17 @@ impl Session {
       Settings::without_paste().save(&file)?;
     }
 
-    let (settings, warning) = Settings::load(&file);
+    let (mut settings, warning) = Settings::load(&file);
     if let Some(w) = &warning {
       warn!("{w}");
+    }
+
+    // The star's ask counts from the first start that has it.
+    if settings.star_since.is_none() && settings.star_due() && warning.is_none() {
+      settings.star_since = Some(now_ms());
+      if let Err(e) = settings.save(&file) {
+        warn!("settings: {e:#}");
+      }
     }
 
     let history = History::open_as(&config.home, settings.history_retention.in_memory())?;
@@ -3141,6 +3149,7 @@ mod tests {
   }
 
   /// A first launch where pasting can't work saves its own defaults; settings already there stay.
+  /// The star's ask counts from the first launch that has it, and the next keeps that.
   #[test]
   fn a_first_launch_that_cant_paste_takes_its_defaults() {
     let saved = Settings { hotkey: "f5".into(), ..Settings::default() };
@@ -3155,20 +3164,31 @@ mod tests {
         s.save(&file).unwrap();
       }
 
-      let config = Config {
-        home: home.path().to_owned(),
-        hub: Hub::at(home.path().join("hub")),
-        loader: Arc::new(FakeModels::new("")),
-        fake_mic: None,
-        fake_system: None,
-        clock: Arc::new(Instant::now),
+      let start = || {
+        let config = Config {
+          home: home.path().to_owned(),
+          hub: Hub::at(home.path().join("hub")),
+          loader: Arc::new(FakeModels::new("")),
+          fake_mic: None,
+          fake_system: None,
+          clock: Arc::new(Instant::now),
+        };
+        let output = FakeOutput::default();
+        output.log().no_paste = no_paste;
+        let (tx, updates) = unbounded();
+        let session = Session::start(config, output, Box::new(move |u| _ = tx.send(u))).unwrap();
+        let first = updates.recv_timeout(Duration::from_secs(10)).expect("the first update");
+        drop(session);
+        (first.settings, Settings::load(&file).0)
       };
-      let output = FakeOutput::default();
-      output.log().no_paste = no_paste;
-      let (tx, updates) = unbounded();
-      let _session = Session::start(config, output, Box::new(move |u| _ = tx.send(u))).unwrap();
-      let first = updates.recv_timeout(Duration::from_secs(10)).expect("the first update");
-      assert_eq!((first.settings, Settings::load(&file).0), (after.clone(), after), "{name}");
+
+      let started = now_ms();
+      let (mut shown, mut kept) = start();
+      let since = shown.star_since.take();
+      assert!(since.is_some_and(|ms| (started..=now_ms()).contains(&ms)), "{name}: {since:?}");
+      assert_eq!(kept.star_since.take(), since, "{name}");
+      assert_eq!((shown, kept), (after.clone(), after), "{name}");
+      assert_eq!(start().0.star_since, since, "{name}: the next launch");
     }
   }
 

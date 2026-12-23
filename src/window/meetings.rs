@@ -195,10 +195,10 @@ impl Meetings {
     Self { home: home.to_owned(), stale: true, ..Self::default() }
   }
 
-  /// A meeting has its transcript on disk.
-  pub(super) fn transcribed(&mut self) -> bool {
+  /// A meeting started from `since` (Unix ms) on has its transcript on disk.
+  pub(super) fn transcribed(&mut self, since: i64) -> bool {
     self.load();
-    self.list.iter().any(|m| m.transcript)
+    self.list.iter().any(|m| m.transcript && m.manifest.started_at >= since)
   }
 
   /// A meeting started, stopped, was transcribed or deleted: the list is read again.

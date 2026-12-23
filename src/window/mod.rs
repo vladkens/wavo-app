@@ -29,10 +29,10 @@ use nimbo::autostart::State as Autostart;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
-  Align, Answer, App, Binding, BorderedProminentButtonStyle, ButtonRole, Command, Config,
-  ContentMode, ControlSize, Cx, Dialog, Event, Icon, Id, Picker, PickerConfiguration, PickerStyle,
-  Png, Shadow, Shortcut, Split, Style, Tag, TextStyle, ToolbarItemPlacement, Ui, alpha, grow, px,
-  t,
+  Align, Answer, App, Binding, BorderedProminentButtonStyle, BorderlessButtonStyle, ButtonRole,
+  Command, Config, ContentMode, ControlSize, Cx, Dialog, Event, Icon, Id, Picker,
+  PickerConfiguration, PickerStyle, Png, Shadow, Shortcut, Split, Style, Tag, TextStyle,
+  ToolbarItemPlacement, Ui, alpha, grow, px, t,
 };
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
@@ -42,7 +42,7 @@ pub use self::models::pretty;
 use crate::audio::{self, Playback};
 use crate::history::History;
 use crate::session::{self, NoModel, Request, Status};
-use crate::settings::Settings;
+use crate::settings::{STAR_ROUND, Settings, Star};
 use crate::{engine, updater};
 
 // MARK: Window
@@ -66,6 +66,14 @@ const INSET: f32 = 12.0;
 /// The star plate's id, and how many dictations come before it asks.
 const STAR: &str = "star";
 const STAR_AFTER: usize = 50;
+
+/// The star plate's answers: Star on GitHub, Already Starred, its × to put it off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StarAnswer {
+  GitHub,
+  Starred,
+  Later,
+}
 const ROW_X: f32 = 10.0;
 const PAGE_X: f32 = 28.0;
 
@@ -753,12 +761,18 @@ impl Wavo {
     });
   }
 
-  /// Once Wavo has been of use, 50 dictations or a meeting's transcript: a star on GitHub asked
-  /// for, under the topics; Star on GitHub opens the repository, and either answer puts the plate
-  /// away for good.
+  /// Once Wavo has been of use since [Settings::star_since], 50 dictations or a meeting's
+  /// transcript: a star on GitHub asked for, under the topics. Star on GitHub opens the
+  /// repository; it and Already Starred put the plate away for good, its × until a later
+  /// [STAR_ROUND].
   fn star_plate(&mut self, ui: &mut Ui) {
-    let used = self.dictations.total.is_some_and(|t| t.0 >= STAR_AFTER);
-    if self.settings.star_asked || !(used || self.meetings.transcribed()) {
+    self.dictations.star_since = self.settings.star_since;
+    let Some(since) = self.settings.star_since.filter(|_| self.settings.star_due()) else {
+      return;
+    };
+
+    let used = self.dictations.since_star >= STAR_AFTER;
+    if !(used || self.meetings.transcribed(since)) {
       return;
     }
 
@@ -772,28 +786,38 @@ impl Wavo {
         ui.row(Style::new().w(grow()).align(Align::Start, Align::Center), |ui| {
           let title = TextStyle::new(t.bold().size(13.0), t.text()).line_limit(2);
           ui.col(Style::new().w(grow()), |ui| ui.text(&t!("Enjoying {name}?", name), title));
-          let ui = ui.help(&t!("Close")).a11y_label(&t!("Close")).id((STAR, "close"));
+          let ui = ui.help(&t!("Not Now")).a11y_label(&t!("Not Now")).id((STAR, "close"));
           if icons::icon_button(ui, Icon::X).clicked {
-            answer = Some(false);
+            answer = Some(StarAnswer::Later);
           }
         });
         ui.text(t!("A star on GitHub helps others find it."), t.body().color(t.secondary()));
-        let buttons = Style::new().pads([6.0, 0.0, 0.0, 0.0]);
-        ui.row(buttons, |ui| {
-          let ui = ui.control_size(ControlSize::Small).button_style(&BorderedProminentButtonStyle);
-          if ui.id((STAR, "github")).button(t!("Star on GitHub").as_str()).clicked {
-            answer = Some(true);
+        // Already Starred quiet beside it, the rarer answer.
+        let buttons = Style::new().w(grow()).pads([6.0, 0.0, 0.0, 0.0]).gap(4.0);
+        ui.control_size(ControlSize::Small).row(buttons.align(Align::Start, Align::Center), |ui| {
+          let github = ui.button_style(&BorderedProminentButtonStyle).id((STAR, "github"));
+          if github.button(t!("Star on GitHub").as_str()).clicked {
+            answer = Some(StarAnswer::GitHub);
+          }
+
+          let starred = ui.button_style(&BorderlessButtonStyle).id((STAR, "starred"));
+          if starred.button(t!("Already Starred").as_str()).clicked {
+            answer = Some(StarAnswer::Starred);
           }
         });
       });
     });
-    let Some(star) = answer else { return };
-    info!("star plate: {}", if star { "github" } else { "closed" });
-    if star {
+    let Some(answer) = answer else { return };
+    info!("star plate: {answer:?}");
+    if answer == StarAnswer::GitHub {
       self.shell.open_url(general::SOURCE);
     }
 
-    self.edit(|s| s.star_asked = true);
+    // Put off: counted again from the first start of a later round.
+    self.edit(move |s| match answer {
+      StarAnswer::Later => (s.star, s.star_since) = (Some(Star::Later(STAR_ROUND)), None),
+      StarAnswer::GitHub | StarAnswer::Starred => s.star = Some(Star::Starred),
+    });
   }
 
   /// The settings in place of the list's item, or the item.

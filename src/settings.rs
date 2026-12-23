@@ -75,8 +75,16 @@ pub struct Settings {
   pub auto_update: bool,
   /// The version Skip This Version passed over: automatic checks don't offer it.
   pub skipped_update: Option<String>,
-  /// The window asked once for a star on GitHub, answered either way: it doesn't again.
-  pub star_asked: bool,
+  /// The answer to the ask for a star on GitHub: starred, never asked again; or put off in a
+  /// [STAR_ROUND], asked again in a later one.
+  pub star: Option<Star>,
+  /// An answer before [Settings::star]: put off in the first round.
+  #[serde(skip_serializing)]
+  pub(crate) star_asked: bool,
+  /// Since when dictations and meetings count toward that ask (Unix ms): the first start that
+  /// asks, so an update with many dictations behind it, or a round after the one put off, doesn't
+  /// ask at once.
+  pub star_since: Option<i64>,
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
@@ -114,6 +122,19 @@ pub enum HudPosition {
   #[default]
   Bottom,
   Top,
+}
+
+/// The round of the ask for a star: a release that raises it asks again whoever put it off,
+/// counting from its first start; who starred isn't asked again.
+pub const STAR_ROUND: u32 = 1;
+
+/// The answer to the ask for a star.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Star {
+  Starred,
+  /// Put off in this [STAR_ROUND].
+  Later(u32),
 }
 
 /// What a call's start does: ask whether to record it, record it, or nothing.
@@ -172,7 +193,9 @@ impl Default for Settings {
       hotkey_portal: false,
       auto_update: true,
       skipped_update: None,
+      star: None,
       star_asked: false,
+      star_since: None,
       app_language: None,
       meetings_dictations: true,
       meetings_echo: true,
@@ -208,8 +231,14 @@ impl Settings {
       }
     };
 
-    match serde_json::from_slice(&bytes) {
-      Ok(settings) => (settings, None),
+    match serde_json::from_slice::<Self>(&bytes) {
+      Ok(mut settings) => {
+        if std::mem::take(&mut settings.star_asked) && settings.star.is_none() {
+          settings.star = Some(Star::Later(1));
+        }
+
+        (settings, None)
+      }
       Err(e) => {
         let bad = path.with_extension("json.bad");
         let _ = fs::write(&bad, &bytes);
@@ -235,6 +264,16 @@ impl Settings {
     file.sync_all()?;
     fs::rename(&tmp, path)?;
     Ok(())
+  }
+
+  /// The ask for a star is due in this [STAR_ROUND]: not answered yet, or put off in an earlier
+  /// round.
+  pub fn star_due(&self) -> bool {
+    match self.star {
+      None => true,
+      Some(Star::Later(round)) => round < STAR_ROUND,
+      Some(Star::Starred) => false,
+    }
   }
 
   /// The paste puts the clipboard back afterwards, which needs reading it.
@@ -498,6 +537,21 @@ mod tests {
       assert_eq!(Settings::load(&path).0.microphone, mic, "{stored}");
       Settings { microphone: mic, ..Settings::default() }.save(&path).unwrap();
       assert!(fs::read_to_string(&path).unwrap().contains(&format!(r#""microphone": {stored}"#)));
+    }
+
+    // The star's ask answered before its rounds: put off in the first; written as its answer.
+    fs::write(&path, r#"{"star_asked": true}"#).unwrap();
+    let put_off = Settings { star: Some(Star::Later(1)), ..Settings::default() };
+    assert_eq!(Settings::load(&path), (put_off.clone(), None));
+    put_off.save(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let star = serde_json::from_str::<serde_json::Value>(&text).unwrap()["star"].clone();
+    assert!(star == serde_json::json!({"later": 1}) && !text.contains("star_asked"), "{text}");
+    for (star, due) in [(None, true), (Some(Star::Starred), false)]
+      .into_iter()
+      .chain([(Some(Star::Later(STAR_ROUND)), false), (Some(Star::Later(STAR_ROUND - 1)), true)])
+    {
+      assert_eq!(Settings { star, ..Settings::default() }.star_due(), due, "{star:?}");
     }
 
     // The history kept until Wavo quits.
