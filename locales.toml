@@ -1318,6 +1318,20 @@ tr = "Çince"
 uk = "Китайська"
 zh-Hans = "中文"
 
+["Click +, add Wavo and choose “Override System Protections”. Without it, the text is only copied."]
+de = "Klicke auf +, füge Wavo hinzu und wähle „Schutzfunktionen des Systems umgehen“. Ohne das wird der Text nur kopiert."
+es = "Haz clic en +, añade Wavo y elige «Anular protecciones del sistema». Sin esto, el texto solo se copia."
+fr = "Cliquez sur +, ajoutez Wavo et choisissez « Ignorer les protections système ». Sans cela, le texte est seulement copié."
+it = "Fai clic su +, aggiungi Wavo e scegli «Ignora protezioni di sistema». Senza, il testo viene solo copiato."
+ja = "＋をクリックしてWavoを追加し、「システム保護を上書き」を選びます。許可しないと、テキストはコピーされるだけです。"
+ko = "+를 클릭해 Wavo를 추가하고 ‘시스템 보호 기능 오버라이드’를 선택하세요. 허용하지 않으면 텍스트는 복사만 됩니다."
+pl = "Kliknij +, dodaj Wavo i wybierz „Obejście ochrony systemowej”. Bez tego tekst jest tylko kopiowany."
+pt-BR = "Clique em +, adicione o Wavo e escolha “Ignorar Proteções do Sistema”. Sem isso, o texto só é copiado."
+ru = "Нажмите +, добавьте Wavo и выберите «Обойти защиту системы». Без этого текст только копируется."
+tr = "+ düğmesini tıklayın, Wavo’yu ekleyin ve “Sistem Korumalarını Geçersiz Kıl”ı seçin. İzin olmadan metin yalnızca kopyalanır."
+uk = "Натисніть +, додайте Wavo й виберіть «Обхід системних захистів». Без цього текст лише копіюється."
+zh-Hans = "点按“+”，添加 Wavo 并选择“覆盖系统保护”。未允许时，文本只会被拷贝。"
+
 # Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
 ["Click the field, hold {key} and speak."]
 de = "Klicke ins Feld, halte {key} und sprich."

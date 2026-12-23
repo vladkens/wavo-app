@@ -920,9 +920,9 @@ dependencies = [
 
 [[package]]
 name = "nimbo"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ddbf6af9797f245bc91fe01cda42b4b77b24b8bfe10d9a3a28df688eb12ddf9"
+checksum = "0b0c522bb4cae44c31b6013d544a7612a0d2c15e43b05d7c0ac1cbe0d2281421"
 dependencies = [
  "block2",
  "dispatch2",
