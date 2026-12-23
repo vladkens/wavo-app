@@ -73,8 +73,6 @@ pub struct Settings {
   /// Check for a new version at launch and once a day, and offer it in the menu (a release only).
   #[serde(skip)]
   pub auto_update: bool,
-  /// The version Skip This Version passed over: automatic checks don't offer it.
-  pub skipped_update: Option<String>,
   /// The answer to the ask for a star on GitHub: starred, never asked again; or put off in a
   /// [STAR_ROUND], asked again in a later one.
   pub star: Option<Star>,
@@ -192,7 +190,6 @@ impl Default for Settings {
       show_transcription_time: false,
       hotkey_portal: false,
       auto_update: true,
-      skipped_update: None,
       star: None,
       star_asked: false,
       star_since: None,

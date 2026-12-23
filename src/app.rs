@@ -672,6 +672,9 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     with_app(|app| {
       app.window = None;
       app.hotkeys.pause(false);
+      // Check for Updates' popover goes with the window.
+      app.updater.lock().unwrap().closed();
+      app.update_changed();
     });
   });
   w.front();
@@ -1312,8 +1315,7 @@ impl App {
       Err(e) => warn!("update check: {e}"),
     }
 
-    let (found, skipped) = (updater::found(checked), self.settings().skipped_update);
-    self.updater.lock().unwrap().checked(found, skipped.as_deref(), SystemTime::now());
+    self.updater.lock().unwrap().checked(updater::found(checked), SystemTime::now());
     self.update_changed();
   }
 
