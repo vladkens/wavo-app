@@ -1889,6 +1889,10 @@ impl TextOutput for GuiOutput {
   fn can_paste(&self) -> bool {
     permissions::accessibility() || !needs_admin()
   }
+
+  fn pastes(&self) -> bool {
+    permissions::accessibility()
+  }
 }
 
 /// nimbo's reason as the session keeps it: the moved focus and a password field have their own.

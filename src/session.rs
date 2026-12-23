@@ -310,6 +310,9 @@ pub trait TextOutput: Send + 'static {
 
   /// False on a Mac account that isn't an administrator and has no Accessibility.
   fn can_paste(&self) -> bool;
+
+  /// Pasting is allowed now: Accessibility on macOS, always elsewhere.
+  fn pastes(&self) -> bool;
 }
 
 /// Why a text was not pasted. It is in the history either way.
@@ -590,7 +593,7 @@ impl Session {
       warn!("{w}");
     }
 
-    if old && (!settings.auto_paste || !output.can_paste()) {
+    if old && (!settings.auto_paste || !output.pastes()) {
       settings.copy_unpasted = true;
       if let Err(e) = settings.save(&file) {
         warn!("settings: {e:#}");
@@ -2874,6 +2877,10 @@ mod tests {
     }
 
     fn can_paste(&self) -> bool {
+      !self.log().no_paste
+    }
+
+    fn pastes(&self) -> bool {
       !self.log().no_paste
     }
   }
