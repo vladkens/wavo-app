@@ -4,7 +4,7 @@
 //! something stops: what the system allows Wavo, the tray icon where the desktop shows none, the
 //! model and its download, and a field to try the key in, with what keeps the key from working.
 
-use nimbo::permissions::{Access as Grant, Pane};
+use nimbo::permissions::{self, Access as Grant, Pane};
 use nimbo::{
   Align, BorderedProminentButtonStyle, FormRow, FormStyle, Frame, Hotkey, Icon, Localized, Rect,
   Style, TextStyle, Ui, grow, px, t,
@@ -18,6 +18,11 @@ use super::{PAGE_X, Tab, Wavo};
 
 const MICROPHONE_WHY: Localized = t!("Wavo hears you only while you hold the shortcut.");
 const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text is only copied.");
+/// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
+const PASTE_STEPS: Localized = t!(
+  "Click +, add Wavo and choose “Override System Protections”. Without it, the text is only \
+  copied."
+);
 const NO_ADMIN: Localized =
   t!("Only an administrator can allow it on this Mac: the text is only copied, paste it with ⌘V.");
 const SYSTEM_AUDIO_WHY: Localized =
@@ -97,7 +102,10 @@ impl Wavo {
     if mac {
       let (why, pane) = match a.needs_admin {
         true => (NO_ADMIN.to_string(), None),
-        false => (PASTE_WHY.to_string(), Some((Pane::Accessibility, true))),
+        false => match permissions::accessibility_prompts() {
+          true => (PASTE_WHY.to_string(), Some((Pane::Accessibility, true))),
+          false => (PASTE_STEPS.to_string(), Some((Pane::Accessibility, false))),
+        },
       };
       rows.push((
         "allow-paste",
