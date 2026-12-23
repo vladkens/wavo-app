@@ -801,6 +801,7 @@ fn advanced_shows_an_older_files_values() {
   for shown in [
     "\"Hold to talk, or tap to start and stop\"",
     "switch \"Paste automatically\" on",
+    "switch \"Copy when not pasted\" off",
     "\"Top of the screen\"",
     "\"Gradient\"",
     "\"After 15 minutes\"",
@@ -821,6 +822,8 @@ fn advanced_shows_an_older_files_values() {
 
   click(&mut h, Id::of("paste"));
   assert!(!fake.log().settings.auto_paste);
+  click(&mut h, Id::of("copy"));
+  assert!(fake.log().settings.copy_unpasted);
   click(&mut h, Id::of("live"));
   assert!(fake.log().settings.live_preview);
 }
