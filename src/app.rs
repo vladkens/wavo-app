@@ -1940,6 +1940,7 @@ fn not_pasted(e: paste::NotPasted) -> NotPasted {
     }
     paste::NotPasted::SecureField => NotPasted::SecureField,
     paste::NotPasted::Late => busy(),
+    e @ paste::NotPasted::NoAccess => NotPasted::NoAccess(e.to_string()),
     e => NotPasted::Failed(e.to_string()),
   }
 }
