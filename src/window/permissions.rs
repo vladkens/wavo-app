@@ -24,7 +24,7 @@ const PASTE_STEPS: Localized = t!(
   pasted."
 );
 const NO_ADMIN: Localized =
-  t!("Only an administrator can allow it on this Mac: the text is only copied, paste it with ⌘V.");
+  t!("Only an administrator can allow it on this Mac: the text isn't pasted.");
 const SYSTEM_AUDIO_WHY: Localized =
   t!("For meetings. Without it, only your microphone is recorded.");
 const NO_TRAY: Localized = t!(

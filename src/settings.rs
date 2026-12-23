@@ -237,14 +237,6 @@ impl Settings {
           settings.star = Some(Star::Later(1));
         }
 
-        // A file from before the switch: copied as it was where nothing is pasted.
-        let has = |key| {
-          serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| v.get(key).is_some())
-        };
-        if !has("copy_unpasted") {
-          settings.copy_unpasted = !settings.auto_paste;
-        }
-
         (settings, None)
       }
       Err(e) => {
@@ -519,14 +511,6 @@ mod tests {
     let older = Settings { hotkey: "fn".into(), ..Settings::default() };
     assert_eq!(Settings::load(&path), (older, None));
 
-    // One from before the copy switch: copied where nothing was pasted, as it was.
-    for (paste, copy) in [(true, false), (false, true)] {
-      fs::write(&path, format!(r#"{{"auto_paste": {paste}}}"#)).unwrap();
-      assert_eq!(Settings::load(&path).0.copy_unpasted, copy, "{paste}");
-      fs::write(&path, format!(r#"{{"auto_paste": {paste}, "copy_unpasted": {paste}}}"#)).unwrap();
-      assert_eq!(Settings::load(&path).0.copy_unpasted, paste, "{paste}: stored");
-    }
-
     // One from before the redesign keeps the values of settings; a fixed one's is dropped, and
     // not written back.
     let before = r#"{"activation": "push_to_talk", "auto_paste": false, "hud_style": "plain",
@@ -536,7 +520,6 @@ mod tests {
     let kept = Settings {
       activation: Activation::PushToTalk,
       auto_paste: false,
-      copy_unpasted: true,
       hud_style: HudStyle::Plain,
       unload_after_minutes: None,
       app_language: Some("ru".into()),

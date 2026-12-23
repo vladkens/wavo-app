@@ -581,9 +581,20 @@ impl Session {
       Settings::without_paste().save(&file)?;
     }
 
+    // A file from before the copy switch: copied, as it was, where nothing is pasted.
+    let old =
+      fs::read(&file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let old = old.is_some_and(|v| v.get("copy_unpasted").is_none());
     let (mut settings, warning) = Settings::load(&file);
     if let Some(w) = &warning {
       warn!("{w}");
+    }
+
+    if old && (!settings.auto_paste || !output.can_paste()) {
+      settings.copy_unpasted = true;
+      if let Err(e) = settings.save(&file) {
+        warn!("settings: {e:#}");
+      }
     }
 
     // The star's ask counts from the first start that has it.
@@ -3142,15 +3153,23 @@ mod tests {
   #[test]
   fn a_first_launch_that_cant_paste_takes_its_defaults() {
     let saved = Settings { hotkey: "f5".into(), ..Settings::default() };
+    let json = serde_json::to_string(&saved).unwrap();
+    // From before the copy switch: copied where nothing can be pasted, or pasting is off.
+    let (old, old_off) = (r#"{"hotkey": "f5"}"#, r#"{"hotkey": "f5", "auto_paste": false}"#);
+    let copied = Settings { copy_unpasted: true, ..saved.clone() };
+    let off = Settings { auto_paste: false, ..copied.clone() };
     for (name, no_paste, before, after) in [
       ("session-first-no-paste", true, None, Settings::without_paste()),
       ("session-first", false, None, Settings::default()),
-      ("session-saved-no-paste", true, Some(&saved), saved.clone()),
+      ("session-saved-no-paste", true, Some(json.as_str()), saved.clone()),
+      ("session-old-no-paste", true, Some(old), copied),
+      ("session-old", false, Some(old), saved.clone()),
+      ("session-old-off", false, Some(old_off), off),
     ] {
       let home = TempDir::new(name);
       let file = home.path().join(settings::FILE);
       if let Some(s) = before {
-        s.save(&file).unwrap();
+        fs::write(&file, s).unwrap();
       }
 
       let start = || {
