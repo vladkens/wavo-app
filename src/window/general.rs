@@ -4,14 +4,13 @@
 //! language, the key, calls, the system), and the version and the links under them; the rest are
 //! under Advanced.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use nimbo::autostart::State as Autostart;
 use nimbo::{
-  Align, BorderedProminentButtonStyle, ButtonConfiguration, ButtonStyle, ControlSize, Dim, FormRow,
-  FormStyle, Hotkey, Icon, Id, Localized, Png, Section, Style, Tag, TextStyle, Tone, Ui, grow, px,
-  t,
+  Align, BorderedProminentButtonStyle, Button, ButtonConfiguration, ButtonStyle, ControlSize, Dim,
+  Float, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag, TextStyle, Tone, Ui,
+  Weight, grow, px, t,
 };
 use tracing::info;
 use wavo::hub::ModelInfo;
@@ -170,10 +169,9 @@ impl Wavo {
   /// The seven settings in four plates, the version and the links at the page's foot.
   pub(super) fn general(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
-    let page = Style::new().w(grow()).h(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
+    let page = Style::new().w(grow()).h(grow()).pads([6.0, PAGE_X, 14.0, PAGE_X]).gap(20.0);
     ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
       ui.col(page, |ui| {
-        self.update_plate(ui);
         ui.form_section(&fs, "", |ui| {
           self.microphone_row(ui, &fs);
           self.language_row(ui, &fs);
@@ -549,100 +547,37 @@ impl Wavo {
     });
   }
 
-  /// An update to act on, above the settings as System Settings' Software Update row: the app's
-  /// icon, what goes on, and its one step, Update or Try Again; the download's progress, the
-  /// restart's wait; nothing when there is none.
-  fn update_plate(&mut self, ui: &mut Ui) {
-    let Some(state) = self.shell.update_state() else { return };
-    let name = crate::INFO.name();
-    let (title, why, step) = match &state {
-      Update::Available(r) => {
-        let version = updater::shown(&r.version);
-        // Translators: General's update plate: "Wavo v1.2.0 is available".
-        let title = t!("{name} {version} is available", name, version);
-        (title, None, Some((t!("Update"), Act::Install)))
-      }
-      Update::Downloading(r, _) => {
-        let version = updater::shown(&r.version);
-        (t!("Downloading {name} {version}…", name, version), None, None)
-      }
-      // Translators: General's update plate, once the update is downloaded: the app quits and
-      // starts again as the new version.
-      Update::Restarting(_) => (t!("{name} restarts to update", name), None, None),
-      Update::Failed(Some(_), why) | Update::Relaunched(why) => {
-        (t!("The update failed").to_string(), Some(why), Some((t!("Try Again"), Act::Retry)))
-      }
-      Update::Failed(None, why) => {
-        let title = t!("Couldn’t check for updates").to_string();
-        (title, Some(why), Some((t!("Try Again"), Act::Retry)))
-      }
-      Update::Idle | Update::Checking | Update::UpToDate => return,
-    };
-
-    // The icon as high as a title and a caption, so the plate keeps its height from state to state.
-    let side = Style::new().w(px(40.0)).h(px(40.0));
-    let fs = FormStyle::plates(&ui.theme()).with_tile(side);
-    let why = why.map(|w| updater::sentence(w));
-    let mark = why.as_deref().map_or(Mark::None, Mark::Info);
-    let tile = |ui: &mut Ui, _: TextStyle| ui.image(ICON, side);
-    let label = marked(title, mark, Some(Id::of("update-plate").key("info")));
-    let mut row = FormRow::new(label).tile(tile);
-    let act = Cell::new(None);
-    match &state {
-      Update::Available(r) if r.notes.is_some() => {
-        // A caption's line, as the other states' captions: the plate keeps its height.
-        row = row.caption(|ui: &mut Ui, s: TextStyle| {
-          let line = Style::new().min_h(ui.line_height(s)).align(Align::Start, Align::Center);
-          ui.row(line, |ui| {
-            let ui = ui.control_size(ControlSize::Small);
-            if ui.id("plate-notes").link(&t!("Release notes")).clicked {
-              act.set(Some(Act::Notes));
-            }
-          });
-        });
-      }
-      Update::Downloading(_, done) => {
-        let done = *done;
-        row = row.caption(move |ui: &mut Ui, s: TextStyle| {
-          let line = Style::new().w(grow()).gap(10.0).align(Align::Start, Align::Center);
-          ui.row(line, |ui| {
-            ui.frame(px(200.0), None).progress(Some(f32::from(done) / 100.0));
-            ui.id("plate-percent").text(format!("{done}%"), s.line_limit(1));
-          });
-        });
-      }
-      Update::Restarting(_) => row = row.caption(t!("When nothing is recording.")),
-      _ => {}
-    }
-
-    ui.form_section(&fs, "", |ui| {
-      ui.id("update-plate").form_row(&fs, row, |ui| {
-        let Some((label, then)) = step else { return };
-        let ui = ui.button_style(&BorderedProminentButtonStyle);
-        if ui.id("plate-step").button(label.as_str()).clicked {
-          act.set(Some(then));
-        }
-      });
-    });
-    if let Some(act) = act.get() {
-      self.shell.update(act);
-    }
-  }
-
-  /// One line under the settings: `v0.5.0`, which opens the About window, beside it the
-  /// updater's calm states (Check for Updates, Checking…, Up to date: an update to act on is the
-  /// plate's), and the links; a copy that doesn't update itself shows the version alone.
+  /// One line under the settings: `v0.5.0`, which opens the About window, beside it the link to
+  /// Check for Updates' popover, which says what the update waits for (Update Available,
+  /// Downloading… 40%), and the links; a copy that doesn't update itself shows the version alone.
   fn foot(&mut self, ui: &mut Ui) {
     let small = foot_text(ui);
-    let said = match self.shell.update_state() {
+    let state = self.shell.update_state();
+    let said = match state {
+      _ if self.updates => None,
       Some(Update::Checking) => Some(t!("Checking…")),
       Some(Update::UpToDate) => Some(t!("Up to date")),
       _ => None,
     };
-    let check = matches!(self.shell.update_state(), Some(Update::Idle));
+    // The link to the popover says what waits there.
+    let label = match &state {
+      None => None,
+      Some(Update::Idle) => Some(t!("Check for Updates").to_string()),
+      Some(Update::Checking | Update::UpToDate) if self.updates => {
+        Some(t!("Check for Updates").to_string())
+      }
+      Some(Update::Checking | Update::UpToDate) => None,
+      Some(Update::Available(_)) => Some(t!("Update Available").to_string()),
+      Some(Update::Downloading(_, p)) => Some(t!("Downloading… {percent}%", percent = p)),
+      Some(Update::Restarting(_)) => Some(t!("Restarting to Update").to_string()),
+      Some(Update::Failed(None, _)) => Some(t!("Check Failed").to_string()),
+      Some(Update::Failed(..) | Update::Relaunched(_)) => Some(t!("Update Failed").to_string()),
+    };
+
     // Only a dev build's long version gives way, cut short: the rest stay whole.
     let whole = Style::new().w(Dim::Rigid);
-    let foot = Style::new().w(grow()).pads([0.0, 2.0, 4.0, 2.0]).gap(14.0);
+    // Level with the sidebar's foot.
+    let foot = Style::new().w(grow()).pads([0.0, 2.0, 0.0, 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
       // As the links beside it: no tip, no underline.
       if ui.button_style(&QuietLink).id("version").button(crate::VERSION).clicked {
@@ -656,9 +591,15 @@ impl Wavo {
       let link = |ui: &mut Ui, id: Id, label: &str| {
         ui.row(whole, |ui| ui.with_id(id).link(label).clicked).inner
       };
-      // The update's window, as the menu's Check for Updates… opens it.
-      if check && link(ui, Id::of("updates"), &t!("Check for Updates")) {
-        self.shell.check_updates();
+      // A popover at the link: a check from Idle, else what the update waits for.
+      if let Some(label) = label
+        && link(ui, Id::of("updates"), &label)
+      {
+        if matches!(state, Some(Update::Idle)) {
+          self.shell.check_updates();
+        }
+
+        self.updates = true;
       }
 
       ui.spacer();
@@ -670,11 +611,136 @@ impl Wavo {
         self.shell.open_url(COFFEE);
       }
     });
+    // The popover's place: the link's leading edge, as wide as Check for Updates, so it stays
+    // put as the link's label changes (Downloading… 40%).
+    if let Some(at) = ui.rect(Id::of("updates")) {
+      let w = ui.measure(&t!("Check for Updates"), small).ceil();
+      let fl = Float::window().offset(at.x, at.y);
+      ui.with_id(slot_id())
+        .allows_hit_testing(false)
+        .float(fl)
+        .el(Style::new().w(px(w)).h(px(at.h)));
+    }
+
+    self.updates_popover(ui);
+  }
+
+  /// Check for Updates' popover: the check as it runs, then its answer in a title and at most a
+  /// short line, with the step it takes (Update, Try Again) at the trailing edge.
+  fn updates_popover(&mut self, ui: &mut Ui) {
+    let t = ui.theme();
+    let state = self.shell.update_state();
+    let name = crate::INFO.name();
+    let mut open = self.updates;
+    let mut act = None;
+    ui.popover(slot_id(), &mut open, |ui| {
+      let title = TextStyle::new(t.font().weight(Weight::Semibold), t.text()).line_limit(2);
+      let body = TextStyle::new(t.font(), t.secondary()).line_limit(3);
+      let bare = |v: &str| v.trim_start_matches('v').to_owned();
+      let (mut spin, mut progress, mut notes) = (false, None, false);
+      let (head, line, step) = match &state {
+        Some(Update::Available(r)) => {
+          notes = r.notes.is_some();
+          let version = bare(&r.version);
+          let head = t!("{name} {version} is available", name, version);
+          (head, None, Some((t!("Update"), Act::Install, true)))
+        }
+        Some(Update::Downloading(r, p)) => {
+          progress = Some(*p);
+          let version = bare(&r.version);
+          (t!("Downloading {name} {version}…", name, version), None, None)
+        }
+        Some(Update::Restarting(_)) => (
+          t!("{name} will restart to update", name),
+          Some(t!("When nothing is recording.").to_string()),
+          None,
+        ),
+        Some(Update::Failed(Some(_), why) | Update::Relaunched(why)) => (
+          t!("Couldn’t update {name}", name),
+          Some(updater::sentence(why)),
+          Some((t!("Try Again"), Act::Retry, false)),
+        ),
+        Some(Update::Failed(None, why)) => (
+          t!("Couldn’t check for updates").to_string(),
+          Some(updater::sentence(why)),
+          Some((t!("Try Again"), Act::Retry, false)),
+        ),
+        Some(Update::UpToDate) => (t!("You’re up to date").to_string(), None, None),
+        _ => {
+          spin = true;
+          (t!("Checking for updates…").to_string(), None, None)
+        }
+      };
+
+      ui.col(Style::new().w(px(260.0)).pad(4.0).gap(3.0), |ui| {
+        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
+          ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.id("updates-title").text(head, title));
+          if spin {
+            ui.control_size(ControlSize::Small).spinner();
+          }
+        });
+        if let Some(line) = line {
+          ui.text(line, body);
+        }
+
+        if let Some(p) = progress {
+          // As high as the button row it takes the place of: the title doesn't move.
+          let row = Style::new().w(grow()).min_h(24.0 + 12.0).pads([12.0, 0.0, 0.0, 0.0]).gap(10.0);
+          ui.row(row.align(Align::Start, Align::Center), |ui| {
+            ui.col(Style::new().w(grow()), |ui| ui.progress(Some(f32::from(p) / 100.0)));
+            let small = TextStyle::new(t.font(), t.secondary()).line_limit(1);
+            // As wide as 100%: the bar doesn't move as it counts.
+            let w = ui.measure("100%", small).ceil();
+            ui.row(Style::new().w(px(w)).align(Align::End, Align::Center), |ui| {
+              ui.id("updates-percent").text(format!("{p}%"), small);
+            });
+          });
+        }
+
+        if notes || step.is_some() {
+          let row = Style::new().w(grow()).pads([12.0, 0.0, 0.0, 0.0]).gap(8.0);
+          ui.row(row.align(Align::Start, Align::Center), |ui| {
+            if notes && ui.id("updates-notes").link(&t!("Release Notes")).clicked {
+              act = Some(Act::Notes);
+            }
+
+            ui.spacer();
+            let Some((label, then, prominent)) = &step else { return };
+            let clicked = match prominent {
+              true => {
+                let b = Button::new(label.as_str()).icon(DOWNLOAD);
+                let ui = ui.button_style(&BorderedProminentButtonStyle);
+                b.show(ui.id("updates-step")).clicked
+              }
+              false => ui.id("updates-step").button(label.as_str()).clicked,
+            };
+            if clicked {
+              act = Some(*then);
+            }
+          });
+        }
+      });
+    });
+    if self.updates && !open {
+      self.shell.updates_closed();
+    }
+
+    self.updates = open;
+    if let Some(act) = act {
+      self.shell.update(act);
+    }
   }
 }
 
-/// The app's icon on the update plate: 80 px, 40 points at 2x.
-const ICON: Png = Png::new(crate::ICON).side(80);
+/// An arrow down onto a line, as wide as its box and as heavy as the semibold label beside it:
+/// Update, a download.
+const DOWNLOAD: Icon =
+  Icon::new("M12 3v13M5.5 9.5 12 16l6.5-6.5M3 21h18").stroke(2.4).symbol("arrow.down.to.line");
+
+/// The place of the link to Check for Updates' popover, which the popover points at.
+fn slot_id() -> Id {
+  Id::of("updates-slot")
+}
 
 /// The foot's version and the updater's state: the links' font beside them, secondary.
 fn foot_text(ui: &Ui) -> TextStyle {

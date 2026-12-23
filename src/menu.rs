@@ -351,6 +351,7 @@ fn update_item(state: &State) -> Option<Item<Action>> {
     State::Available(r) => t!("Update Available: {version}…", version = updater::shown(&r.version)),
     State::Downloading(_, done) => t!("Downloading Update: {done}%", done),
     State::Restarting(_) => t!("Restarting to Update…").to_string(),
+    State::Failed(None, _) => t!("Check Failed…").to_string(),
     State::Failed(..) | State::Relaunched(_) => t!("Update Failed…").to_string(),
     State::Idle | State::Checking | State::UpToDate => return None,
   };
@@ -959,7 +960,7 @@ mod tests {
     assert_eq!(label(State::Available(r())).unwrap(), "Update Available: v1.2.0…");
     assert_eq!(label(State::Downloading(r(), 42)).unwrap(), "Downloading Update: 42%");
     assert_eq!(label(State::Restarting(r())).unwrap(), "Restarting to Update…");
-    assert_eq!(label(State::Failed(None, "offline".into())).unwrap(), "Update Failed…");
+    assert_eq!(label(State::Failed(None, "offline".into())).unwrap(), "Check Failed…");
     assert_eq!(label(State::Relaunched("the swap failed".into())).unwrap(), "Update Failed…");
   }
 
