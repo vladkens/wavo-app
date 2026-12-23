@@ -319,6 +319,9 @@ pub enum NotPasted {
   FocusChanged,
   #[error("the focused field is a password field")]
   SecureField,
+  /// Pasting can't work here until Accessibility is allowed.
+  #[error("{0}")]
+  NoAccess(String),
   #[error("{0}")]
   Failed(String),
 }
@@ -1710,7 +1713,8 @@ impl<O: TextOutput> Controller<O> {
   }
 
   /// As the switch says: with auto-paste on, pasted where it can be, the clipboard untouched when
-  /// the paste is refused (the text is in the history); with it off, only copied.
+  /// the paste is refused, as the text is in the history; with it off, only copied. A text is
+  /// copied all the same where pasting can't work (no Accessibility) or the history keeps none.
   /// With `clean_text` the text ends with a space, and goes on the sentence a paste into the same
   /// target left open less than [GOING_ON] before the recording started; the clipboard gets it so,
   /// pasted or not, the last dictation and the history get neither.
@@ -1730,14 +1734,21 @@ impl<O: TextOutput> Controller<O> {
       text = format!("{} ", text.trim_end());
     }
 
+    // (why, copy): copied where pasting can't work, or the text would be in no history.
     let refused = match (&d.target, auto_paste) {
-      (Some(target), true) => self.output.paste(&text, target, keep).err().map(|e| e.to_string()),
-      (None, true) => Some("the app in focus when the dictation started is unknown".into()),
-      (_, false) => Some("auto-paste is off".into()),
+      (Some(target), true) => self.output.paste(&text, target, keep).err().map(|e| {
+        let copy = matches!(e, NotPasted::NoAccess(_)) || d.last.entry.is_none();
+        (e.to_string(), copy)
+      }),
+      (None, true) => {
+        let why = "the app in focus when the dictation started is unknown";
+        Some((why.to_string(), d.last.entry.is_none()))
+      }
+      (_, false) => Some(("auto-paste is off".into(), true)),
     };
-    let refused = refused.map(|why| match auto_paste {
-      true => why,
-      false => match self.output.copy(&text) {
+    let refused = refused.map(|(why, copy)| match copy {
+      false => why,
+      true => match self.output.copy(&text) {
         Ok(()) => format!("{why}; the text is on the clipboard"),
         Err(e) => format!("{why}, and copying failed: {e:#}"),
       },
@@ -2839,7 +2850,7 @@ mod tests {
       let mut log = self.log();
       // As nimbo's paste without Accessibility: refused before the clipboard is touched.
       if log.no_paste {
-        return Err(NotPasted::Failed(NO_ACCESS.into()));
+        return Err(NotPasted::NoAccess(NO_ACCESS.into()));
       }
 
       if let Some(refused) = log.refuse.clone() {
@@ -3034,8 +3045,7 @@ mod tests {
   }
 
   /// Taken for speech by the VAD; dictations of it are transcribed, kept and delivered where they
-  /// started, as the switches say: pasted when on and possible, copied when kept or auto-paste is
-  /// off, and only in the history when the paste is refused.
+  /// started, as the switches say: pasted when on and possible, and copied when kept or not pasted.
   #[test]
   fn dictations_are_transcribed_kept_and_delivered() {
     let s = hello("session-done");
@@ -3045,8 +3055,8 @@ mod tests {
       (false, true, true, Clipboard),
       (false, false, true, Clipboard),
       (true, false, true, Pasted),
-      (true, true, false, HistoryOnly),
-      (true, false, false, HistoryOnly),
+      (true, true, false, Clipboard),
+      (true, false, false, Clipboard),
       (false, true, false, Clipboard),
       (false, false, false, Clipboard),
     ];
@@ -3100,8 +3110,8 @@ mod tests {
   }
 
   /// A dictation that isn't pasted says why; the history keeps why only for a refused paste. A
-  /// refused paste leaves the clipboard alone, the text in the history; with auto-paste off the
-  /// text is copied.
+  /// refused paste leaves the clipboard alone, the text in the history, unless the history keeps
+  /// none; with auto-paste off the text is copied.
   #[test]
   fn a_dictation_not_pasted_says_why() {
     let s = hello("session-why");
@@ -3113,8 +3123,18 @@ mod tests {
     assert_eq!(s.kept(&last).not_pasted.as_deref(), Some(moved));
     assert_eq!(s.output.went(), HistoryOnly);
 
-    s.switch(false, false);
+    // Into the app's own window the text is kept in no history: copied, not lost.
+    s.output.log().own = true;
     let last = s.dictate(2);
+    assert_eq!(
+      (last.entry, last.not_pasted),
+      (None, Some(format!("{moved}; the text is on the clipboard")))
+    );
+    assert_eq!(s.output.went(), Clipboard);
+    s.output.log().own = false;
+
+    s.switch(false, false);
+    let last = s.dictate(3);
     assert_eq!(last.not_pasted.as_deref(), Some("auto-paste is off; the text is on the clipboard"));
     assert_eq!(s.kept(&last).not_pasted, None, "nothing was refused");
     assert_eq!(s.output.went(), Clipboard);
