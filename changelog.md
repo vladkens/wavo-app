@@ -1,3 +1,15 @@
+## v0.5.3 – 2026-12-23
+
+### Improvements
+
+- Moved the call notice into a popover under Wavo's icon in the menu bar, its arrow pointing at the icon, with a × to close it, and it can be dragged aside (#126)
+- Replaced the Software Update window with a popover at Check for Updates in the settings, which keeps its place from the offer to the restart (#126)
+- Removed Remind Me Later and Skip This Version: a found update waits in the menu, and a newer release takes the place of a failed one (#126)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.2...v0.5.3
+
+---
+
 ## v0.5.2 – 2026-12-23
 
 ### Fixes
