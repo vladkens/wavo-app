@@ -17,21 +17,29 @@ const ACTIVATION_HELP: Localized = t!(
   you hold it, a short tap until the next press."
 );
 // What [crate::session]'s delivery does: the paste goes where the dictation started, with the
-// clipboard put back after it ([crate::settings::Settings::restores_clipboard]); a refused paste
-// leaves the clipboard alone, and with it off the text is only copied. On macOS the paste needs
-// Accessibility.
+// clipboard put back after it ([crate::settings::Settings::restores_clipboard]); a text not pasted
+// goes on the clipboard only with the copy switch. On macOS the paste needs Accessibility.
 const PASTE_HELP: Localized = if cfg!(target_os = "macos") {
   t!(
     "On: the text is pasted where you were typing when you started to speak. What was on the \
     clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't \
-    pasted: it is in Dictations.\n\nOff: the text is only copied; paste it with ⌘V.\n\nPasting needs the \
-    Accessibility permission, under Permissions."
+    pasted.\n\nPasting needs the Accessibility permission, under Permissions."
   )
 } else {
   t!(
     "On: the text is pasted where you were typing when you started to speak. What was on the \
-    clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't \
-    pasted: it is in Dictations.\n\nOff: the text is only copied; paste it with Ctrl+V."
+    clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't pasted."
+  )
+};
+const COPY_HELP: Localized = if cfg!(target_os = "macos") {
+  t!(
+    "On: a text that isn't pasted goes on the clipboard; paste it with ⌘V.\n\nOff: the \
+    clipboard keeps what you copied; the text is in Dictations."
+  )
+} else {
+  t!(
+    "On: a text that isn't pasted goes on the clipboard; paste it with Ctrl+V.\n\nOff: the \
+    clipboard keeps what you copied; the text is in Dictations."
   )
 };
 const LIVE_HELP: Localized = t!(
@@ -107,7 +115,7 @@ impl Wavo {
     });
   }
 
-  /// How the key records, then whether the text is pasted or only copied.
+  /// How the key records, then whether the text is pasted, and copied when it isn't.
   fn dictation_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let row = FormRow::new(marked(t!("Activation"), Mark::Info(ACTIVATION_HELP.as_str()), None));
     ui.form_row(fs, row, |ui| {
@@ -126,6 +134,16 @@ impl Wavo {
       if ui.id("paste").toggle(&mut on, ()).changed {
         info!("settings: paste automatically {on}");
         self.edit(move |s| s.auto_paste = on);
+      }
+    });
+
+    let row =
+      FormRow::new(marked(t!("Copy when not pasted"), Mark::Info(COPY_HELP.as_str()), None));
+    ui.form_row(fs, row, |ui| {
+      let mut on = self.settings.copy_unpasted;
+      if ui.id("copy").toggle(&mut on, ()).changed {
+        info!("settings: copy when not pasted {on}");
+        self.edit(move |s| s.copy_unpasted = on);
       }
     });
   }

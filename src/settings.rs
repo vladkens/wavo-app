@@ -2,7 +2,7 @@
 
 //! `settings.json` in the data home: a missing file or field is the default; a file that does not
 //! parse is copied to `settings.json.bad` and the defaults are used. The window shows General's
-//! seven and Advanced's eight, the code following each as stored, and only the defaults differ by
+//! seven and Advanced's nine, the code following each as stored, and only the defaults differ by
 //! mode ([Settings::without_paste]); the rest are fixed (`#[serde(skip)]`): one behaviour for
 //! everyone, whatever an older file says, and not written back.
 
@@ -45,6 +45,8 @@ pub struct Settings {
   /// picked as the default; a language without an entry is `model`'s too.
   pub keyboard_models: BTreeMap<String, Option<String>>,
   pub auto_paste: bool,
+  /// A text not pasted (auto-paste off, no Accessibility, the focus moved) goes on the clipboard.
+  pub copy_unpasted: bool,
   /// Leave the text on the clipboard instead of restoring it after the paste.
   #[serde(skip)]
   pub keep_in_clipboard: bool,
@@ -178,6 +180,7 @@ impl Default for Settings {
       model: None,
       keyboard_models: BTreeMap::new(),
       auto_paste: true,
+      copy_unpasted: false,
       keep_in_clipboard: false,
       clean_text: true,
       unload_after_minutes: Some(15),
@@ -207,7 +210,7 @@ impl Default for Settings {
 impl Settings {
   /// The defaults where pasting can't work (a Mac account that isn't an administrator).
   pub fn without_paste() -> Self {
-    Self { auto_paste: false, ..Self::default() }
+    Self { auto_paste: false, copy_unpasted: true, ..Self::default() }
   }
 
   /// The settings at `path`, and a warning when they could not be used.

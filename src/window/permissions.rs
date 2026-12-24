@@ -17,14 +17,14 @@ use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended,
 use super::{PAGE_X, Tab, Wavo};
 
 const MICROPHONE_WHY: Localized = t!("Wavo hears you only while you hold the shortcut.");
-const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text is only copied.");
+const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text isn't pasted.");
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const PASTE_STEPS: Localized = t!(
-  "Click +, add Wavo and choose “Override System Protections”. Without it, the text is only \
-  copied."
+  "Click +, add Wavo and choose “Override System Protections”. Without it, the text isn't \
+  pasted."
 );
 const NO_ADMIN: Localized =
-  t!("Only an administrator can allow it on this Mac: the text is only copied, paste it with ⌘V.");
+  t!("Only an administrator can allow it on this Mac: the text isn't pasted.");
 const SYSTEM_AUDIO_WHY: Localized =
   t!("For meetings. Without it, only your microphone is recorded.");
 const NO_TRAY: Localized = t!(
