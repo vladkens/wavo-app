@@ -56,10 +56,11 @@ bundle: # target/Wavo.app from the release profile, or PROFILE; FLAVOR=dev: targ
 	shipo app --bin target/$(PROFILE)/wavo-app $(if $(DEV),$(DEV_SHIPO))
 	python3 scripts/input-method.py "$(if $(DEV),$(DEV_APP),$(APP))" target/$(PROFILE)/wavo-input
 
-dist: # T's binary in target/distrib/T, for CI (vladkens/actions/rust-build); pack makes the files
+dist: # T's binary in target/distrib/T, macOS's input method's too, for CI (vladkens/actions/rust-build); pack makes the files
 	cargo build --locked --profile dist --target $(T)
 	mkdir -p target/distrib/$(T)
 	cp target/$(T)/dist/wavo-app$(EXE) target/distrib/$(T)/
+	$(if $(findstring apple,$(T)),cp target/$(T)/dist/wavo-input target/distrib/$(T)/)
 
 pack: # the release files of target/distrib's binaries, signed by env's secrets, else ad hoc
 	shipo release target/distrib $(if $(TAG),--tag $(TAG))
@@ -91,7 +92,7 @@ uninstall: # remove Wavo and all it left (data, models, permissions, the app): t
 # target/shots/<LOCALE>/.
 shots: # the settings window's pages, the update window's and the HUD's states in both styles, headless, into target/shots/
 	WAVO_SHOTS=$(CURDIR)/target/shots$(if $(LOCALE),/$(LOCALE)) $(if $(LOCALE),WAVO_SHOTS_LOCALE=$(LOCALE)) \
-	  cargo test $(CARGO_FLAGS) -- every_page_renders every_state_renders
+	  cargo test $(CARGO_FLAGS) -- every_page_renders every_state_renders every_typing_state_renders
 
 # The translations, every language side by side in locales.toml, which the test `localizations`
 # (nimbo::check_localizations) checks against the code's t! and tn!.

@@ -28,7 +28,8 @@ const NO_ADMIN: Localized =
 /// The input method's row, before the click: macOS's sheet warns that an input source can read
 /// what is typed, so this says first that Wavo's reads nothing.
 const TYPING_WHY: Localized = t!(
-  "Wavo types the text where you are. macOS warns that an input source can read what you type:   Wavo’s reads nothing, it only types your dictation."
+  "Wavo types the text where you are. macOS warns that an input source can read what you type: \
+  Wavo’s reads nothing, it only types your dictation."
 );
 /// After Enable…, while macOS's sheet waits.
 const TYPING_ALLOW: Localized =

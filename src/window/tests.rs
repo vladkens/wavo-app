@@ -26,6 +26,8 @@ struct Log {
   /// All allowed unless set.
   access: Option<Access>,
   allowed: Vec<Pane>,
+  /// Permissions' Enable… for typing, clicked.
+  typing: usize,
   states: HashMap<&'static str, Download>,
   downloads: Vec<&'static str>,
   /// Each model asked for, which the downloads of [Shell::downloading] are while they have a
@@ -93,6 +95,10 @@ impl Shell for Fake {
 
   fn allow(&self, pane: Pane) {
     self.log().allowed.push(pane);
+  }
+
+  fn enable_typing(&self) {
+    self.log().typing += 1;
   }
 
   /// It runs 42% through until the test says otherwise.
@@ -2614,6 +2620,139 @@ fn permissions_say_what_an_administrator_must_do() {
   h.app_mut().update(&Settings::default(), &Status::default(), 0);
   h.frame();
   assert!(h.rect(Id::of("shortcut-note")).is_none(), "⌥Space works");
+}
+
+/// Where Wavo's input method types (a Mac, the app's bundle), Permissions offers it, before
+/// Accessibility, which turns optional: Enable… asks the shell, and the row then says what to
+/// click in System Settings. Its button stands out only while nothing delivers the text: never
+/// for a person who allowed Accessibility. Accessibility is needed again for a single key as the
+/// shortcut.
+#[test]
+fn permissions_offer_typing_before_accessibility() {
+  if !cfg!(target_os = "macos") {
+    return;
+  }
+
+  let home = Home::new("window-permissions-typing", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let none = Access {
+    accessibility: false,
+    input_method: Some(InputMethod::NotInstalled),
+    needs_admin: false,
+    microphone: Grant::Granted,
+    system_audio: Grant::Granted,
+    secure_input: false,
+    clipboard_unread: false,
+  };
+  fake.log().access = Some(none);
+  let mut h = home.harness(&fake, Settings::default());
+  h.app_mut().show(Page::Settings(Tab::Permissions));
+  h.frame();
+  let a11y = h.a11y();
+  assert!(a11y.contains("Type into other apps"), "{a11y}");
+  assert!(a11y.contains("Optional: for a single key"), "{a11y}");
+  assert!(a11y.find("Type into other apps") < a11y.find("Accessibility"), "{a11y}");
+  click(&mut h, Id::of("enable-typing"));
+  assert_eq!(fake.log().typing, 1);
+  assert!(fake.log().allowed.is_empty());
+  fake.log().access = Some(Access { input_method: Some(InputMethod::Disabled), ..none });
+  h.app_mut().refresh();
+  h.frame();
+  assert!(h.a11y().contains("Click Allow in System Settings"), "{}", h.a11y());
+
+  // Allowed: done; Accessibility stays, optional.
+  fake.log().access = Some(Access { input_method: Some(InputMethod::Ready), ..none });
+  h.app_mut().refresh();
+  h.frame();
+  assert!(h.rect(Id::of("enable-typing")).is_none(), "{}", h.a11y());
+  assert!(h.rect(Id::of("allow-paste")).is_some());
+
+  // A single key needs Accessibility: the row and the shortcut's note say so.
+  h.app_mut().update(
+    &Settings { hotkey: "fn".into(), ..Settings::default() },
+    &Status::default(),
+    0,
+  );
+  h.frame();
+  assert!(h.a11y().contains("Your shortcut is a single key, which needs it."), "{}", h.a11y());
+  let note = h.text(Id::of("shortcut-note")).unwrap_or_default();
+  assert!(note.starts_with("A single key needs Accessibility: allow it in Permissions"), "{note}");
+
+  // Not an administrator: typing works without it, nothing to click.
+  fake.log().access =
+    Some(Access { needs_admin: true, input_method: Some(InputMethod::Ready), ..none });
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.app_mut().refresh();
+  h.frame();
+  assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
+  assert!(h.a11y().contains("Wavo types without it"), "{}", h.a11y());
+}
+
+/// Permissions with the input method, at the window's narrowest: a first launch, Enable…
+/// clicked, a person who allowed Accessibility before, a single key as the shortcut and an
+/// account that isn't an administrator; with `WAVO_SHOTS` set (`make shots`), written there as
+/// `window-typing-*.png`.
+#[test]
+fn every_typing_state_renders() {
+  let home = Home::new("window-shots-typing", &[]);
+  let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
+  let base = Access {
+    accessibility: false,
+    input_method: Some(InputMethod::NotInstalled),
+    needs_admin: false,
+    microphone: Grant::NotDetermined,
+    system_audio: Grant::NotDetermined,
+    secure_input: false,
+    clipboard_unread: false,
+  };
+  let ready = Some(InputMethod::Ready);
+  let states = [
+    ("first-run", base, "option+space", false),
+    ("asked", Access { input_method: Some(InputMethod::Disabled), ..base }, "option+space", true),
+    (
+      "had-accessibility",
+      Access { accessibility: true, microphone: Grant::Granted, ..base },
+      "option+space",
+      false,
+    ),
+    ("lone-key", Access { input_method: ready, microphone: Grant::Granted, ..base }, "fn", false),
+    (
+      "no-admin",
+      Access { input_method: ready, needs_admin: true, microphone: Grant::Granted, ..base },
+      "option+space",
+      false,
+    ),
+  ];
+  for (look, appearance) in [("light", Appearance::LIGHT), ("dark", Appearance::DARK)] {
+    for (name, access, hotkey, asked) in states {
+      let fake = Fake::default();
+      fake.log().access = Some(access);
+      let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4e6) };
+      fake.log().states.insert("parakeet-ultra", running);
+      let settings = Settings {
+        model: Some("parakeet-ultra".into()),
+        hotkey: hotkey.into(),
+        ..Settings::default()
+      };
+      let mut h = home.harness(&fake, settings);
+      h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, HEIGHT), 2.0);
+      h.event(Event::Appearance(appearance));
+      h.app_mut().show(Page::Settings(Tab::Permissions));
+      h.app_mut().asked_typing = asked;
+      h.frame();
+      h.leave();
+      h.wait(Duration::from_millis(400));
+      sized(&mut h);
+      if cfg!(target_os = "macos") {
+        assert!(h.a11y().contains("Type into other apps"), "{name}: {}", h.a11y());
+      }
+
+      if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+        h.shot(&dir.join(format!("window-typing-{name}-{look}.png"))).unwrap();
+      }
+    }
+  }
 }
 
 /// The pages and their states; with `WAVO_SHOTS` set (`make shots`), written there as

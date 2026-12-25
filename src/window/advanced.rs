@@ -21,9 +21,10 @@ const ACTIVATION_HELP: Localized = t!(
 // goes on the clipboard only with the copy switch. On macOS the paste needs Accessibility.
 const PASTE_HELP: Localized = if cfg!(target_os = "macos") {
   t!(
-    "On: the text is pasted where you were typing when you started to speak. What was on the \
-    clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't \
-    pasted.\n\nPasting needs the Accessibility permission, under Permissions."
+    "On: the text lands where you were typing when you started to speak. After a paste, what \
+    was on the clipboard comes back.\n\nIf you switched to another place meanwhile, the text \
+    isn't pasted.\n\nWavo types it with its input source, or pastes it with the Accessibility \
+    permission: both under Permissions."
   )
 } else {
   t!(
@@ -126,10 +127,12 @@ impl Wavo {
       }
     });
 
-    // Only an administrator can allow pasting on this Mac: Permissions says so; the switch stays.
+    // Only an administrator can allow pasting on this Mac, and no input method types: Permissions
+    // says so; the switch stays.
     let row =
       FormRow::new(marked(t!("Paste automatically"), Mark::Info(PASTE_HELP.as_str()), None));
-    ui.disabled(self.access.needs_admin).form_row(fs, row, |ui| {
+    let off = self.access.needs_admin && self.access.input_method.is_none();
+    ui.disabled(off).form_row(fs, row, |ui| {
       let mut on = self.settings.auto_paste;
       if ui.id("paste").toggle(&mut on, ()).changed {
         info!("settings: paste automatically {on}");

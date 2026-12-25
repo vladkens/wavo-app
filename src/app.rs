@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -718,10 +718,17 @@ fn enable_typing() {
   }
 
   with_window(Wavo::access_changed);
-  watch_typing(input_method::status(), 600);
+  let watch = WATCH_TYPING.fetch_add(1, Ordering::Relaxed) + 1;
+  watch_typing(watch, input_method::status(), 600);
 }
 
-fn watch_typing(was: Option<nimbo::input_method::Status>, left: u32) {
+/// The last Enable…'s watch: an earlier one stops.
+static WATCH_TYPING: AtomicU64 = AtomicU64::new(0);
+
+/// Until it is allowed and selected (nimbo selects it once allowed).
+fn watch_typing(watch: u64, was: Option<nimbo::input_method::Status>, left: u32) {
+  use nimbo::input_method::Status;
+
   proxy().after(Duration::from_secs(1), move |_| {
     let now = input_method::status();
     if now != was {
@@ -730,8 +737,9 @@ fn watch_typing(was: Option<nimbo::input_method::Status>, left: u32) {
       with_app(App::refresh);
     }
 
-    if now == Some(nimbo::input_method::Status::Disabled) && left > 0 {
-      watch_typing(now, left - 1);
+    let waits = matches!(now, Some(Status::Disabled | Status::Unselected));
+    if waits && left > 0 && WATCH_TYPING.load(Ordering::Relaxed) == watch {
+      watch_typing(watch, now, left - 1);
     }
   });
 }
