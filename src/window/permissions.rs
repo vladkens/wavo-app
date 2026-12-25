@@ -28,16 +28,16 @@ const NO_ADMIN: Localized =
 /// The input method's row, before the click: macOS's sheet warns that an input source can read
 /// what is typed, so this says first that Wavo's reads nothing.
 const TYPING_WHY: Localized = t!(
-  "Wavo types the text where you are. macOS warns that an input source can read what you type: \
-  Wavo’s reads nothing, it only types your dictation."
+  "Types your dictation where you are. macOS will warn that input sources can read what you \
+  type: Wavo’s reads nothing."
 );
 /// After Enable…, while macOS's sheet waits.
 const TYPING_ALLOW: Localized =
   t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
 /// Accessibility beside the input method: what it still does.
 const ACCESSIBILITY_WHY: Localized =
-  t!("Optional: for a single key as the shortcut, and a paste where typing can’t reach.");
-const ACCESSIBILITY_LONE: Localized = t!("Your shortcut is a single key, which needs it.");
+  t!("For a single-key shortcut like fn, and pasting where typing can’t reach.");
+const ACCESSIBILITY_LONE: Localized = t!("Needed for your shortcut, a single key.");
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const ACCESSIBILITY_STEPS: Localized =
   t!("Click +, add Wavo and choose “Override System Protections”.");
@@ -61,6 +61,8 @@ struct Row {
   ask: Option<Ask>,
   /// Wavo doesn't work without it: its button may stand out.
   needed: bool,
+  /// Said after its name: Wavo works without it.
+  optional: bool,
 }
 
 /// What a row's button does.
@@ -139,6 +141,7 @@ impl Wavo {
       done: a.microphone == Grant::Granted,
       ask: Some(Ask::Pane(Pane::Microphone, asks(a.microphone))),
       needed: true,
+      optional: false,
     }];
     if mac && let Some(im) = a.input_method {
       let why = match (self.asked_typing, im) {
@@ -153,6 +156,7 @@ impl Wavo {
         ask: Some(Ask::Typing),
         // Pasting does it already.
         needed: !a.accessibility,
+        optional: a.accessibility,
       });
     }
 
@@ -168,7 +172,8 @@ impl Wavo {
             (false, false) => (PASTE_STEPS.to_string(), ask),
           };
           let name = t!("Paste into other apps").to_string();
-          Row { id: "allow-paste", name, why, done: a.accessibility, ask, needed: true }
+          let done = a.accessibility;
+          Row { id: "allow-paste", name, why, done, ask, needed: true, optional: false }
         }
         Some(_) => {
           let why = if lone { ACCESSIBILITY_LONE } else { ACCESSIBILITY_WHY };
@@ -178,7 +183,8 @@ impl Wavo {
             (false, false) => (format!("{why} {ACCESSIBILITY_STEPS}"), ask),
           };
           let name = t!("Accessibility").to_string();
-          Row { id: "allow-paste", name, why, done: a.accessibility, ask, needed: lone }
+          let done = a.accessibility;
+          Row { id: "allow-paste", name, why, done, ask, needed: lone, optional: !lone }
         }
       });
       rows.push(Row {
@@ -188,19 +194,31 @@ impl Wavo {
         done: a.system_audio == Grant::Granted,
         ask: Some(Ask::Pane(Pane::SystemAudio, asks(a.system_audio))),
         needed: true,
+        optional: false,
       });
     }
 
-    for Row { id, name, why, done, ask, needed } in rows {
+    for Row { id, name, why, done, ask, needed, optional } in rows {
+      let waits = self.asked_typing && matches!(a.input_method, Some(InputMethod::Disabled));
       let step = match (done, ask) {
         (true, _) => Step::Done,
+        // macOS's sheet waits for the person.
+        (false, Some(Ask::Typing)) if waits => Step::Going(None),
         (false, Some(_)) => Step::Todo,
         // Not needed: nothing is wrong, though nothing here allows it.
         (false, None) if !needed => Step::Todo,
         (false, None) => Step::Blocked,
       };
+      // "Optional" first in the caption, on a line of its own: beside a long name it would cut it.
+      let caption = |ui: &mut Ui, s: TextStyle| {
+        if optional {
+          ui.text(t!("Optional"), s);
+        }
+
+        ui.text(&why, s);
+      };
       let row = FormRow::new(name.as_str()).tile(move |ui: &mut Ui, _: TextStyle| status(ui, step));
-      let row = if done { row } else { row.caption(why.as_str()) };
+      let row = if done { row } else { row.caption(caption) };
       ui.form_row(fs, row, |ui| {
         let t = ui.theme();
         if done {
@@ -208,7 +226,13 @@ impl Wavo {
           return;
         }
 
-        let Some(ask) = ask else { return };
+        let Some(ask) = ask else {
+          if !needed {
+            ui.text(t!("Not available"), TextStyle::new(t.font(), t.secondary()).nowrap());
+          }
+
+          return;
+        };
 
         // The first step needed stands out.
         let ui = if needed && std::mem::take(&mut first) {

@@ -90,9 +90,8 @@ const LONE_KEY_NOTE: Localized = t!(
   allow on this Mac. Use a combination like ⌥Space."
 );
 /// With the input method, which needs no Accessibility, a single key is the one thing that does.
-const LONE_KEY_ALLOW: Localized = t!(
-  "A single key needs Accessibility: allow it in Permissions, or use a combination like ⌥Space."
-);
+const LONE_KEY_ALLOW: Localized =
+  t!("A single key needs Accessibility, under Permissions, or use a combination like ⌥Space.");
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
   "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \

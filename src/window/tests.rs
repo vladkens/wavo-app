@@ -2650,7 +2650,8 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   let a11y = h.a11y();
   assert!(a11y.contains("Type into other apps"), "{a11y}");
-  assert!(a11y.contains("Optional: for a single key"), "{a11y}");
+  assert!(a11y.contains("For a single-key shortcut like fn"), "{a11y}");
+  assert!(a11y.contains("Optional"), "{a11y}");
   assert!(a11y.find("Type into other apps") < a11y.find("Accessibility"), "{a11y}");
   click(&mut h, Id::of("enable-typing"));
   assert_eq!(fake.log().typing, 1);
@@ -2674,9 +2675,9 @@ fn permissions_offer_typing_before_accessibility() {
     0,
   );
   h.frame();
-  assert!(h.a11y().contains("Your shortcut is a single key, which needs it."), "{}", h.a11y());
+  assert!(h.a11y().contains("Needed for your shortcut, a single key."), "{}", h.a11y());
   let note = h.text(Id::of("shortcut-note")).unwrap_or_default();
-  assert!(note.starts_with("A single key needs Accessibility: allow it in Permissions"), "{note}");
+  assert!(note.starts_with("A single key needs Accessibility, under Permissions"), "{note}");
 
   // Not an administrator: typing works without it, nothing to click.
   fake.log().access =
@@ -2686,6 +2687,7 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
   assert!(h.a11y().contains("Wavo types without it"), "{}", h.a11y());
+  assert!(h.a11y().contains("Not available"), "{}", h.a11y());
 }
 
 /// Permissions with the input method, at the window's narrowest: a first launch, Enable…
@@ -2744,7 +2746,8 @@ fn every_typing_state_renders() {
       h.wait(Duration::from_millis(400));
       sized(&mut h);
       if cfg!(target_os = "macos") {
-        assert!(h.a11y().contains("Type into other apps"), "{name}: {}", h.a11y());
+        let done = access.input_method == ready;
+        assert!(done || h.rect(Id::of("enable-typing")).is_some(), "{name}: {}", h.a11y());
       }
 
       if let Some(dir) = &dir {

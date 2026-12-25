@@ -249,6 +249,20 @@ tr = "bir toplantı kaydediliyor"
 uk = "триває запис зустрічі"
 zh-Hans = "正在录制会议"
 
+["A single key needs Accessibility, under Permissions, or use a combination like ⌥Space."]
+de = "Eine einzelne Taste braucht Bedienungshilfen, unter Berechtigungen – oder nutze eine Kombination wie ⌥Leertaste."
+es = "Una sola tecla necesita Accesibilidad, en Permisos, o usa una combinación como ⌥Espacio."
+fr = "Une seule touche nécessite l’Accessibilité, dans Autorisations, ou utilisez une combinaison comme ⌥Espace."
+it = "Un solo tasto richiede l’Accessibilità, in Permessi, oppure usa una combinazione come ⌥Spazio."
+ja = "単独のキーには「権限」のアクセシビリティが必要です。または ⌥Space のような組み合わせを使ってください。"
+ko = "단일 키에는 권한 탭의 손쉬운 사용이 필요합니다. 또는 ⌥Space 같은 조합을 사용하세요."
+pl = "Pojedynczy klawisz wymaga Dostępności, w Uprawnieniach, albo użyj kombinacji, np. ⌥Spacja."
+pt-BR = "Uma tecla sozinha precisa de Acessibilidade, em Permissões, ou use uma combinação como ⌥Espaço."
+ru = "Для одной клавиши нужен универсальный доступ, на вкладке «Разрешения», или выберите сочетание, например ⌥Пробел."
+tr = "Tek bir tuş, İzinler’deki Erişilebilirlik iznini gerektirir; ya da ⌥Boşluk gibi bir kombinasyon kullanın."
+uk = "Для однієї клавіші потрібен універсальний доступ, на вкладці «Дозволи», або виберіть поєднання, наприклад ⌥Пробіл."
+zh-Hans = "单个按键需要“权限”中的辅助功能，或使用 ⌥空格 这样的组合键。"
+
 ["A single key needs Accessibility, which only an administrator can allow on this Mac. Use a combination like ⌥Space."]
 de = "Eine einzelne Taste braucht die Bedienungshilfen, die auf diesem Mac nur ein Administrator erlauben kann. Nutze eine Kombination wie ⌥Space."
 es = "Una sola tecla necesita Accesibilidad, que en este Mac solo puede permitir un administrador. Usa una combinación como ⌥Espacio."
@@ -262,8 +276,6 @@ ru = "Для одной клавиши нужен универсальный д�
 tr = "Tek tuş için Erişilebilirlik izni gerekir ve bu Mac’te bunu yalnızca bir yönetici verebilir. ⌥Space gibi bir kombinasyon kullanın."
 uk = "Для однієї клавіші потрібен універсальний доступ, а дозволити його на цьому Mac може лише адміністратор. Використовуйте сполучення, наприклад ⌥Space."
 zh-Hans = "单个按键需要辅助功能权限，而在这台 Mac 上只有管理员可以允许。请使用组合键，如 ⌥Space。"
-
-["A single key needs Accessibility: allow it in Permissions, or use a combination like ⌥Space."]
 
 ["A star on GitHub helps others find it."]
 de = "Ein Stern auf GitHub hilft anderen, es zu finden."
@@ -280,6 +292,18 @@ uk = "Зірка на GitHub допомагає іншим його знайти
 zh-Hans = "在 GitHub 上点个星标，能让更多人发现它。"
 
 ["Accessibility"]
+de = "Bedienungshilfen"
+es = "Accesibilidad"
+fr = "Accessibilité"
+it = "Accessibilità"
+ja = "アクセシビリティ"
+ko = "손쉬운 사용"
+pl = "Dostępność"
+pt-BR = "Acessibilidade"
+ru = "Универсальный доступ"
+tr = "Erişilebilirlik"
+uk = "Універсальний доступ"
+zh-Hans = "辅助功能"
 
 ["Activation"]
 de = "Aktivierung"
@@ -592,8 +616,32 @@ uk = "дозвольте доступ до мікрофона для запис�
 zh-Hans = "请允许使用麦克风以录音"
 
 ["allow typing into other apps"]
+de = "Tippen in andere Apps erlauben"
+es = "permite escribir en otras apps"
+fr = "autorisez la saisie dans d’autres apps"
+it = "consenti di scrivere in altre app"
+ja = "ほかのアプリへの入力を許可してください"
+ko = "다른 앱에 입력하도록 허용하세요"
+pl = "zezwól na pisanie w innych aplikacjach"
+pt-BR = "permita digitar em outros apps"
+ru = "разрешите ввод в другие приложения"
+tr = "diğer uygulamalara yazmaya izin verin"
+uk = "дозвольте введення в інші програми"
+zh-Hans = "请允许输入到其他 App"
 
 ["Allow Typing into Other Apps…"]
+de = "Tippen in andere Apps erlauben…"
+es = "Permitir escribir en otras apps…"
+fr = "Autoriser la saisie dans d’autres apps…"
+it = "Consenti di scrivere in altre app…"
+ja = "ほかのアプリへの入力を許可…"
+ko = "다른 앱에 입력 허용…"
+pl = "Zezwól na pisanie w innych aplikacjach…"
+pt-BR = "Permitir digitar em outros apps…"
+ru = "Разрешить ввод в другие приложения…"
+tr = "Diğer Uygulamalara Yazmaya İzin Ver…"
+uk = "Дозволити введення в інші програми…"
+zh-Hans = "允许输入到其他 App…"
 
 ["Allow Wavo in System Settings › General › Login Items."]
 de = "Erlaube Wavo in Systemeinstellungen › Allgemein › Anmeldeobjekte."
@@ -1341,6 +1389,18 @@ uk = "Китайська"
 zh-Hans = "中文"
 
 ["Click +, add Wavo and choose “Override System Protections”."]
+de = "Klicke auf +, füge Wavo hinzu und wähle „Systemschutz außer Kraft setzen“."
+es = "Haz clic en +, añade Wavo y elige “Anular las protecciones del sistema”."
+fr = "Cliquez sur +, ajoutez Wavo et choisissez « Contourner les protections du système »."
+it = "Fai clic su +, aggiungi Wavo e scegli “Ignora le protezioni di sistema”."
+ja = "＋をクリックしてWavoを追加し、「システム保護を無効にする」を選んでください。"
+ko = "+를 클릭하고 Wavo를 추가한 다음 ‘시스템 보호 무시’를 선택하세요."
+pl = "Kliknij +, dodaj Wavo i wybierz „Pomiń zabezpieczenia systemu”."
+pt-BR = "Clique em +, adicione o Wavo e escolha “Ignorar as Proteções do Sistema”."
+ru = "Нажмите +, добавьте Wavo и выберите «Обойти защиту системы»."
+tr = "+ düğmesini tıklayın, Wavo’yu ekleyin ve “Sistem Korumalarını Geçersiz Kıl”ı seçin."
+uk = "Натисніть +, додайте Wavo і виберіть «Обійти захист системи»."
+zh-Hans = "点按 +，添加 Wavo，然后选择“覆盖系统保护”。"
 
 ["Click +, add Wavo and choose “Override System Protections”. Without it, the text isn't pasted."]
 de = "Klicke auf +, füge Wavo hinzu und wähle „Schutzfunktionen des Systems umgehen“. Ohne das wird der Text nicht eingesetzt."
@@ -1357,6 +1417,18 @@ uk = "Натисніть +, додайте Wavo й виберіть «Обхід
 zh-Hans = "点按“+”，添加 Wavo 并选择“覆盖系统保护”。未允许时，文本不会粘贴。"
 
 ["Click Allow in System Settings. Wavo’s input source reads nothing you type."]
+de = "Klicke in den Systemeinstellungen auf „Erlauben“. Wavos Eingabequelle liest nichts von dem, was du tippst."
+es = "Haz clic en Permitir en Ajustes del Sistema. La fuente de entrada de Wavo no lee nada de lo que escribes."
+fr = "Cliquez sur Autoriser dans Réglages Système. La source de saisie de Wavo ne lit rien de ce que vous tapez."
+it = "Fai clic su Consenti in Impostazioni di Sistema. La sorgente di input di Wavo non legge nulla di ciò che scrivi."
+ja = "システム設定で「許可」をクリックしてください。Wavoの入力ソースは入力内容を何も読み取りません。"
+ko = "시스템 설정에서 ‘허용’을 클릭하세요. Wavo의 입력 소스는 입력하는 내용을 전혀 읽지 않습니다."
+pl = "Kliknij Zezwól w Ustawieniach systemowych. Źródło wprowadzania Wavo nie czyta niczego, co piszesz."
+pt-BR = "Clique em Permitir nos Ajustes do Sistema. A fonte de entrada do Wavo não lê nada do que você digita."
+ru = "Нажмите «Разрешить» в Системных настройках. Источник ввода Wavo не читает ничего из того, что вы печатаете."
+tr = "Sistem Ayarları’nda İzin Ver’i tıklayın. Wavo’nun girdi kaynağı yazdıklarınızın hiçbirini okumaz."
+uk = "Натисніть «Дозволити» в Системних параметрах. Джерело введення Wavo не читає нічого з того, що ви друкуєте."
+zh-Hans = "在“系统设置”中点按“允许”。Wavo 的输入法不会读取你输入的任何内容。"
 
 # Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
 ["Click the field, hold {key} and speak."]
@@ -2529,6 +2601,18 @@ uk = "Мова кожного диктування — мова розкладк
 zh-Hans = "每次听写的语言，是听写结束时所用输入法的语言。\n\n它由下方为该语言选择的模型识别。\n\n说话时切换输入法，整段听写都会随之改变。"
 
 ["Enable…"]
+de = "Aktivieren…"
+es = "Activar…"
+fr = "Activer…"
+it = "Attiva…"
+ja = "有効にする…"
+ko = "활성화…"
+pl = "Włącz…"
+pt-BR = "Ativar…"
+ru = "Включить…"
+tr = "Etkinleştir…"
+uk = "Увімкнути…"
+zh-Hans = "启用…"
 
 ["engine crashed"]
 de = "Engine abgestürzt"
@@ -2838,6 +2922,20 @@ ru = "фокус сменился"
 tr = "odak değişti"
 uk = "фокус змінився"
 zh-Hans = "焦点已移动"
+
+["For a single-key shortcut like fn, and pasting where typing can’t reach."]
+de = "Für ein Kürzel aus einer einzelnen Taste wie fn und zum Einsetzen, wo Tippen nicht hinkommt."
+es = "Para un atajo de una sola tecla como fn, y para pegar donde no llega la escritura."
+fr = "Pour un raccourci d’une seule touche comme fn, et pour coller là où la saisie n’arrive pas."
+it = "Per una scorciatoia di un solo tasto come fn, e per incollare dove la scrittura non arriva."
+ja = "fn のような単独キーのショートカットと、入力が届かない場所へのペーストに使います。"
+ko = "fn 같은 단일 키 단축키와, 입력이 닿지 않는 곳에 붙여넣을 때 필요합니다."
+pl = "Do skrótu z jednego klawisza, np. fn, i do wklejania tam, gdzie pisanie nie dociera."
+pt-BR = "Para um atalho de uma só tecla, como fn, e para colar onde a digitação não chega."
+ru = "Для сочетания из одной клавиши, например fn, и для вставки там, куда ввод не доходит."
+tr = "fn gibi tek tuşlu bir kısayol ve yazmanın ulaşamadığı yerlere yapıştırmak için."
+uk = "Для скорочення з однієї клавіші, наприклад fn, і для вставлення там, куди введення не доходить."
+zh-Hans = "用于 fn 这类单键快捷键，以及在无法输入的地方粘贴。"
 
 ["For meetings. Without it, only your microphone is recorded."]
 de = "Für Meetings. Ohne das wird nur dein Mikrofon aufgenommen."
@@ -4248,6 +4346,20 @@ tr = "Ad"
 uk = "Ім’я"
 zh-Hans = "名字"
 
+["Needed for your shortcut, a single key."]
+de = "Nötig für dein Kürzel, eine einzelne Taste."
+es = "Necesario para tu atajo, una sola tecla."
+fr = "Nécessaire pour votre raccourci, une seule touche."
+it = "Necessario per la tua scorciatoia, un solo tasto."
+ja = "単独キーのショートカットに必要です。"
+ko = "단일 키인 단축키에 필요합니다."
+pl = "Potrzebne do twojego skrótu – jednego klawisza."
+pt-BR = "Necessário para o seu atalho, uma tecla sozinha."
+ru = "Нужен для вашего сочетания из одной клавиши."
+tr = "Tek tuşlu kısayolunuz için gerekli."
+uk = "Потрібен для вашого скорочення з однієї клавіші."
+zh-Hans = "你的快捷键是单个按键，需要此权限。"
+
 ["needs macOS 14.4"]
 de = "erfordert macOS 14.4"
 es = "requiere macOS 14.4"
@@ -4880,6 +4992,20 @@ tr = "henüz izin verilmedi"
 uk = "ще не дозволено"
 zh-Hans = "尚未允许"
 
+["Not available"]
+de = "Nicht verfügbar"
+es = "No disponible"
+fr = "Non disponible"
+it = "Non disponibile"
+ja = "利用不可"
+ko = "사용 불가"
+pl = "Niedostępne"
+pt-BR = "Indisponível"
+ru = "Недоступно"
+tr = "Kullanılamıyor"
+uk = "Недоступно"
+zh-Hans = "不可用"
+
 ["Not available while dictations are kept until Wavo quits"]
 de = "Nicht verfügbar, solange Diktate nur bis zum Beenden von Wavo bleiben"
 es = "No disponible mientras los dictados se conservan hasta salir de Wavo"
@@ -5119,6 +5245,18 @@ uk = "Увімкнено: текст вставляється туди, де в�
 zh-Hans = "打开：文本会粘贴到你开始说话时正在输入的位置。剪贴板随后恢复原有内容。\n\n如果其间你切换到了别处，文本不会粘贴。"
 
 ["On: the text lands where you were typing when you started to speak. After a paste, what was on the clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't pasted.\n\nWavo types it with its input source, or pastes it with the Accessibility permission: both under Permissions."]
+de = "Ein: Der Text landet dort, wo du beim Sprechbeginn geschrieben hast. Nach dem Einsetzen erhält die Zwischenablage ihren vorherigen Inhalt zurück.\n\nBist du inzwischen an eine andere Stelle gewechselt, wird der Text nicht eingesetzt.\n\nWavo tippt ihn mit seiner Eingabequelle oder setzt ihn mit der Berechtigung „Bedienungshilfen“ ein: beides unter Berechtigungen."
+es = "Activado: el texto llega donde escribías al empezar a hablar. Tras pegar, el portapapeles recupera lo que tenía.\n\nSi mientras tanto cambiaste a otro sitio, el texto no se pega.\n\nWavo lo escribe con su fuente de entrada o lo pega con el permiso de Accesibilidad: ambos en Permisos."
+fr = "Activé : le texte arrive là où vous écriviez quand vous avez commencé à parler. Après un collage, le presse-papiers retrouve son contenu.\n\nSi vous êtes passé ailleurs entre-temps, le texte n’est pas collé.\n\nWavo le tape avec sa source de saisie, ou le colle avec l’autorisation Accessibilité : les deux dans Autorisations."
+it = "Attivo: il testo arriva dove stavi scrivendo quando hai iniziato a parlare. Dopo un incolla, gli appunti tornano al contenuto precedente.\n\nSe nel frattempo sei passato altrove, il testo non viene incollato.\n\nWavo lo scrive con la sua sorgente di input o lo incolla con il permesso Accessibilità: entrambi in Permessi."
+ja = "オン：話し始めたときに入力していた場所にテキストが入ります。ペーストした場合、クリップボードは元の内容に戻ります。\n\nその間に別の場所に切り替えた場合、テキストはペーストされません。\n\nWavoは独自の入力ソースで入力するか、アクセシビリティの許可でペーストします。どちらも「権限」にあります。"
+ko = "켬: 말하기 시작할 때 입력하던 곳에 텍스트가 들어갑니다. 붙여넣은 뒤에는 클립보드가 이전 내용으로 돌아갑니다.\n\n그 사이 다른 곳으로 옮겼다면 텍스트는 붙여넣지 않습니다.\n\nWavo는 자체 입력 소스로 입력하거나 손쉬운 사용 권한으로 붙여넣습니다. 둘 다 권한 탭에 있습니다."
+pl = "Włączone: tekst trafia tam, gdzie był kursor na początku dyktowania. Po wklejeniu schowek odzyskuje poprzednią zawartość.\n\nJeśli w międzyczasie przejdziesz w inne miejsce, tekst nie jest wklejany.\n\nWavo wpisuje go własnym źródłem wprowadzania albo wkleja dzięki uprawnieniu Dostępność: oba w zakładce Uprawnienia."
+pt-BR = "Ligado: o texto vai para onde você estava digitando quando começou a falar. Depois de colar, a área de transferência recebe de volta o que tinha.\n\nSe você mudou para outro lugar nesse meio-tempo, o texto não é colado.\n\nO Wavo o digita com sua fonte de entrada ou o cola com a permissão de Acessibilidade: ambas em Permissões."
+ru = "Включено: текст попадает туда, где вы печатали, когда начали говорить. После вставки в буфер обмена возвращается то, что в нём было.\n\nЕсли за это время вы перешли в другое место, текст не вставляется.\n\nWavo печатает его своим источником ввода или вставляет с разрешением «Универсальный доступ»: оба на вкладке «Разрешения»."
+tr = "Açık: metin, konuşmaya başladığınızda yazdığınız yere gider. Yapıştırmadan sonra pano eski içeriğine döner.\n\nBu arada başka bir yere geçtiyseniz metin yapıştırılmaz.\n\nWavo metni kendi girdi kaynağıyla yazar ya da Erişilebilirlik izniyle yapıştırır: ikisi de İzinler’de."
+uk = "Увімкнено: текст потрапляє туди, де ви друкували, коли почали говорити. Після вставлення в буфер обміну повертається те, що в ньому було.\n\nЯкщо тим часом ви перейшли в інше місце, текст не вставляється.\n\nWavo друкує його своїм джерелом введення або вставляє з дозволом «Універсальний доступ»: обидва на вкладці «Дозволи»."
+zh-Hans = "打开：文本会进入你开始说话时正在输入的位置。粘贴后，剪贴板会恢复原有内容。\n\n如果其间你切换到了别处，文本不会粘贴。\n\nWavo 用自己的输入法输入文本，或凭辅助功能权限粘贴：两者都在“权限”中。"
 
 ["Once the call’s app has neither used the microphone nor played sound for 20 s, the recording stops 15 s later, also when you started it yourself: Keep Recording keeps it going.\n\nA mute doesn’t end the call, as its app still plays sound. Other sound from it, like a video in the same browser, keeps the call going too."]
 de = "Hat die App des Anrufs 20 s lang weder das Mikrofon genutzt noch Ton abgespielt, stoppt die Aufnahme 15 s später, auch wenn du sie selbst gestartet hast: „Weiter aufnehmen“ setzt sie fort.\n\nStummschalten beendet den Anruf nicht, denn seine App spielt weiter Ton ab. Anderer Ton von ihr, etwa ein Video im selben Browser, hält den Anruf ebenfalls am Laufen."
@@ -5149,6 +5287,18 @@ uk = "Лише Bluetooth-мікрофон: звук буде гіршим"
 zh-Hans = "只有蓝牙麦克风：音质较差"
 
 ["Only an administrator can allow it on this Mac. Wavo types without it."]
+de = "Nur ein Administrator kann das auf diesem Mac erlauben. Wavo tippt auch ohne."
+es = "Solo un administrador puede permitirlo en este Mac. Wavo escribe sin él."
+fr = "Seul un administrateur peut l’autoriser sur ce Mac. Wavo tape sans."
+it = "Solo un amministratore può consentirlo su questo Mac. Wavo scrive anche senza."
+ja = "このMacでは管理者しか許可できません。Wavoはなくても入力できます。"
+ko = "이 Mac에서는 관리자만 허용할 수 있습니다. Wavo는 없어도 입력합니다."
+pl = "Na tym Macu może na to zezwolić tylko administrator. Wavo pisze i bez tego."
+pt-BR = "Só um administrador pode permitir isso neste Mac. O Wavo digita sem isso."
+ru = "На этом Mac разрешить может только администратор. Wavo печатает и без него."
+tr = "Bu Mac’te yalnızca bir yönetici izin verebilir. Wavo onsuz da yazar."
+uk = "На цьому Mac дозволити може лише адміністратор. Wavo друкує і без нього."
+zh-Hans = "在这台 Mac 上只有管理员能允许。Wavo 不需要它也能输入。"
 
 ["Only an administrator can allow it on this Mac: the text isn't pasted."]
 de = "Nur ein Administrator kann das auf diesem Mac erlauben: Der Text wird nicht eingesetzt."
@@ -5220,7 +5370,19 @@ tr = "{name} penceresini aç"
 uk = "Відкрити {name}"
 zh-Hans = "打开 {name}"
 
-["Optional: for a single key as the shortcut, and a paste where typing can’t reach."]
+["Optional"]
+de = "Optional"
+es = "Opcional"
+fr = "Facultatif"
+it = "Facoltativo"
+ja = "任意"
+ko = "선택 사항"
+pl = "Opcjonalne"
+pt-BR = "Opcional"
+ru = "Необязательно"
+tr = "İsteğe bağlı"
+uk = "Необов’язково"
+zh-Hans = "可选"
 
 ["Other models"]
 de = "Andere Modelle"
@@ -7332,6 +7494,32 @@ uk = "Увімкніть Wavo в Диспетчері завдань › Про�
 zh-Hans = "请在任务管理器 › 启动应用中启用 Wavo。"
 
 ["Type into other apps"]
+de = "In andere Apps tippen"
+es = "Escribir en otras apps"
+fr = "Saisir dans d’autres apps"
+it = "Scrivi in altre app"
+ja = "ほかのアプリに入力"
+ko = "다른 앱에 입력"
+pl = "Pisanie w innych aplikacjach"
+pt-BR = "Digitar em outros apps"
+ru = "Ввод в другие приложения"
+tr = "Diğer uygulamalara yaz"
+uk = "Введення в інші програми"
+zh-Hans = "输入到其他 App"
+
+["Types your dictation where you are. macOS will warn that input sources can read what you type: Wavo’s reads nothing."]
+de = "Tippt dein Diktat dort, wo du bist. macOS warnt, dass Eingabequellen mitlesen können, was du tippst: Wavos liest nichts."
+es = "Escribe tu dictado donde estés. macOS avisará de que las fuentes de entrada pueden leer lo que escribes: la de Wavo no lee nada."
+fr = "Tape votre dictée là où vous êtes. macOS avertira que les sources de saisie peuvent lire ce que vous tapez : celle de Wavo ne lit rien."
+it = "Scrive la tua dettatura dove sei. macOS avviserà che le sorgenti di input possono leggere ciò che scrivi: quella di Wavo non legge nulla."
+ja = "今いる場所に音声入力のテキストを入力します。macOSは入力ソースが入力内容を読み取れると警告しますが、Wavoの入力ソースは何も読み取りません。"
+ko = "지금 있는 곳에 받아쓴 텍스트를 입력합니다. macOS는 입력 소스가 입력 내용을 읽을 수 있다고 경고하지만, Wavo의 입력 소스는 아무것도 읽지 않습니다."
+pl = "Wpisuje dyktowany tekst tam, gdzie jesteś. macOS ostrzeże, że źródła wprowadzania mogą czytać to, co piszesz: źródło Wavo nie czyta niczego."
+pt-BR = "Digita o seu ditado onde você estiver. O macOS vai avisar que fontes de entrada podem ler o que você digita: a do Wavo não lê nada."
+ru = "Печатает вашу диктовку там, где вы находитесь. macOS предупредит, что источники ввода могут читать то, что вы печатаете: источник Wavo не читает ничего."
+tr = "Dikte ettiğinizi bulunduğunuz yere yazar. macOS, girdi kaynaklarının yazdıklarınızı okuyabileceği konusunda uyaracak: Wavo’nunki hiçbir şey okumaz."
+uk = "Друкує вашу диктовку там, де ви є. macOS попередить, що джерела введення можуть читати те, що ви друкуєте: джерело Wavo не читає нічого."
+zh-Hans = "把你的听写输入到当前位置。macOS 会提示输入法可以读取你输入的内容：Wavo 的输入法什么也不读取。"
 
 ["Ukrainian"]
 de = "Ukrainisch"
@@ -7697,8 +7885,6 @@ tr = "Wavo önce her dosyanın başlığını okur ve yalnızca seçtiğiniz dos
 uk = "Спершу Wavo читає заголовок кожного файлу, а завантажує лише вибраний."
 zh-Hans = "Wavo 会先读取每个文件的文件头，只下载你选择的那个。"
 
-["Wavo types the text where you are. macOS warns that an input source can read what you type:   Wavo’s reads nothing, it only types your dictation."]
-
 ["Wavo’s icon in the system tray"]
 de = "Wavos Symbol im Infobereich"
 es = "el icono de Wavo en la bandeja del sistema"
@@ -7937,8 +8123,6 @@ ru = "Ваш микрофон был на паузе"
 tr = "Mikrofonunuz duraklatılmıştı"
 uk = "Ваш мікрофон був на паузі"
 zh-Hans = "你的麦克风已暂停"
-
-["Your shortcut is a single key, which needs it."]
 
 ["Your system asks once. Without it, the text isn't pasted."]
 de = "Dein System fragt einmal. Ohne das wird der Text nicht eingesetzt."
