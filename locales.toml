@@ -5230,19 +5230,19 @@ tr = "Açık: metin, konuşmaya başladığınızda yazdığınız yere yapışt
 uk = "Увімкнено: текст вставляється туди, де ви друкували, коли почали говорити. У буфер обміну повертається те, що в ньому було.\n\nЯкщо тим часом ви перейшли в інше місце, текст не вставляється."
 zh-Hans = "打开：文本会粘贴到你开始说话时正在输入的位置。剪贴板随后恢复原有内容。\n\n如果其间你切换到了别处，文本不会粘贴。"
 
-["On: the text lands where you were typing when you started to speak. After a paste, what was on the clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't pasted.\n\nWavo types it with its input source, or pastes it with the Accessibility permission: both under Permissions."]
-de = "Ein: Der Text landet dort, wo du beim Sprechbeginn geschrieben hast. Nach dem Einsetzen erhält die Zwischenablage ihren vorherigen Inhalt zurück.\n\nBist du inzwischen an eine andere Stelle gewechselt, wird der Text nicht eingesetzt.\n\nWavo tippt ihn mit seiner Eingabequelle oder setzt ihn mit der Berechtigung „Bedienungshilfen“ ein: beides unter Berechtigungen."
-es = "Activado: el texto llega donde escribías al empezar a hablar. Tras pegar, el portapapeles recupera lo que tenía.\n\nSi mientras tanto cambiaste a otro sitio, el texto no se pega.\n\nWavo lo escribe con su fuente de entrada o lo pega con el permiso de Accesibilidad: ambos en Permisos."
-fr = "Activé : le texte arrive là où vous écriviez quand vous avez commencé à parler. Après un collage, le presse-papiers retrouve son contenu.\n\nSi vous êtes passé ailleurs entre-temps, le texte n’est pas collé.\n\nWavo le tape avec sa source de saisie, ou le colle avec l’autorisation Accessibilité : les deux dans Autorisations."
-it = "Attivo: il testo arriva dove stavi scrivendo quando hai iniziato a parlare. Dopo un incolla, gli appunti tornano al contenuto precedente.\n\nSe nel frattempo sei passato altrove, il testo non viene incollato.\n\nWavo lo scrive con la sua sorgente di input o lo incolla con il permesso Accessibilità: entrambi in Permessi."
-ja = "オン：話し始めたときに入力していた場所にテキストが入ります。ペーストした場合、クリップボードは元の内容に戻ります。\n\nその間に別の場所に切り替えた場合、テキストはペーストされません。\n\nWavoは独自の入力ソースで入力するか、アクセシビリティの許可でペーストします。どちらも「権限」にあります。"
-ko = "켬: 말하기 시작할 때 입력하던 곳에 텍스트가 들어갑니다. 붙여넣은 뒤에는 클립보드가 이전 내용으로 돌아갑니다.\n\n그 사이 다른 곳으로 옮겼다면 텍스트는 붙여넣지 않습니다.\n\nWavo는 자체 입력 소스로 입력하거나 손쉬운 사용 권한으로 붙여넣습니다. 둘 다 권한 탭에 있습니다."
-pl = "Włączone: tekst trafia tam, gdzie był kursor na początku dyktowania. Po wklejeniu schowek odzyskuje poprzednią zawartość.\n\nJeśli w międzyczasie przejdziesz w inne miejsce, tekst nie jest wklejany.\n\nWavo wpisuje go własnym źródłem wprowadzania albo wkleja dzięki uprawnieniu Dostępność: oba w zakładce Uprawnienia."
-pt-BR = "Ligado: o texto vai para onde você estava digitando quando começou a falar. Depois de colar, a área de transferência recebe de volta o que tinha.\n\nSe você mudou para outro lugar nesse meio-tempo, o texto não é colado.\n\nO Wavo o digita com sua fonte de entrada ou o cola com a permissão de Acessibilidade: ambas em Permissões."
-ru = "Включено: текст попадает туда, где вы печатали, когда начали говорить. После вставки в буфер обмена возвращается то, что в нём было.\n\nЕсли за это время вы перешли в другое место, текст не вставляется.\n\nWavo печатает его своим источником ввода или вставляет с разрешением «Универсальный доступ»: оба на вкладке «Разрешения»."
-tr = "Açık: metin, konuşmaya başladığınızda yazdığınız yere gider. Yapıştırmadan sonra pano eski içeriğine döner.\n\nBu arada başka bir yere geçtiyseniz metin yapıştırılmaz.\n\nWavo metni kendi girdi kaynağıyla yazar ya da Erişilebilirlik izniyle yapıştırır: ikisi de İzinler’de."
-uk = "Увімкнено: текст потрапляє туди, де ви друкували, коли почали говорити. Після вставлення в буфер обміну повертається те, що в ньому було.\n\nЯкщо тим часом ви перейшли в інше місце, текст не вставляється.\n\nWavo друкує його своїм джерелом введення або вставляє з дозволом «Універсальний доступ»: обидва на вкладці «Дозволи»."
-zh-Hans = "打开：文本会进入你开始说话时正在输入的位置。粘贴后，剪贴板会恢复原有内容。\n\n如果其间你切换到了别处，文本不会粘贴。\n\nWavo 用自己的输入法输入文本，或凭辅助功能权限粘贴：两者都在“权限”中。"
+["On: the text lands where you were typing when you started to speak. After a paste, what was on the clipboard comes back.\n\nIf you switched to another place meanwhile, the text isn't pasted."]
+de = "Ein: Der Text landet dort, wo du beim Sprechbeginn geschrieben hast. Nach dem Einsetzen erhält die Zwischenablage ihren vorherigen Inhalt zurück.\n\nBist du inzwischen an eine andere Stelle gewechselt, wird der Text nicht eingesetzt."
+es = "Activado: el texto llega donde escribías al empezar a hablar. Tras pegar, el portapapeles recupera lo que tenía.\n\nSi mientras tanto cambiaste a otro sitio, el texto no se pega."
+fr = "Activé : le texte arrive là où vous écriviez quand vous avez commencé à parler. Après un collage, le presse-papiers retrouve son contenu.\n\nSi vous êtes passé ailleurs entre-temps, le texte n’est pas collé."
+it = "Attivo: il testo arriva dove stavi scrivendo quando hai iniziato a parlare. Dopo un incolla, gli appunti tornano al contenuto precedente.\n\nSe nel frattempo sei passato altrove, il testo non viene incollato."
+ja = "オン：話し始めたときに入力していた場所にテキストが入ります。ペーストした場合、クリップボードは元の内容に戻ります。\n\nその間に別の場所に切り替えた場合、テキストはペーストされません。"
+ko = "켬: 말하기 시작할 때 입력하던 곳에 텍스트가 들어갑니다. 붙여넣은 뒤에는 클립보드가 이전 내용으로 돌아갑니다.\n\n그 사이 다른 곳으로 옮겼다면 텍스트는 붙여넣지 않습니다."
+pl = "Włączone: tekst trafia tam, gdzie był kursor na początku dyktowania. Po wklejeniu schowek odzyskuje poprzednią zawartość.\n\nJeśli w międzyczasie przejdziesz w inne miejsce, tekst nie jest wklejany."
+pt-BR = "Ligado: o texto vai para onde você estava digitando quando começou a falar. Depois de colar, a área de transferência recebe de volta o que tinha.\n\nSe você mudou para outro lugar nesse meio-tempo, o texto não é colado."
+ru = "Включено: текст попадает туда, где вы печатали, когда начали говорить. После вставки в буфер обмена возвращается то, что в нём было.\n\nЕсли за это время вы перешли в другое место, текст не вставляется."
+tr = "Açık: metin, konuşmaya başladığınızda yazdığınız yere gider. Yapıştırmadan sonra pano eski içeriğine döner.\n\nBu arada başka bir yere geçtiyseniz metin yapıştırılmaz."
+uk = "Увімкнено: текст потрапляє туди, де ви друкували, коли почали говорити. Після вставлення в буфер обміну повертається те, що в ньому було.\n\nЯкщо тим часом ви перейшли в інше місце, текст не вставляється."
+zh-Hans = "打开：文本会进入你开始说话时正在输入的位置。粘贴后，剪贴板会恢复原有内容。\n\n如果其间你切换到了别处，文本不会粘贴。"
 
 ["Once the call’s app has neither used the microphone nor played sound for 20 s, the recording stops 15 s later, also when you started it yourself: Keep Recording keeps it going.\n\nA mute doesn’t end the call, as its app still plays sound. Other sound from it, like a video in the same browser, keeps the call going too."]
 de = "Hat die App des Anrufs 20 s lang weder das Mikrofon genutzt noch Ton abgespielt, stoppt die Aufnahme 15 s später, auch wenn du sie selbst gestartet hast: „Weiter aufnehmen“ setzt sie fort.\n\nStummschalten beendet den Anruf nicht, denn seine App spielt weiter Ton ab. Anderer Ton von ihr, etwa ein Video im selben Browser, hält den Anruf ebenfalls am Laufen."
@@ -7226,6 +7226,20 @@ ru = "Тибетский"
 tr = "Tibetçe"
 uk = "Тибетська"
 zh-Hans = "藏语"
+
+["To paste where Wavo couldn’t type."]
+de = "Zum Einsetzen, wo Wavo nicht tippen konnte."
+es = "Para pegar donde Wavo no pudo escribir."
+fr = "Pour coller là où Wavo n’a pas pu taper."
+it = "Per incollare dove Wavo non è riuscito a scrivere."
+ja = "Wavoが入力できなかった場所にペーストするために使います。"
+ko = "Wavo가 입력하지 못한 곳에 붙여넣을 때 필요합니다."
+pl = "Do wklejania tam, gdzie Wavo nie udało się pisać."
+pt-BR = "Para colar onde o Wavo não conseguiu digitar."
+ru = "Чтобы вставлять туда, куда Wavo не смог напечатать."
+tr = "Wavo’nun yazamadığı yerlere yapıştırmak için."
+uk = "Щоб вставляти туди, куди Wavo не зміг надрукувати."
+zh-Hans = "用于在 Wavo 无法输入的地方粘贴。"
 
 ["Today"]
 de = "Heute"

@@ -32,8 +32,9 @@ const TYPING_WHY: Localized =
 /// After Enable…, while macOS's sheet waits.
 const TYPING_ALLOW: Localized =
   t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
-/// Accessibility beside the input method.
+/// Accessibility beside the input method: for a single key, or after typing missed a field.
 const ACCESSIBILITY_LONE: Localized = t!("Needed for your shortcut, a single key.");
+const ACCESSIBILITY_UNTYPED: Localized = t!("To paste where Wavo couldn’t type.");
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const ACCESSIBILITY_STEPS: Localized =
   t!("Click +, add Wavo and choose “Override System Protections”.");
@@ -117,8 +118,8 @@ impl Wavo {
   /// The microphone, typing (Wavo's input method), pasting (Accessibility) and the other side of
   /// calls (System Audio) on macOS: Allowed, or Allow… while the system can still ask, else Open
   /// Settings…, its pane; Enable… for typing. Only what the person needs now: Accessibility beside
-  /// the input method for a single key as the shortcut, or allowed before; System Audio once a
-  /// meeting asked for it. A Mac account that isn't an
+  /// the input method for a single key as the shortcut, after typing missed a field, or allowed
+  /// before; System Audio once a meeting asked for it. A Mac account that isn't an
   /// administrator can't allow Accessibility, and the row says so.
   fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let a = self.access;
@@ -156,7 +157,7 @@ impl Wavo {
       let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
       let paste = match a.input_method {
         // Wavo types without it: a row only for who needs or gave it.
-        Some(_) if !lone && !a.accessibility => None,
+        Some(_) if !lone && !a.untyped && !a.accessibility => None,
         None => {
           let (why, ask) = match (a.needs_admin, prompts) {
             (true, _) => (NO_ADMIN.to_string(), None),
@@ -168,7 +169,7 @@ impl Wavo {
           Some(Row { id: "allow-paste", name, why, done, ask, needed: true })
         }
         Some(_) => {
-          let why = ACCESSIBILITY_LONE;
+          let why = if lone { ACCESSIBILITY_LONE } else { ACCESSIBILITY_UNTYPED };
           let (why, ask) = match (a.needs_admin, prompts) {
             (true, _) => (NO_ADMIN_TYPING.to_string(), None),
             (false, true) => (why.to_string(), ask),

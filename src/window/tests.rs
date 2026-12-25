@@ -89,6 +89,7 @@ impl Shell for Fake {
       system_audio: Grant::Granted,
       secure_input: false,
       clipboard_unread: false,
+      untyped: false,
     };
     self.log().access.unwrap_or(all)
   }
@@ -2546,6 +2547,7 @@ fn permissions_ask_for_what_is_missing() {
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
+    untyped: false,
   };
   fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
@@ -2653,6 +2655,7 @@ fn permissions_offer_typing_before_accessibility() {
     system_audio: Grant::Granted,
     secure_input: false,
     clipboard_unread: false,
+    untyped: false,
   };
   fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
@@ -2696,6 +2699,15 @@ fn permissions_offer_typing_before_accessibility() {
   assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
   assert!(h.a11y().contains("Wavo types without it"), "{}", h.a11y());
 
+  // Typing missed a field: pasting needs it, whatever the shortcut.
+  fake.log().access =
+    Some(Access { untyped: true, input_method: Some(InputMethod::Ready), ..none });
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.app_mut().refresh();
+  h.frame();
+  assert!(h.a11y().contains("To paste where Wavo couldn’t type."), "{}", h.a11y());
+  assert!(h.rect(Id::of("allow-paste")).is_some());
+
   // Allowed before: it says so, whatever the shortcut.
   fake.log().access = Some(Access { accessibility: true, ..none });
   h.app_mut().update(&Settings::default(), &Status::default(), 0);
@@ -2720,6 +2732,7 @@ fn every_typing_state_renders() {
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
+    untyped: false,
   };
   let ready = Some(InputMethod::Ready);
   let states = [
@@ -2842,6 +2855,7 @@ fn every_page_renders() {
       system_audio: Grant::NotDetermined,
       secure_input: false,
       clipboard_unread: false,
+      untyped: false,
     });
     let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4e6) };
     fake.log().states.insert("parakeet-ultra", running);
@@ -2865,6 +2879,7 @@ fn every_page_renders() {
       system_audio: Grant::Granted,
       secure_input: false,
       clipboard_unread: false,
+      untyped: false,
     });
     fake.log().no_tray = Some("no StatusNotifierItem host".into());
     let settings = Settings { hotkey: "fn".into(), ..Settings::default() };

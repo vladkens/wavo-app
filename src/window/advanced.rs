@@ -23,8 +23,7 @@ const PASTE_HELP: Localized = if cfg!(target_os = "macos") {
   t!(
     "On: the text lands where you were typing when you started to speak. After a paste, what \
     was on the clipboard comes back.\n\nIf you switched to another place meanwhile, the text \
-    isn't pasted.\n\nWavo types it with its input source, or pastes it with the Accessibility \
-    permission: both under Permissions."
+    isn't pasted."
   )
 } else {
   t!(

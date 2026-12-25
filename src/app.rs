@@ -69,6 +69,8 @@ thread_local! {
 static PROXY: OnceLock<Proxy> = OnceLock::new();
 // Accessibility's prompt showed in this run: Allow opens System Settings from then on.
 static ASKED_ACCESSIBILITY: AtomicBool = AtomicBool::new(false);
+/// Typing could not reach a field, and nothing could paste ([window::Access::untyped]).
+static UNTYPED: AtomicBool = AtomicBool::new(false);
 
 fn proxy() -> &'static Proxy {
   PROXY.get().unwrap()
@@ -1677,6 +1679,7 @@ impl window::Shell for AppShell {
       system_audio: permissions::system_audio(),
       secure_input: permissions::secure_input(),
       clipboard_unread: !SystemClipboard.readable(),
+      untyped: UNTYPED.load(Ordering::Relaxed),
     }
   }
 
@@ -1917,6 +1920,10 @@ impl TextOutput for GuiOutput {
     };
     // Without Accessibility no paste either: why typing failed, or where to turn it on.
     if input_method::bundled().is_some() && !permissions::accessibility() {
+      if why.is_some() {
+        UNTYPED.store(true, Ordering::Relaxed);
+      }
+
       let off = "typing into other apps is off: turn it on in Settings › Permissions";
       return Err(NotPasted::Failed(why.unwrap_or_else(|| off.into())));
     }
