@@ -27,16 +27,12 @@ const NO_ADMIN: Localized =
   t!("Only an administrator can allow it on this Mac: the text isn't pasted.");
 /// The input method's row, before the click: macOS's sheet warns that an input source can read
 /// what is typed, so this says first that Wavo's reads nothing.
-const TYPING_WHY: Localized = t!(
-  "Types your dictation where you are. macOS will warn that input sources can read what you \
-  type: Wavo’s reads nothing."
-);
+const TYPING_WHY: Localized =
+  t!("macOS will warn that Wavo could read what you type. It doesn’t: it only adds your text.");
 /// After Enable…, while macOS's sheet waits.
 const TYPING_ALLOW: Localized =
   t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
-/// Accessibility beside the input method: what it still does.
-const ACCESSIBILITY_WHY: Localized =
-  t!("For a single-key shortcut like fn, and pasting where typing can’t reach.");
+/// Accessibility beside the input method.
 const ACCESSIBILITY_LONE: Localized = t!("Needed for your shortcut, a single key.");
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const ACCESSIBILITY_STEPS: Localized =
@@ -61,8 +57,6 @@ struct Row {
   ask: Option<Ask>,
   /// Wavo doesn't work without it: its button may stand out.
   needed: bool,
-  /// Said after its name: Wavo works without it.
-  optional: bool,
 }
 
 /// What a row's button does.
@@ -107,10 +101,7 @@ impl Wavo {
     let fill = Style::new().w(grow()).h(grow());
     ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, fill, |ui| {
       ui.col(page, |ui| {
-        let intro = t!(
-          "Hold a key, speak, let go — the text lands where you type.\nWavo needs these to work. \
-          Come back here if something stops."
-        );
+        let intro = t!("Hold a key, speak, let go — the text lands where you type.");
         let s = TextStyle::new(t.font(), t.secondary()).line_h(18.0);
         ui.col(Style::new().w(grow()).pads([0.0, 2.0, 8.0, 2.0]), |ui| ui.text(intro, s));
         ui.form_section(&fs, "", |ui| {
@@ -125,8 +116,9 @@ impl Wavo {
 
   /// The microphone, typing (Wavo's input method), pasting (Accessibility) and the other side of
   /// calls (System Audio) on macOS: Allowed, or Allow… while the system can still ask, else Open
-  /// Settings…, its pane; Enable… for typing. Where the input method types, Accessibility is
-  /// optional: needed only for a single key as the shortcut. A Mac account that isn't an
+  /// Settings…, its pane; Enable… for typing. Only what the person needs now: Accessibility beside
+  /// the input method for a single key as the shortcut, or allowed before; System Audio once a
+  /// meeting asked for it. A Mac account that isn't an
   /// administrator can't allow Accessibility, and the row says so.
   fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let a = self.access;
@@ -141,7 +133,6 @@ impl Wavo {
       done: a.microphone == Grant::Granted,
       ask: Some(Ask::Pane(Pane::Microphone, asks(a.microphone))),
       needed: true,
-      optional: false,
     }];
     if mac && let Some(im) = a.input_method {
       let why = match (self.asked_typing, im) {
@@ -156,7 +147,6 @@ impl Wavo {
         ask: Some(Ask::Typing),
         // Pasting does it already.
         needed: !a.accessibility,
-        optional: a.accessibility,
       });
     }
 
@@ -164,7 +154,9 @@ impl Wavo {
       let prompts = permissions::accessibility_prompts();
       let ask = Some(Ask::Pane(Pane::Accessibility, prompts));
       let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
-      rows.push(match a.input_method {
+      let paste = match a.input_method {
+        // Wavo types without it: a row only for who needs or gave it.
+        Some(_) if !lone && !a.accessibility => None,
         None => {
           let (why, ask) = match (a.needs_admin, prompts) {
             (true, _) => (NO_ADMIN.to_string(), None),
@@ -173,10 +165,10 @@ impl Wavo {
           };
           let name = t!("Paste into other apps").to_string();
           let done = a.accessibility;
-          Row { id: "allow-paste", name, why, done, ask, needed: true, optional: false }
+          Some(Row { id: "allow-paste", name, why, done, ask, needed: true })
         }
         Some(_) => {
-          let why = if lone { ACCESSIBILITY_LONE } else { ACCESSIBILITY_WHY };
+          let why = ACCESSIBILITY_LONE;
           let (why, ask) = match (a.needs_admin, prompts) {
             (true, _) => (NO_ADMIN_TYPING.to_string(), None),
             (false, true) => (why.to_string(), ask),
@@ -184,9 +176,14 @@ impl Wavo {
           };
           let name = t!("Accessibility").to_string();
           let done = a.accessibility;
-          Row { id: "allow-paste", name, why, done, ask, needed: lone, optional: !lone }
+          Some(Row { id: "allow-paste", name, why, done, ask, needed: true })
         }
-      });
+      };
+      rows.extend(paste);
+    }
+
+    // The first meeting asks for it; here once answered.
+    if mac && a.system_audio != Grant::NotDetermined {
       rows.push(Row {
         id: "allow-system-audio",
         name: t!("Hear the other side of calls").to_string(),
@@ -194,31 +191,20 @@ impl Wavo {
         done: a.system_audio == Grant::Granted,
         ask: Some(Ask::Pane(Pane::SystemAudio, asks(a.system_audio))),
         needed: true,
-        optional: false,
       });
     }
 
-    for Row { id, name, why, done, ask, needed, optional } in rows {
+    for Row { id, name, why, done, ask, needed } in rows {
       let waits = self.asked_typing && matches!(a.input_method, Some(InputMethod::Disabled));
       let step = match (done, ask) {
         (true, _) => Step::Done,
         // macOS's sheet waits for the person.
         (false, Some(Ask::Typing)) if waits => Step::Going(None),
         (false, Some(_)) => Step::Todo,
-        // Not needed: nothing is wrong, though nothing here allows it.
-        (false, None) if !needed => Step::Todo,
         (false, None) => Step::Blocked,
       };
-      // "Optional" first in the caption, on a line of its own: beside a long name it would cut it.
-      let caption = |ui: &mut Ui, s: TextStyle| {
-        if optional {
-          ui.text(t!("Optional"), s);
-        }
-
-        ui.text(&why, s);
-      };
       let row = FormRow::new(name.as_str()).tile(move |ui: &mut Ui, _: TextStyle| status(ui, step));
-      let row = if done { row } else { row.caption(caption) };
+      let row = if done { row } else { row.caption(why.as_str()) };
       ui.form_row(fs, row, |ui| {
         let t = ui.theme();
         if done {
@@ -226,13 +212,7 @@ impl Wavo {
           return;
         }
 
-        let Some(ask) = ask else {
-          if !needed {
-            ui.text(t!("Not available"), TextStyle::new(t.font(), t.secondary()).nowrap());
-          }
-
-          return;
-        };
+        let Some(ask) = ask else { return };
 
         // The first step needed stands out.
         let ui = if needed && std::mem::take(&mut first) {
@@ -321,7 +301,7 @@ impl Wavo {
       let line = move |ui: &mut Ui, s: TextStyle| {
         let line = Style::new().w(grow()).gap(10.0).pads([4.0, 0.0, 0.0, 0.0]);
         ui.row(line.align(Align::Start, Align::Center), |ui| {
-          ui.frame(px(200.0), None).progress(*k);
+          ui.frame(px(90.0), None).progress(*k);
           ui.text(text, s.line_limit(1));
         });
       };

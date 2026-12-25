@@ -2532,7 +2532,8 @@ fn a_long_meeting_scrolls_in_view_only() {
 }
 
 /// At first launch Permissions asks for what is missing: a click on Allow… asks the system, Open
-/// Settings… once the system won't ask again; System Audio and pasting too, on macOS.
+/// Settings… once the system won't ask again; pasting too, on macOS, and System Audio once a
+/// meeting asked for it.
 #[test]
 fn permissions_ask_for_what_is_missing() {
   let home = Home::new("window-permissions", &[]);
@@ -2556,8 +2557,8 @@ fn permissions_ask_for_what_is_missing() {
   let mut allowed = vec![Pane::Microphone];
   if cfg!(target_os = "macos") {
     click(&mut h, Id::of("allow-paste"));
-    click(&mut h, Id::of("allow-system-audio"));
-    allowed.extend([Pane::Accessibility, Pane::SystemAudio]);
+    allowed.push(Pane::Accessibility);
+    assert!(h.rect(Id::of("allow-system-audio")).is_none(), "the first meeting asks");
   }
 
   assert_eq!(fake.log().allowed, allowed);
@@ -2565,10 +2566,12 @@ fn permissions_ask_for_what_is_missing() {
   assert_eq!(fake.log().downloads.len(), 1, "the recommended model");
 
   // Said no to: the system's pane.
-  fake.log().access = Some(Access { microphone: Grant::Denied, ..none });
+  fake.log().access =
+    Some(Access { microphone: Grant::Denied, system_audio: Grant::Denied, ..none });
   h.app_mut().refresh();
   h.frame();
   assert!(label(&h, "Open Settings…"), "{}", h.a11y());
+  assert_eq!(h.rect(Id::of("allow-system-audio")).is_some(), cfg!(target_os = "macos"));
   assert!(h.rect(Id::of("no-tray")).is_none());
   fake.log().no_tray = Some("no StatusNotifierItem host".into());
   h.frame();
@@ -2629,8 +2632,8 @@ fn permissions_say_what_an_administrator_must_do() {
   assert!(h.rect(Id::of("shortcut-note")).is_none(), "⌥Space works");
 }
 
-/// Where Wavo's input method types (a Mac, the app's bundle), Permissions offers it, before
-/// Accessibility, which turns optional: Enable… asks the shell, and the row then says what to
+/// Where Wavo's input method types (a Mac, the app's bundle), Permissions offers it and not
+/// Accessibility: Enable… asks the shell, and the row then says what to
 /// click in System Settings. Its button stands out only while nothing delivers the text: never
 /// for a person who allowed Accessibility. Accessibility is needed again for a single key as the
 /// shortcut.
@@ -2657,9 +2660,7 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   let a11y = h.a11y();
   assert!(a11y.contains("Type into other apps"), "{a11y}");
-  assert!(a11y.contains("For a single-key shortcut like fn"), "{a11y}");
-  assert!(a11y.contains("Optional"), "{a11y}");
-  assert!(a11y.find("Type into other apps") < a11y.find("Accessibility"), "{a11y}");
+  assert!(h.rect(Id::of("allow-paste")).is_none(), "{a11y}");
   click(&mut h, Id::of("enable-typing"));
   assert_eq!(fake.log().typing, 1);
   assert!(fake.log().allowed.is_empty());
@@ -2668,12 +2669,12 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   assert!(h.a11y().contains("Click Allow in System Settings"), "{}", h.a11y());
 
-  // Allowed: done; Accessibility stays, optional.
+  // Allowed: done, with nothing more to allow.
   fake.log().access = Some(Access { input_method: Some(InputMethod::Ready), ..none });
   h.app_mut().refresh();
   h.frame();
   assert!(h.rect(Id::of("enable-typing")).is_none(), "{}", h.a11y());
-  assert!(h.rect(Id::of("allow-paste")).is_some());
+  assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
 
   // A single key needs Accessibility: the row and the shortcut's note say so.
   h.app_mut().update(
@@ -2683,18 +2684,24 @@ fn permissions_offer_typing_before_accessibility() {
   );
   h.frame();
   assert!(h.a11y().contains("Needed for your shortcut, a single key."), "{}", h.a11y());
+  assert!(h.rect(Id::of("allow-paste")).is_some());
   let note = h.text(Id::of("shortcut-note")).unwrap_or_default();
   assert!(note.starts_with("A single key needs Accessibility, under Permissions"), "{note}");
 
-  // Not an administrator: typing works without it, nothing to click.
+  // Not an administrator: nothing to click for the single key; typing works without it.
   fake.log().access =
     Some(Access { needs_admin: true, input_method: Some(InputMethod::Ready), ..none });
-  h.app_mut().update(&Settings::default(), &Status::default(), 0);
   h.app_mut().refresh();
   h.frame();
   assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
   assert!(h.a11y().contains("Wavo types without it"), "{}", h.a11y());
-  assert!(h.a11y().contains("Not available"), "{}", h.a11y());
+
+  // Allowed before: it says so, whatever the shortcut.
+  fake.log().access = Some(Access { accessibility: true, ..none });
+  h.app_mut().update(&Settings::default(), &Status::default(), 0);
+  h.app_mut().refresh();
+  h.frame();
+  assert!(h.a11y().contains("Accessibility"), "{}", h.a11y());
 }
 
 /// Permissions with the input method, at the window's narrowest: a first launch, Enable…
@@ -2728,7 +2735,7 @@ fn every_typing_state_renders() {
     (
       "no-admin",
       Access { input_method: ready, needs_admin: true, microphone: Grant::Granted, ..base },
-      "option+space",
+      "fn",
       false,
     ),
   ];
