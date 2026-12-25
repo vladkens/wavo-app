@@ -678,9 +678,17 @@ impl Wavo {
         }
       };
 
-      ui.col(Style::new().w(px(260.0)).pad(4.0).gap(3.0), |ui| {
-        ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
-          ui.col(Style::new().w(grow()).min_w(0.0), |ui| ui.id("updates-title").text(head, title));
+      // A title alone (checking, up to date) is as wide as it; an answer with more, a fixed width
+      // that keeps its place from the offer to the restart.
+      let alone = line.is_none() && progress.is_none() && step.is_none() && !notes;
+      let (w, title_w) = match alone {
+        true => (Style::new(), Style::new()),
+        false => (Style::new().w(px(260.0)), Style::new().w(grow()).min_w(0.0)),
+      };
+      ui.col(w.pad(2.0).gap(3.0), |ui| {
+        let head_row = if alone { Style::new() } else { Style::new().w(grow()) };
+        ui.row(head_row.gap(8.0).align(Align::Start, Align::Center), |ui| {
+          ui.col(title_w, |ui| ui.id("updates-title").text(head, title));
           if spin {
             ui.control_size(ControlSize::Small).spinner();
           }

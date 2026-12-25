@@ -1280,7 +1280,14 @@ fn the_update_popover_says_what_goes_on() {
     h.redraw();
     h.frame();
     assert_eq!(h.rect(card), Some(at), "{update:?}: placed from its old size");
-    assert_eq!(at.x, *x.get_or_insert(at.x), "{update:?}: moved sideways");
+    // A title alone is as wide as it, under the arrow's middle; the rest share a place.
+    if matches!(update, updater::State::Checking | updater::State::UpToDate) {
+      let slot = h.rect(Id::of("updates-slot")).unwrap();
+      let off = (at.x + at.w / 2.0 - (slot.x + slot.w / 2.0)).abs();
+      assert!(off <= 1.0 && at.w < 260.0, "{update:?}: {at:?} under {slot:?}");
+    } else {
+      assert_eq!(at.x, *x.get_or_insert(at.x), "{update:?}: moved sideways");
+    }
     let (size, by) = (h.size(), h.rect(link).unwrap());
     assert!(at.y >= 0.0 && at.y + at.h <= size.h, "{update:?}: {at:?} out of the window");
     assert!(at.y + at.h <= by.y || at.y >= by.y + by.h, "{update:?}: {at:?} over the link");
