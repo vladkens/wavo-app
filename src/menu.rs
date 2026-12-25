@@ -59,6 +59,8 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Warn {
   Accessibility,
+  /// The input method isn't enabled and nothing pastes: macOS.
+  Typing,
   Hotkey,
   HotkeyPortal,
   PastePortal,
@@ -152,7 +154,11 @@ pub fn icon(status: &Status, warnings: &[Warning]) -> Icon {
 /// What the system lets the app do, as the app last looked.
 #[derive(Debug, Clone, Default)]
 pub struct System {
+  /// Accessibility is allowed, or not needed.
   pub accessibility: bool,
+  /// The input method can type, but isn't enabled, and nothing pastes: the dictations reach no
+  /// field (macOS).
+  pub no_typing: bool,
   /// The hotkey does not parse, or the OS refused it.
   pub hotkey_error: Option<String>,
   /// The hotkey waits for the person to let the desktop's portal ask them (Wayland).
@@ -180,6 +186,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
   let mut add = |id, text: String, action| list.push(Warning { id, text, action });
   if !system.accessibility {
     add(Warn::Accessibility, t!("Allow Accessibility…").to_string(), true);
+  }
+
+  if system.no_typing {
+    add(Warn::Typing, t!("Allow Typing into Other Apps…").to_string(), true);
   }
 
   if let Some(e) = &system.hotkey_error {

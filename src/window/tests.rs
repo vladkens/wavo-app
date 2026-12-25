@@ -81,6 +81,7 @@ impl Shell for Fake {
   fn access(&self) -> Access {
     let all = Access {
       accessibility: true,
+      input_method: None,
       needs_admin: false,
       microphone: Grant::Granted,
       system_audio: Grant::Granted,
@@ -2525,6 +2526,7 @@ fn permissions_ask_for_what_is_missing() {
   let fake = Fake::default();
   let none = Access {
     accessibility: false,
+    input_method: None,
     needs_admin: false,
     microphone: Grant::NotDetermined,
     system_audio: Grant::NotDetermined,
@@ -2678,6 +2680,7 @@ fn every_page_renders() {
     let fake = Fake::default();
     fake.log().access = Some(Access {
       accessibility: false,
+      input_method: None,
       needs_admin: false,
       microphone: Grant::Granted,
       system_audio: Grant::NotDetermined,
@@ -2700,6 +2703,7 @@ fn every_page_renders() {
     let fake = Fake::default();
     fake.log().access = Some(Access {
       accessibility: false,
+      input_method: None,
       needs_admin: true,
       microphone: Grant::Denied,
       system_audio: Grant::Granted,

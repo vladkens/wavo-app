@@ -26,6 +26,7 @@ use models::Models;
 pub use models::{Check, Download, Downloads, Export, Found, Import, Pick, Transfer, ready};
 use nimbo::a11y::Role;
 use nimbo::autostart::State as Autostart;
+use nimbo::input_method::Status as InputMethod;
 use nimbo::permissions::{Access as Grant, Pane};
 use nimbo::system::Change;
 use nimbo::{
@@ -131,6 +132,9 @@ pub fn config() -> Config {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Access {
   pub accessibility: bool,
+  /// Wavo's input method, which types with no Accessibility: `None` without one (off macOS, a
+  /// binary outside the app's bundle).
+  pub input_method: Option<InputMethod>,
   /// Accessibility is missing and only an administrator can allow it (macOS).
   pub needs_admin: bool,
   pub microphone: Grant,
@@ -163,6 +167,9 @@ pub trait Shell {
   fn access(&self) -> Access;
   /// The system's prompt while it can still ask ([Wavo::access_changed]), else its pane.
   fn allow(&self, _pane: Pane) {}
+  /// Installs the input method and asks macOS to allow it, its sheet in System Settings
+  /// ([Wavo::access_changed] once answered).
+  fn enable_typing(&self) {}
   /// A download that ends calls [Wavo::models_changed].
   fn download(&self, _model: &'static ModelInfo) {}
   fn cancel_download(&self, _name: &str) {}
@@ -278,6 +285,8 @@ pub struct Wavo {
   models: Models,
   /// Permissions' field to try the shortcut in.
   tried: String,
+  /// Permissions' Enable… for typing was clicked: macOS's sheet waits.
+  asked_typing: bool,
   /// Cmd-F: the search shown takes the focus in the next frame.
   find: bool,
   /// Check for Updates' popover is open.
@@ -329,6 +338,7 @@ impl Wavo {
       meetings: Meetings::new(home),
       models: Models::default(),
       tried: String::new(),
+      asked_typing: false,
       find: false,
     };
     w.refresh();

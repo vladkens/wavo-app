@@ -49,10 +49,12 @@ T ?= $(shell rustc -vV | sed -n 's/^host: //p')
 # Cargo.toml's [package.metadata.shipo]. The app is signed with a Developer ID in the keychain, else
 # "Wavo Local Signing", which shipo makes in the login keychain before the first bundle, so macOS
 # keeps the grants across rebuilds; no bundle when it can't sign (CI: ad hoc). Built, never opened.
+# The input method (src/bin/wavo-input.rs) goes inside it after, signed as it is (see the script).
 bundle: # target/Wavo.app from the release profile, or PROFILE; FLAVOR=dev: target/Wavo Dev.app
 	$(if $(DEV),WAVO_FLAVOR=dev) cargo build --locked --profile $(PROFILE)
 	$(if $(DEV),python3 scripts/dev-icon.py assets/icon.png $(DEV_ICON))
 	shipo app --bin target/$(PROFILE)/wavo-app $(if $(DEV),$(DEV_SHIPO))
+	python3 scripts/input-method.py "$(if $(DEV),$(DEV_APP),$(APP))" target/$(PROFILE)/wavo-input
 
 dist: # T's binary in target/distrib/T, for CI (vladkens/actions/rust-build); pack makes the files
 	cargo build --locked --profile dist --target $(T)

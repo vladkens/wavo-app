@@ -14,7 +14,7 @@ use wavo::hub::{self, ModelInfo};
 use super::dictations::compact;
 use super::general::shortcut_note;
 use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended, ring, size_text};
-use super::{PAGE_X, Tab, Wavo};
+use super::{InputMethod, PAGE_X, Tab, Wavo};
 
 const MICROPHONE_WHY: Localized = t!("Wavo hears you only while you hold the shortcut.");
 const PASTE_WHY: Localized = t!("Your system asks once. Without it, the text isn't pasted.");
@@ -25,6 +25,23 @@ const PASTE_STEPS: Localized = t!(
 );
 const NO_ADMIN: Localized =
   t!("Only an administrator can allow it on this Mac: the text isn't pasted.");
+/// The input method's row, before the click: macOS's sheet warns that an input source can read
+/// what is typed, so this says first that Wavo's reads nothing.
+const TYPING_WHY: Localized = t!(
+  "Wavo types the text where you are. macOS warns that an input source can read what you type:   Wavo’s reads nothing, it only types your dictation."
+);
+/// After Enable…, while macOS's sheet waits.
+const TYPING_ALLOW: Localized =
+  t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
+/// Accessibility beside the input method: what it still does.
+const ACCESSIBILITY_WHY: Localized =
+  t!("Optional: for a single key as the shortcut, and a paste where typing can’t reach.");
+const ACCESSIBILITY_LONE: Localized = t!("Your shortcut is a single key, which needs it.");
+/// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
+const ACCESSIBILITY_STEPS: Localized =
+  t!("Click +, add Wavo and choose “Override System Protections”.");
+const NO_ADMIN_TYPING: Localized =
+  t!("Only an administrator can allow it on this Mac. Wavo types without it.");
 const SYSTEM_AUDIO_WHY: Localized =
   t!("For meetings. Without it, only your microphone is recorded.");
 const NO_TRAY: Localized = t!(
@@ -33,6 +50,26 @@ const NO_TRAY: Localized = t!(
 );
 /// An exclamation mark, in a [Step::Blocked] circle.
 const BANG: Icon = Icon::new("M12 6.5v7M12 17.2v.3");
+
+/// A permission's row: what it is, why it is asked, and what its button does.
+struct Row {
+  id: &'static str,
+  name: String,
+  why: String,
+  done: bool,
+  ask: Option<Ask>,
+  /// Wavo doesn't work without it: its button may stand out.
+  needed: bool,
+}
+
+/// What a row's button does.
+#[derive(Clone, Copy)]
+enum Ask {
+  /// The system's prompt while it can still ask (Allow…), else its pane (Open Settings…).
+  Pane(Pane, bool),
+  /// Wavo's input method installed and allowed, macOS's sheet in System Settings (Enable…).
+  Typing,
+}
 
 /// A step's state, at its row's start.
 #[derive(Clone, Copy)]
@@ -83,48 +120,82 @@ impl Wavo {
     });
   }
 
-  /// The microphone, pasting (Accessibility) and the other side of calls (System Audio) on macOS:
-  /// Allowed, or Allow… while the system can still ask, else Open Settings…, its pane; a Mac
-  /// account that isn't an administrator can't allow pasting, and the row says so.
+  /// The microphone, typing (Wavo's input method), pasting (Accessibility) and the other side of
+  /// calls (System Audio) on macOS: Allowed, or Allow… while the system can still ask, else Open
+  /// Settings…, its pane; Enable… for typing. Where the input method types, Accessibility is
+  /// optional: needed only for a single key as the shortcut. A Mac account that isn't an
+  /// administrator can't allow Accessibility, and the row says so.
   fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let a = self.access;
     let mac = cfg!(target_os = "macos");
     let mut first = true;
     // A denied microphone or system audio is not asked again: only the system's pane changes it.
     let asks = |g: Grant| !matches!(g, Grant::Denied | Grant::Restricted);
-    let mut rows = vec![(
-      "allow-microphone",
-      t!("Microphone").to_string(),
-      MICROPHONE_WHY.to_string(),
-      a.microphone == Grant::Granted,
-      Some((Pane::Microphone, asks(a.microphone))),
-    )];
-    if mac {
-      let (why, pane) = match a.needs_admin {
-        true => (NO_ADMIN.to_string(), None),
-        false => match permissions::accessibility_prompts() {
-          true => (PASTE_WHY.to_string(), Some((Pane::Accessibility, true))),
-          false => (PASTE_STEPS.to_string(), Some((Pane::Accessibility, false))),
-        },
+    let mut rows = vec![Row {
+      id: "allow-microphone",
+      name: t!("Microphone").to_string(),
+      why: MICROPHONE_WHY.to_string(),
+      done: a.microphone == Grant::Granted,
+      ask: Some(Ask::Pane(Pane::Microphone, asks(a.microphone))),
+      needed: true,
+    }];
+    if mac && let Some(im) = a.input_method {
+      let why = match (self.asked_typing, im) {
+        (true, InputMethod::Disabled) => TYPING_ALLOW,
+        _ => TYPING_WHY,
       };
-      rows.push((
-        "allow-paste",
-        t!("Paste into other apps").to_string(),
-        why,
-        a.accessibility,
-        pane,
-      ));
-      let audio = a.system_audio == Grant::Granted;
-      let why = SYSTEM_AUDIO_WHY.to_string();
-      let name = t!("Hear the other side of calls").to_string();
-      let pane = Some((Pane::SystemAudio, asks(a.system_audio)));
-      rows.push(("allow-system-audio", name, why, audio, pane));
+      rows.push(Row {
+        id: "enable-typing",
+        name: t!("Type into other apps").to_string(),
+        why: why.to_string(),
+        done: im == InputMethod::Ready,
+        ask: Some(Ask::Typing),
+        // Pasting does it already.
+        needed: !a.accessibility,
+      });
     }
 
-    for (id, name, why, done, pane) in rows {
-      let step = match (done, pane) {
+    if mac {
+      let prompts = permissions::accessibility_prompts();
+      let ask = Some(Ask::Pane(Pane::Accessibility, prompts));
+      let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+      rows.push(match a.input_method {
+        None => {
+          let (why, ask) = match (a.needs_admin, prompts) {
+            (true, _) => (NO_ADMIN.to_string(), None),
+            (false, true) => (PASTE_WHY.to_string(), ask),
+            (false, false) => (PASTE_STEPS.to_string(), ask),
+          };
+          let name = t!("Paste into other apps").to_string();
+          Row { id: "allow-paste", name, why, done: a.accessibility, ask, needed: true }
+        }
+        Some(_) => {
+          let why = if lone { ACCESSIBILITY_LONE } else { ACCESSIBILITY_WHY };
+          let (why, ask) = match (a.needs_admin, prompts) {
+            (true, _) => (NO_ADMIN_TYPING.to_string(), None),
+            (false, true) => (why.to_string(), ask),
+            (false, false) => (format!("{why} {ACCESSIBILITY_STEPS}"), ask),
+          };
+          let name = t!("Accessibility").to_string();
+          Row { id: "allow-paste", name, why, done: a.accessibility, ask, needed: lone }
+        }
+      });
+      rows.push(Row {
+        id: "allow-system-audio",
+        name: t!("Hear the other side of calls").to_string(),
+        why: SYSTEM_AUDIO_WHY.to_string(),
+        done: a.system_audio == Grant::Granted,
+        ask: Some(Ask::Pane(Pane::SystemAudio, asks(a.system_audio))),
+        needed: true,
+      });
+    }
+
+    for Row { id, name, why, done, ask, needed } in rows {
+      let step = match (done, ask) {
         (true, _) => Step::Done,
         (false, Some(_)) => Step::Todo,
+        // Not needed: nothing is wrong, though nothing here allows it.
+        (false, None) if !needed => Step::Todo,
         (false, None) => Step::Blocked,
       };
       let row = FormRow::new(name.as_str()).tile(move |ui: &mut Ui, _: TextStyle| status(ui, step));
@@ -136,17 +207,27 @@ impl Wavo {
           return;
         }
 
-        let Some((pane, asks)) = pane else { return };
+        let Some(ask) = ask else { return };
 
-        // The first step to do stands out.
-        let ui = if std::mem::take(&mut first) {
+        // The first step needed stands out.
+        let ui = if needed && std::mem::take(&mut first) {
           ui.button_style(&BorderedProminentButtonStyle)
         } else {
           ui
         };
-        let label = if asks { t!("Allow…") } else { t!("Open Settings…") };
+        let label = match ask {
+          Ask::Pane(_, true) => t!("Allow…"),
+          Ask::Pane(_, false) => t!("Open Settings…"),
+          Ask::Typing => t!("Enable…"),
+        };
         if ui.id(id).button(label.as_str()).clicked {
-          self.shell.allow(pane);
+          match ask {
+            Ask::Pane(pane, _) => self.shell.allow(pane),
+            Ask::Typing => {
+              self.asked_typing = true;
+              self.shell.enable_typing();
+            }
+          }
         }
       });
     }

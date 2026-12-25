@@ -27,12 +27,12 @@ pub fn send(cmd: &str) -> Result<()> {
 /// `uninstall`'s help: what it removes on this OS.
 pub const UNINSTALL: &str = match () {
   _ if cfg!(wavo_dev) => {
-    "Remove Wavo Dev's data, launch at login and permissions; the caches and the models it shares \
-     with the installed Wavo stay"
+    "Remove Wavo Dev's data, input method, launch at login and permissions; the caches and the \
+     models it shares with the installed Wavo stay"
   }
   _ if cfg!(target_os = "macos") => {
-    "Remove Wavo and all it left: its data, caches, defaults, permissions, the models it \
-     downloaded and the app"
+    "Remove Wavo and all it left: its data, caches, defaults, permissions, input method, the \
+     models it downloaded and the app"
   }
   _ if cfg!(windows) => {
     "Remove Wavo and all it left: its data, caches and the models it downloaded; the folder with \
@@ -53,7 +53,9 @@ pub const YES: &str = match cfg!(windows) {
 
 /// What `uninstall` does on this OS besides quitting the app and removing files.
 const STEPS: &str = match () {
-  _ if cfg!(target_os = "macos") => "turn launch at login off, reset its permissions and defaults",
+  _ if cfg!(target_os = "macos") => {
+    "turn launch at login off, reset its permissions and defaults, turn its input method off"
+  }
   _ if cfg!(windows) => "turn launch at login off",
   _ => "turn launch at login off, remove its launcher entry",
 };
@@ -86,6 +88,7 @@ pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
   let hub = Hub::new();
   // With the voice activity detector and the diarizer meetings downloaded.
   let models = if shares(&INFO) { hub.downloaded() } else { Vec::new() };
+  let im = crate::input_method::installed();
   let mut paths: Vec<PathBuf> =
     folders(&INFO, home.clone()).into_iter().filter(|p| p.exists()).collect();
   paths.extend(uninstall::app_path().filter(|_| shares(&INFO)));
@@ -95,6 +98,7 @@ pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
     Some(format!("left for you to delete: {dir}, the folder with {name}"))
   });
   let list = || {
+    im.iter().for_each(|im| println!("the input method {}", im.path().display()));
     paths.iter().for_each(|p| println!("{}", p.display()));
     models.iter().for_each(|(m, _)| println!("the model {} in {hub}", m.name));
   };
@@ -120,6 +124,14 @@ pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
 
   for step in uninstall::system(&INFO) {
     println!("{step}");
+  }
+
+  // Turned off and deleted: macOS would keep it selected, and start it, without the app.
+  if let Some(im) = &im {
+    match im.uninstall() {
+      Ok(()) => println!("removed the input method {}", im.path().display()),
+      Err(e) => println!("the input method {}: {e}", im.path().display()),
+    }
   }
 
   for (m, _) in &models {

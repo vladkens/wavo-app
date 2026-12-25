@@ -7,6 +7,7 @@ description = "Local dictation: hold a hotkey, speak, and the text lands where y
 license = "MIT"
 repository = "https://github.com/vladkens/wavo-app"
 publish = false
+default-run = "wavo-app"
 
 # The app as shipo (the Makefile's packer) makes it: the macOS app and disk image, the Windows
 # installer, the AppImage and the .deb.

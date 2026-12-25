@@ -89,6 +89,10 @@ const LONE_KEY_NOTE: Localized = t!(
   "A single key needs Accessibility, which only an administrator can \
   allow on this Mac. Use a combination like ⌥Space."
 );
+/// With the input method, which needs no Accessibility, a single key is the one thing that does.
+const LONE_KEY_ALLOW: Localized = t!(
+  "A single key needs Accessibility: allow it in Permissions, or use a combination like ⌥Space."
+);
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
   "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \
@@ -437,6 +441,9 @@ impl Wavo {
     let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
     match note {
       _ if lone && self.access.needs_admin => Mark::Warning(LONE_KEY_NOTE.as_str()),
+      _ if lone && !self.access.accessibility && self.access.input_method.is_some() => {
+        Mark::Warning(LONE_KEY_ALLOW.as_str())
+      }
       Some(note) => Mark::Info(note),
       None => Mark::None,
     }
