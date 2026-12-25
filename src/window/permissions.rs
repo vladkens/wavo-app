@@ -34,7 +34,8 @@ const TYPING_ALLOW: Localized =
   t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
 /// Accessibility beside the input method: what it still does, and for a single key as the shortcut.
 const ACCESSIBILITY_LONE: Localized = t!("Needed for your shortcut, a single key.");
-const ACCESSIBILITY_WHY: Localized = t!("For a single-key shortcut like fn.");
+const ACCESSIBILITY_WHY: Localized =
+  t!("For a single-key shortcut like fn, and to paste where typing fails.");
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const ACCESSIBILITY_STEPS: Localized =
   t!("Click +, add Wavo and choose “Override System Protections”.");

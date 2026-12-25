@@ -2663,7 +2663,11 @@ fn permissions_offer_typing_before_accessibility() {
   let below = |h: &Harness<Wavo>| {
     h.rect(Id::of("allow-paste")).unwrap().y > h.rect(Id::of("try-it")).unwrap().y
   };
-  assert!(below(&h) && a11y.contains("For a single-key shortcut like fn."), "optional: {a11y}");
+  assert!(
+    below(&h)
+      && a11y.contains("For a single-key shortcut like fn, and to paste where typing fails."),
+    "optional: {a11y}"
+  );
   click(&mut h, Id::of("enable-typing"));
   assert_eq!(fake.log().typing, 1);
   assert!(fake.log().allowed.is_empty());
