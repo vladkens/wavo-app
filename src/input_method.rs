@@ -36,6 +36,7 @@ const TERMINALS: &[&str] = &[
   "com.raphaelamorim.rio",
   "dev.commandline.waveterm",
   "com.termius-dmg.mac",
+  "com.superlogical.rex",
 ];
 
 /// The input method in the app's bundle; `None` outside a bundle (`cargo run`) and off macOS.

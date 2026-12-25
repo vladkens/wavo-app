@@ -89,7 +89,6 @@ impl Shell for Fake {
       system_audio: Grant::Granted,
       secure_input: false,
       clipboard_unread: false,
-      untyped: false,
     };
     self.log().access.unwrap_or(all)
   }
@@ -2547,7 +2546,6 @@ fn permissions_ask_for_what_is_missing() {
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
-    untyped: false,
   };
   fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
@@ -2559,8 +2557,8 @@ fn permissions_ask_for_what_is_missing() {
   let mut allowed = vec![Pane::Microphone];
   if cfg!(target_os = "macos") {
     click(&mut h, Id::of("allow-paste"));
-    allowed.push(Pane::Accessibility);
-    assert!(h.rect(Id::of("allow-system-audio")).is_none(), "the first meeting asks");
+    click(&mut h, Id::of("allow-system-audio"));
+    allowed.extend([Pane::Accessibility, Pane::SystemAudio]);
   }
 
   assert_eq!(fake.log().allowed, allowed);
@@ -2634,8 +2632,8 @@ fn permissions_say_what_an_administrator_must_do() {
   assert!(h.rect(Id::of("shortcut-note")).is_none(), "⌥Space works");
 }
 
-/// Where Wavo's input method types (a Mac, the app's bundle), Permissions offers it and not
-/// Accessibility: Enable… asks the shell, and the row then says what to
+/// Where Wavo's input method types (a Mac, the app's bundle), Permissions offers it, with
+/// Accessibility below among the optional: Enable… asks the shell, and the row then says what to
 /// click in System Settings. Its button stands out only while nothing delivers the text: never
 /// for a person who allowed Accessibility. Accessibility is needed again for a single key as the
 /// shortcut.
@@ -2655,7 +2653,6 @@ fn permissions_offer_typing_before_accessibility() {
     system_audio: Grant::Granted,
     secure_input: false,
     clipboard_unread: false,
-    untyped: false,
   };
   fake.log().access = Some(none);
   let mut h = home.harness(&fake, Settings::default());
@@ -2663,7 +2660,10 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   let a11y = h.a11y();
   assert!(a11y.contains("Type into other apps"), "{a11y}");
-  assert!(h.rect(Id::of("allow-paste")).is_none(), "{a11y}");
+  let below = |h: &Harness<Wavo>| {
+    h.rect(Id::of("allow-paste")).unwrap().y > h.rect(Id::of("try-it")).unwrap().y
+  };
+  assert!(below(&h) && a11y.contains("For a single-key shortcut like fn."), "optional: {a11y}");
   click(&mut h, Id::of("enable-typing"));
   assert_eq!(fake.log().typing, 1);
   assert!(fake.log().allowed.is_empty());
@@ -2672,12 +2672,12 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   assert!(h.a11y().contains("Click Allow in System Settings"), "{}", h.a11y());
 
-  // Allowed: done, with nothing more to allow.
+  // Allowed: done; Accessibility stays optional.
   fake.log().access = Some(Access { input_method: Some(InputMethod::Ready), ..none });
   h.app_mut().refresh();
   h.frame();
   assert!(h.rect(Id::of("enable-typing")).is_none(), "{}", h.a11y());
-  assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
+  assert!(below(&h));
 
   // A single key needs Accessibility: the row and the shortcut's note say so.
   h.app_mut().update(
@@ -2687,7 +2687,7 @@ fn permissions_offer_typing_before_accessibility() {
   );
   h.frame();
   assert!(h.a11y().contains("Needed for your shortcut, a single key."), "{}", h.a11y());
-  assert!(h.rect(Id::of("allow-paste")).is_some());
+  assert!(!below(&h), "needed now");
   let note = h.text(Id::of("shortcut-note")).unwrap_or_default();
   assert!(note.starts_with("A single key needs Accessibility, under Permissions"), "{note}");
 
@@ -2698,15 +2698,6 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   assert!(h.rect(Id::of("allow-paste")).is_none(), "{}", h.a11y());
   assert!(h.a11y().contains("Wavo types without it"), "{}", h.a11y());
-
-  // Typing missed a field: pasting needs it, whatever the shortcut.
-  fake.log().access =
-    Some(Access { untyped: true, input_method: Some(InputMethod::Ready), ..none });
-  h.app_mut().update(&Settings::default(), &Status::default(), 0);
-  h.app_mut().refresh();
-  h.frame();
-  assert!(h.a11y().contains("To paste where Wavo couldn’t type."), "{}", h.a11y());
-  assert!(h.rect(Id::of("allow-paste")).is_some());
 
   // Allowed before: it says so, whatever the shortcut.
   fake.log().access = Some(Access { accessibility: true, ..none });
@@ -2732,7 +2723,6 @@ fn every_typing_state_renders() {
     system_audio: Grant::NotDetermined,
     secure_input: false,
     clipboard_unread: false,
-    untyped: false,
   };
   let ready = Some(InputMethod::Ready);
   let states = [
@@ -2855,7 +2845,6 @@ fn every_page_renders() {
       system_audio: Grant::NotDetermined,
       secure_input: false,
       clipboard_unread: false,
-      untyped: false,
     });
     let running = Download::Running { done: 311_000_000, total: 740_363_168, rate: Some(4e6) };
     fake.log().states.insert("parakeet-ultra", running);
@@ -2879,7 +2868,6 @@ fn every_page_renders() {
       system_audio: Grant::Granted,
       secure_input: false,
       clipboard_unread: false,
-      untyped: false,
     });
     fake.log().no_tray = Some("no StatusNotifierItem host".into());
     let settings = Settings { hotkey: "fn".into(), ..Settings::default() };

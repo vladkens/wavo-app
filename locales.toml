@@ -2923,6 +2923,20 @@ tr = "odak değişti"
 uk = "фокус змінився"
 zh-Hans = "焦点已移动"
 
+["For a single-key shortcut like fn."]
+de = "Für ein Kürzel aus einer einzelnen Taste wie fn."
+es = "Para un atajo de una sola tecla como fn."
+fr = "Pour un raccourci d’une seule touche comme fn."
+it = "Per una scorciatoia di un solo tasto come fn."
+ja = "fn のような単独キーのショートカットに使います。"
+ko = "fn 같은 단일 키 단축키에 필요합니다."
+pl = "Do skrótu z jednego klawisza, np. fn."
+pt-BR = "Para um atalho de uma só tecla, como fn."
+ru = "Для сочетания из одной клавиши, например fn."
+tr = "fn gibi tek tuşlu bir kısayol için."
+uk = "Для скорочення з однієї клавіші, наприклад fn."
+zh-Hans = "用于 fn 这类单键快捷键。"
+
 ["For meetings. Without it, only your microphone is recorded."]
 de = "Für Meetings. Ohne das wird nur dein Mikrofon aufgenommen."
 es = "Para reuniones. Sin esto, solo se graba tu micrófono."
@@ -5356,6 +5370,20 @@ tr = "{name} penceresini aç"
 uk = "Відкрити {name}"
 zh-Hans = "打开 {name}"
 
+["Optional"]
+de = "Optional"
+es = "Opcional"
+fr = "Facultatif"
+it = "Facoltativo"
+ja = "任意"
+ko = "선택 사항"
+pl = "Opcjonalne"
+pt-BR = "Opcional"
+ru = "Необязательно"
+tr = "İsteğe bağlı"
+uk = "Необов’язково"
+zh-Hans = "可选"
+
 ["Other models"]
 de = "Andere Modelle"
 es = "Otros modelos"
@@ -7226,20 +7254,6 @@ ru = "Тибетский"
 tr = "Tibetçe"
 uk = "Тибетська"
 zh-Hans = "藏语"
-
-["To paste where Wavo couldn’t type."]
-de = "Zum Einsetzen, wo Wavo nicht tippen konnte."
-es = "Para pegar donde Wavo no pudo escribir."
-fr = "Pour coller là où Wavo n’a pas pu taper."
-it = "Per incollare dove Wavo non è riuscito a scrivere."
-ja = "Wavoが入力できなかった場所にペーストするために使います。"
-ko = "Wavo가 입력하지 못한 곳에 붙여넣을 때 필요합니다."
-pl = "Do wklejania tam, gdzie Wavo nie udało się pisać."
-pt-BR = "Para colar onde o Wavo não conseguiu digitar."
-ru = "Чтобы вставлять туда, куда Wavo не смог напечатать."
-tr = "Wavo’nun yazamadığı yerlere yapıştırmak için."
-uk = "Щоб вставляти туди, куди Wavo не зміг надрукувати."
-zh-Hans = "用于在 Wavo 无法输入的地方粘贴。"
 
 ["Today"]
 de = "Heute"

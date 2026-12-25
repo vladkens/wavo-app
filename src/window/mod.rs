@@ -144,9 +144,6 @@ pub struct Access {
   pub secure_input: bool,
   /// Paste from Other Apps is not allowed: the clipboard can't be put back after a paste.
   pub clipboard_unread: bool,
-  /// The input method could not reach a field in this run, and there was no Accessibility to
-  /// paste.
-  pub untyped: bool,
 }
 
 /// What the window asks of the app. What takes a while runs off the main thread and comes back
