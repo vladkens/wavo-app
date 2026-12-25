@@ -41,7 +41,7 @@ PROFILE := release
 DEV := $(filter dev,$(FLAVOR))
 DEV_APP := target/Wavo Dev.app
 DEV_ICON := target/dev-icon.png
-DEV_SHIPO := --id me.vladkens.wavo-dev --name "Wavo Dev" --icon $(DEV_ICON)
+DEV_ID := --id me.vladkens.wavo-dev --name "Wavo Dev"
 # dist's target: this machine's, or T.
 T ?= $(shell rustc -vV | sed -n 's/^host: //p')
 
@@ -49,18 +49,18 @@ T ?= $(shell rustc -vV | sed -n 's/^host: //p')
 # Cargo.toml's [package.metadata.shipo]. The app is signed with a Developer ID in the keychain, else
 # "Wavo Local Signing", which shipo makes in the login keychain before the first bundle, so macOS
 # keeps the grants across rebuilds; no bundle when it can't sign (CI: ad hoc). Built, never opened.
-# The input method (src/bin/wavo-input.rs) goes inside it after, signed as it is (see the script).
+# The input method (src/bin/wavo-input.rs) is made beside the binary, and shipo puts it inside.
 bundle: # target/Wavo.app from the release profile, or PROFILE; FLAVOR=dev: target/Wavo Dev.app
 	$(if $(DEV),WAVO_FLAVOR=dev) cargo build --locked --profile $(PROFILE)
 	$(if $(DEV),python3 scripts/dev-icon.py assets/icon.png $(DEV_ICON))
-	shipo app --bin target/$(PROFILE)/wavo-app $(if $(DEV),$(DEV_SHIPO))
-	python3 scripts/input-method.py "$(if $(DEV),$(DEV_APP),$(APP))" target/$(PROFILE)/wavo-input
+	python3 scripts/input-method.py target/$(PROFILE)/wavo-input target/$(PROFILE) $(if $(DEV),$(DEV_ID))
+	shipo app --bin target/$(PROFILE)/wavo-app $(if $(DEV),$(DEV_ID) --icon $(DEV_ICON))
 
-dist: # T's binary in target/distrib/T, macOS's input method's too, for CI (vladkens/actions/rust-build); pack makes the files
+dist: # T's binary in target/distrib/T, macOS's input method too, for CI (vladkens/actions/rust-build); pack makes the files
 	cargo build --locked --profile dist --target $(T)
 	mkdir -p target/distrib/$(T)
 	cp target/$(T)/dist/wavo-app$(EXE) target/distrib/$(T)/
-	$(if $(findstring apple,$(T)),cp target/$(T)/dist/wavo-input target/distrib/$(T)/)
+	$(if $(findstring apple,$(T)),python3 scripts/input-method.py target/$(T)/dist/wavo-input target/distrib/$(T))
 
 pack: # the release files of target/distrib's binaries, signed by env's secrets, else ad hoc
 	shipo release target/distrib $(if $(TAG),--tag $(TAG))

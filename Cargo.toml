@@ -21,6 +21,8 @@ publisher = "vladkens"
 [package.metadata.shipo.macos]
 accessory = true
 entitlements = "assets/wavo.entitlements"
+# The input method, made beside the binary by scripts/input-method.py.
+contents = "Contents"
 plist.NSMicrophoneUsageDescription = "Wavo records your voice while you dictate and turns it into text on this Mac. Nothing leaves your computer."
 plist.NSAudioCaptureUsageDescription = "Wavo records the call's side of a meeting, the sound other apps play, and turns it into text on this Mac. Nothing leaves your computer."
 plist.LSApplicationCategoryType = "public.app-category.productivity"
@@ -62,7 +64,7 @@ earshot = "1.2.2"
 hound = "3.5.1"
 isolang = "2.4.0"
 libc = "0.2.191"
-nimbo = "0.2.2"
+nimbo = "0.2.3"
 rtrb = "0.4.1"
 rubato = "5.1.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }
