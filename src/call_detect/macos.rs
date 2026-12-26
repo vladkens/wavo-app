@@ -9,7 +9,7 @@
 
 use std::ffi::{OsString, c_void};
 use std::os::unix::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::thread;
 use std::time::Instant;
@@ -145,12 +145,22 @@ fn processes() -> Vec<Sample> {
       continue;
     }
 
-    let app = exe(pid).and_then(|p| outermost_app(&p)).map(|p| p.display().to_string());
+    let exe = exe(pid);
+    if exe.as_deref().is_some_and(settings_pane) {
+      continue;
+    }
+
+    let app = exe.and_then(|p| outermost_app(&p)).map(|p| p.display().to_string());
     let app = app.unwrap_or(if bundle.is_empty() { format!("pid {pid}") } else { bundle });
     apps.push(Sample { app, input, output });
   }
 
   by_app(apps)
+}
+
+/// A page of System Settings: Sound's input level meter records, its alert sounds play.
+fn settings_pane(exe: &Path) -> bool {
+  exe.starts_with("/System/Library/ExtensionKit/Extensions")
 }
 
 /// The devices with an input stream: microphones, virtual and aggregate inputs.
@@ -243,6 +253,17 @@ mod tests {
 
   use super::*;
   use crate::call_detect::Calls;
+
+  #[test]
+  fn a_settings_pane_is_no_call() {
+    let sound = "/System/Library/ExtensionKit/Extensions/Sound-Settings.appex/Contents/MacOS/\
+      Sound-Settings";
+    assert!(settings_pane(Path::new(sound)));
+    // Safari's calls record there.
+    let webkit = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/\
+      com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU";
+    assert!(!settings_pane(Path::new(webkit)));
+  }
 
   /// This Mac's processes as the detector sees them: the list once, then what the reader sends for
   /// 10 s, each look through the rule (both settings on, no meeting). Reading opens no microphone.

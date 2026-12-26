@@ -15,6 +15,7 @@ mod cli;
 mod engine;
 mod history;
 mod hud;
+mod input_method;
 mod live;
 mod meeting;
 mod meeting_text;

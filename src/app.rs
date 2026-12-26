@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -46,7 +46,7 @@ use crate::updater::{Act, State, Updater};
 use crate::window::{
   self, Check, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
-use crate::{INFO, audio, engine, transfer, updater};
+use crate::{INFO, audio, engine, input_method, transfer, updater};
 
 // How often Accessibility is checked while it is missing or the event tap is not running.
 const ACCESS_POLL: Duration = Duration::from_secs(2);
@@ -232,6 +232,8 @@ fn start(
   let locale = Settings::locale_at(&home.join(settings::FILE));
   main.set_locale(locale);
   let hud = open_hud(main, HudPosition::default(), false);
+  // Before the session, which asks whether it types.
+  input_method::update();
   let session = Session::start(config, GuiOutput, observer)?;
   let handle = session.handle();
   // The session has not told its settings yet: they are read from the file.
@@ -336,7 +338,11 @@ fn start(
   // desktop shows no tray icon, the window is the only way in.
   let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
-  let missing = !app.accessibility && !needs_admin() || app.mic() != Access::Granted || no_model;
+  // Typing by the input method needs no Accessibility, but a modifier key alone as the hotkey does.
+  let typing = input_method::bundled().is_some();
+  let modifier = !app.accessibility && !needs_admin() && modifier_alone(&saved.hotkey);
+  let mute = !app.delivers() && (typing || !needs_admin());
+  let missing = mute || modifier || app.mic() != Access::Granted || no_model;
   let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
   let session = app.handle.clone();
@@ -538,7 +544,7 @@ fn chosen(main: &mut Main, action: Action) {
     Action::MeetingTime => open_window(main, Some(Page::Meetings)),
     Action::Quit if with_app(|app| app.meeting()) == Some(true) => ask_quit(main),
     Action::Quit => main.quit(),
-    Action::Warning(Warn::Accessibility | Warn::Microphone) => {
+    Action::Warning(Warn::Accessibility | Warn::Typing | Warn::Microphone) => {
       open_window(main, Some(Page::Settings(Tab::Permissions)))
     }
     Action::Warning(Warn::SecureInput | Warn::Hotkey) => {
@@ -701,6 +707,47 @@ fn allow(pane: Pane) {
       }
     }
   }
+}
+
+/// Permissions' Enable…: the input method installed, then allowed by macOS's sheet in System
+/// Settings or selected. Its status is looked at every second until the sheet is answered, ten
+/// minutes at most, for the window and the menu.
+fn enable_typing() {
+  if let Err(e) = input_method::enable() {
+    warn!("input method: {e}");
+  }
+
+  with_window(Wavo::access_changed);
+  let watch = WATCH_TYPING.fetch_add(1, Ordering::Relaxed) + 1;
+  watch_typing(watch, input_method::status(), 600);
+}
+
+/// The last Enable…'s watch: an earlier one stops.
+static WATCH_TYPING: AtomicU64 = AtomicU64::new(0);
+
+/// Until it is allowed and selected (nimbo selects it once allowed).
+fn watch_typing(watch: u64, was: Option<nimbo::input_method::Status>, left: u32) {
+  use nimbo::input_method::Status;
+
+  proxy().after(Duration::from_secs(1), move |_| {
+    let now = input_method::status();
+    if now != was {
+      info!("input method: {now:?}");
+      with_window(Wavo::access_changed);
+      with_app(App::refresh);
+    }
+
+    let waits = matches!(now, Some(Status::Disabled | Status::Unselected));
+    if waits && left > 0 && WATCH_TYPING.load(Ordering::Relaxed) == watch {
+      watch_typing(watch, now, left - 1);
+    }
+  });
+}
+
+/// The hotkey is a modifier key alone (`fn`, `right_option`), which only the event tap hears: it
+/// needs Accessibility on macOS.
+fn modifier_alone(hotkey: &str) -> bool {
+  matches!(Hotkey::parse(hotkey), Ok(Hotkey::Modifier(_)))
 }
 
 /// Accessibility needs an administrator (the admin group, 80) to allow it: macOS. Asked once; a
@@ -930,6 +977,8 @@ impl App {
         let recording = self.update.as_ref().is_some_and(|u| u.status.state == Phase::Recording);
         if !recording {
           self.ask_microphone();
+          // Turned off in System Settings meanwhile: the paste instead.
+          input_method::status();
         }
 
         // A permission missing shows here and in the menu: no window opens by itself. A denied
@@ -937,9 +986,10 @@ impl App {
         let denied = matches!(self.mic(), Access::Denied | Access::Restricted);
         let hint = match () {
           _ if denied => Some(t!("allow the microphone to record").to_string()),
-          _ if self.pastes(&update.settings) && !self.accessibility => {
-            Some(t!("allow Accessibility to paste").to_string())
-          }
+          _ if self.pastes(&update.settings) && !self.delivers() => match input_method::bundled() {
+            Some(_) => Some(t!("allow typing into other apps").to_string()),
+            None => Some(t!("allow Accessibility to paste").to_string()),
+          },
           _ => hud::during(status),
         };
         let r = status.recording.as_ref();
@@ -1127,13 +1177,19 @@ impl App {
     self.refresh();
   }
 
-  /// Auto-paste is on and can work, now or once Accessibility is allowed.
+  /// Auto-paste is on and can work, now or once the input method or Accessibility is allowed.
   fn pastes(&self, settings: &Settings) -> bool {
-    settings.auto_paste && (self.accessibility || !needs_admin())
+    let can = self.accessibility || !needs_admin() || input_method::bundled().is_some();
+    settings.auto_paste && can
   }
 
   fn mic(&self) -> Access {
     if self.fake_mic { Access::Granted } else { self.microphone }
+  }
+
+  /// A dictation reaches the field: typed by the input method, or pasted.
+  fn delivers(&self) -> bool {
+    self.accessibility || input_method::ready()
   }
 
   /// A recording starts: the system's prompt, once per run, while it was never answered.
@@ -1177,6 +1233,7 @@ impl App {
   /// What the system does not tell the app is looked at again: the microphones, the models and
   /// the history.
   fn menu_opening(&mut self) {
+    input_method::status();
     self.microphone = permissions::microphone();
     self.system_audio = permissions::system_audio();
     self.devices = audio::devices();
@@ -1229,9 +1286,14 @@ impl App {
     let dead = hotkeys.listener == Listener::Failed && !slot.fallback;
     let refused = slot.error.or(hotkeys.listener_error.filter(|_| dead)).map(|e| e.to_string());
     let unparsed = Hotkey::parse(&update.settings.hotkey).err().map(|e| e.to_string());
+    let modifier = modifier_alone(&update.settings.hotkey);
     let system = menu::System {
-      // Nothing to ask for where only an administrator can allow it.
-      accessibility: self.accessibility || needs_admin(),
+      // Nothing to ask for where only an administrator can allow it; with the input method only
+      // for a modifier key alone as the hotkey.
+      accessibility: self.accessibility
+        || needs_admin()
+        || input_method::bundled().is_some() && !modifier,
+      no_typing: input_method::bundled().is_some() && !self.delivers(),
       hotkey_error: unparsed.or(refused),
       hotkey_portal: nimbo::hotkey::start_asks() && !listening,
       paste_portal: focus::hidden() && !nimbo::paste::ready(),
@@ -1609,6 +1671,7 @@ impl window::Shell for AppShell {
     let accessibility = permissions::accessibility();
     window::Access {
       accessibility,
+      input_method: input_method::status(),
       needs_admin: !accessibility && needs_admin(),
       microphone: permissions::microphone(),
       system_audio: permissions::system_audio(),
@@ -1619,6 +1682,10 @@ impl window::Shell for AppShell {
 
   fn allow(&self, pane: Pane) {
     allow(pane);
+  }
+
+  fn enable_typing(&self) {
+    enable_typing();
   }
 
   fn open_url(&self, url: &str) {
@@ -1834,9 +1901,29 @@ impl TextOutput for GuiOutput {
     }
   }
 
-  /// nimbo's paste, on the main thread (see [nimbo::paste]): refused when the focus moved from
-  /// `target` or sits in a password field; `keep` leaves the text on the clipboard.
+  /// Typed by the input method once enabled ([input_method]), else, or when it can't reach the
+  /// field, nimbo's paste, on the main thread (see [nimbo::paste]): refused when the focus moved
+  /// from `target` or sits in a password field; `keep` leaves the text on the clipboard.
   fn paste(&mut self, text: &str, target: &Option<Focused>, keep: bool) -> Result<(), NotPasted> {
+    let typed = match input_method::ready() {
+      true => type_in(text, target),
+      false => Err(Typed::Paste(None)),
+    };
+    let why = match typed {
+      Ok(()) if keep => return self.copy(text).map_err(|e| NotPasted::Failed(format!("{e:#}"))),
+      Ok(()) => return Ok(()),
+      Err(Typed::Refused(e)) => return Err(e),
+      Err(Typed::Paste(why)) => why,
+    };
+    // Without Accessibility no paste either: why typing failed, or where to turn it on.
+    if input_method::bundled().is_some() && !permissions::accessibility() {
+      let off = "typing into other apps is off: turn it on in Settings › Permissions";
+      return Err(NotPasted::Failed(why.unwrap_or_else(|| off.into())));
+    }
+
+    if let Some(why) = why {
+      info!("not typed: {why}; pasting");
+    }
     // Given up after MAIN_WAIT (PORTAL_WAIT on Wayland): when the main thread gets to it, it is not
     // pasted any more, and nimbo's paste stops just before then, as a clipboard or a focus that
     // doesn't answer holds it (no ⌘V a minute late).
@@ -1886,12 +1973,58 @@ impl TextOutput for GuiOutput {
     }
   }
 
+  /// Also once the input method is enabled, which any account can.
   fn can_paste(&self) -> bool {
-    permissions::accessibility() || !needs_admin()
+    permissions::accessibility() || !needs_admin() || input_method::bundled().is_some()
   }
 
   fn pastes(&self) -> bool {
-    permissions::accessibility()
+    permissions::accessibility() || input_method::ready()
+  }
+}
+
+/// How typing by the input method went, when not typed.
+enum Typed {
+  /// Not to be pasted either: the focus moved, a password field, or the text may be in already.
+  Refused(NotPasted),
+  /// Nothing typed: paste instead, with why when it was tried.
+  Paste(Option<String>),
+}
+
+/// `text` typed into the focused field by the input method, unless the focus moved from `target`
+/// or sits in a password field (as a paste is refused); off the main thread, which it waits up to
+/// nimbo's [nimbo::input_method::WAIT] for the field to show it. A terminal gets no newlines.
+fn type_in(text: &str, target: &Option<Focused>) -> Result<(), Typed> {
+  use nimbo::input_method::NotInserted;
+
+  let im = input_method::bundled().ok_or(Typed::Paste(None))?;
+  if let (Some(from), Some(to)) = (target, focus::current())
+    && from.moved(&to)
+  {
+    info!("not typed: the focus moved from {} to {}", from.name, to.name);
+    return Err(Typed::Refused(NotPasted::FocusChanged));
+  }
+
+  let paste = |e: NotInserted| Typed::Paste(Some(e.to_string()));
+  let client = im.client().map_err(paste)?;
+  if client.secure {
+    return Err(Typed::Refused(NotPasted::SecureField));
+  }
+
+  let text = input_method::for_app(text, &client.bundle_id);
+  match im.insert(&text) {
+    Ok(done) => {
+      let ms = done.took.as_secs_f64() * 1000.0;
+      let (n, app, sure) = (text.chars().count(), &done.client.bundle_id, done.confirmed);
+      info!("typed: {n} chars into {app} in {ms:.1} ms, confirmed: {sure}");
+      Ok(())
+    }
+    // It may be in the field: a paste could type it twice.
+    Err(NotInserted::NoAnswer(e)) => {
+      warn!("typing: no answer: {e}");
+      Err(Typed::Refused(NotPasted::Failed("the input method did not answer".into())))
+    }
+    Err(e) => Err(paste(e)),
   }
 }
 
