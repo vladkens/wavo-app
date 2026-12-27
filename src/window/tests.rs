@@ -3208,7 +3208,9 @@ fn not_translated(dictations: &[(&str, i64)]) -> Vec<String> {
   names.extend(CALL.iter().map(|l| l.2.to_owned()));
   names.extend(crate::LANGUAGES.map(|l| l.1.to_owned()));
   names.push(crate::VERSION.to_owned());
-  names.extend(["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Option", "ANE"].map(Into::into));
+  names.extend(
+    ["Wavo", "Finder", "fn", "Space", "Ctrl", "Alt", "Shift", "Option", "ANE"].map(Into::into),
+  );
   names
 }
 

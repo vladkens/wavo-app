@@ -33,7 +33,8 @@ use crate::settings::{HudPosition, HudStyle};
 // Points.
 const WIDTH: f32 = 176.0;
 const HEIGHT: f32 = 36.0;
-const MAX_WIDTH: f32 = 400.0;
+// Room for the insert hint with Ctrl+Alt+Shift+Space, in the widest language and Linux's fonts.
+const MAX_WIDTH: f32 = 460.0;
 // Room for the shadow around the pill.
 const MARGIN: f32 = 12.0;
 const PAD: f32 = 14.0;
@@ -160,7 +161,7 @@ pub fn config(position: HudPosition, live: bool) -> Config {
     HudPosition::Top => Anchor::Top(0.0),
   };
 
-  let (w, h) = if live { (WIDE, HEIGHT + ROOM) } else { (MAX_WIDTH, HEIGHT) };
+  let (w, h) = if live { (WIDE.max(MAX_WIDTH), HEIGHT + ROOM) } else { (MAX_WIDTH, HEIGHT) };
   let cfg = Config::new(crate::INFO.name(), w + 2.0 * MARGIN, h + 2.0 * MARGIN);
   crate::app_config(cfg.overlay(anchor).hidden())
 }
