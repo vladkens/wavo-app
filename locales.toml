@@ -4360,6 +4360,20 @@ tr = "macOS 14.4 gerekli"
 uk = "потрібна macOS 14.4"
 zh-Hans = "需要 macOS 14.4"
 
+["Needs your attention"]
+de = "Erfordert deine Aufmerksamkeit"
+es = "Requiere tu atención"
+fr = "Requiert votre attention"
+it = "Richiede la tua attenzione"
+ja = "対応が必要です"
+ko = "확인이 필요합니다"
+pl = "Wymaga uwagi"
+pt-BR = "Requer sua atenção"
+ru = "Требует внимания"
+tr = "İlgilenmeniz gerekiyor"
+uk = "Потребує уваги"
+zh-Hans = "需要处理"
+
 ["Nepali"]
 de = "Nepalesisch"
 es = "Nepalí"

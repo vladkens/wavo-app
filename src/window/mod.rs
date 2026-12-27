@@ -118,8 +118,12 @@ const TAB_NAMES: [(Tab, nimbo::Localized); 4] = [
   (Tab::Advanced, t!("Advanced")),
 ];
 
-fn tabs() -> [Tag<'static, Tab>; 4] {
-  TAB_NAMES.map(|(tab, name)| Tag::new(tab, name.as_str()))
+/// With `waits`, Permissions has [permissions::BANG], which [Tabs] draws as a warning.
+fn tabs(waits: bool) -> [Tag<'static, Tab>; 4] {
+  TAB_NAMES.map(|(tab, name)| match Tag::new(tab, name.as_str()) {
+    tag if waits && tab == Tab::Permissions => tag.icon(permissions::BANG),
+    tag => tag,
+  })
 }
 
 /// One window, the toolbar unified with the title bar; it fits a 13-inch MacBook Air.
@@ -865,14 +869,16 @@ impl Wavo {
     let t = ui.theme();
     let names: f32 = TAB_NAMES.iter().map(|n| ui.measure(n.1.as_str(), tab_text(&t))).sum();
     let n = TAB_NAMES.len() as f32;
-    let wide = names + 2.0 * n * TAB_PAD + TAB_FRAME * (n + 1.0);
+    let waits = self.permissions_wait();
+    let mark = if waits { TAB_MARK + TAB_MARK_GAP } else { 0.0 };
+    let wide = names + mark + 2.0 * n * TAB_PAD + TAB_FRAME * (n + 1.0);
     let w = ui.size().w;
     let room = w - (self.side * w).clamp(SIDE_MIN, SIDE_MAX) - 2.0 * PAGE_X;
     let mut cur = tab;
     ui.toolbar(|ui| {
       ui.toolbar_item(ToolbarItemPlacement::Principal, |ui| {
         ui.col(Style::new().w(px(wide.min(room))), |ui| {
-          ui.picker_style(&Tabs).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs())
+          ui.picker_style(&Tabs).a11y_label(&t!("Settings")).id(TABS).picker(&mut cur, &tabs(waits))
         });
       });
     });
@@ -923,6 +929,9 @@ struct Tabs;
 /// The track's inset round the segments, and the gap between them.
 const TAB_FRAME: f32 = 2.0;
 const TAB_PAD: f32 = 14.0;
+/// The warning after a tab's name, and the gap before it.
+const TAB_MARK: f32 = 14.0;
+const TAB_MARK_GAP: f32 = 5.0;
 
 fn tab_text(t: &nimbo::Theme) -> TextStyle {
   TextStyle::new(t.font().size(12.5).weight(nimbo::Weight::Medium), t.text()).nowrap()
@@ -942,10 +951,25 @@ impl PickerStyle for Tabs {
     ui.row(frame.bg(track), |ui| {
       for i in 0..n {
         let on = sel == Some(i);
-        let share = ui.measure(c.label(i), text) + 2.0 * TAB_PAD;
+        let icon = c.icon(i);
+        let mark = icon.map_or(0.0, |_| TAB_MARK + TAB_MARK_GAP);
+        let share = ui.measure(c.label(i), text) + mark + 2.0 * TAB_PAD;
         let s = Style::new().w(nimbo::Dim::Grow(share)).h(grow()).radius(5.0).center();
+        let s = s.gap(TAB_MARK_GAP);
         let s = if on { s.bg(thumb).shadow(shadow).border(0.5, alpha(ink, 0.12)) } else { s };
-        ui.with_id(c.item_id(i)).row(b.pointer(s), |ui| ui.text(c.label(i), text));
+        if icon.is_some()
+          && let Some(a) = ui.a11y_of(c.item_id(i))
+        {
+          a.description(&t!("Needs your attention"));
+        }
+
+        ui.with_id(c.item_id(i)).row(b.pointer(s), |ui| {
+          ui.text(c.label(i), text);
+          if let Some(icon) = icon {
+            let s = Style::new().w(px(TAB_MARK)).h(px(TAB_MARK)).radius(TAB_MARK / 2.0).center();
+            ui.col(s.bg(t.warning()), |ui| ui.icon(icon.stroke(2.8), 9.0, [1.0; 4]));
+          }
+        });
       }
     });
   }

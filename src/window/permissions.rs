@@ -48,8 +48,8 @@ const NO_TRAY: Localized = t!(
   "The desktop shows no tray icons, so Wavo’s menu is not there: open Wavo again from the apps \
   to get here. On GNOME, the AppIndicator extension shows them."
 );
-/// An exclamation mark, in a [Step::Blocked] circle.
-const BANG: Icon = Icon::new("M12 6.5v7M12 17.2v.3");
+/// An exclamation mark, in a [Step::Blocked] circle and on the page's tab.
+pub(super) const BANG: Icon = Icon::new("M12 6.5v7M12 17.2v.3");
 
 /// A permission's row: what it is, why it is asked, and what its button does.
 struct Row {
@@ -199,6 +199,31 @@ impl Wavo {
     }
 
     rows
+  }
+
+  /// Something here waits for a click before dictations work: a permission needed, or a model to
+  /// download. Its tab shows it. Not what only an administrator can allow, nor, with auto-paste
+  /// off, what only puts the text into other apps.
+  pub(super) fn permissions_wait(&self) -> bool {
+    let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+    let unused = |id| match id {
+      "enable-typing" => !self.settings.auto_paste,
+      "allow-paste" => !self.settings.auto_paste && !lone,
+      _ => false,
+    };
+    let row = |r: &Row| r.needed && !r.done && r.ask.is_some() && !unused(r.id);
+    self.permission_list().iter().any(row) || self.model_waits()
+  }
+
+  /// Nothing transcribes and no download is on its way.
+  fn model_waits(&self) -> bool {
+    if self.transcribes() {
+      return false;
+    }
+
+    let model = self.chosen_model().unwrap_or_else(|| self.first_model());
+    let state = self.shell.download_state(model.name);
+    !matches!(state, Some(Download::Running { .. } | Download::Preparing))
   }
 
   fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle, rows: Vec<Row>) {
