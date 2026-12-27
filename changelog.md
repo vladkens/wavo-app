@@ -1,3 +1,27 @@
+## v0.5.4 – 2026-12-27
+
+### Features
+
+- Added typing into other apps on macOS with no Accessibility and without touching the clipboard: turn on "Type into other apps" in Permissions; a single-key shortcut such as fn still needs Accessibility (#130)
+- Added "Copy when not pasted" to Advanced → Dictation: whether a text that couldn't be pasted goes to the clipboard (#128)
+
+### Fixes
+
+- Fixed a paste losing an image from the clipboard, or leaving the dictation on it, when the app it was copied from gives its data late (#130)
+- Fixed an open System Settings page, such as Sound, showing up as a call (#130)
+- Fixed the text of a short update message sitting off-centre in its popover (#129)
+
+### Improvements
+
+- Made Permissions open once after the update for people who paste through Accessibility, to turn on typing; until they do, pasting works as before (#132)
+- Added a mark on the Permissions tab while something there needs you, such as a permission or a model to download (#132)
+- Explained what Accessibility is still for: a single-key shortcut, and ⌘V where typing fails (#132)
+- Put the permissions dictation needs first, and the optional ones at the bottom of the page (#130)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.3...v0.5.4
+
+---
+
 ## v0.5.3 – 2026-12-23
 
 ### Improvements
