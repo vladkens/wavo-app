@@ -163,7 +163,7 @@ impl Wavo {
     if mac {
       let prompts = permissions::accessibility_prompts();
       let ask = Some(Ask::Pane(Pane::Accessibility, prompts));
-      let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+      let lone = self.settings.single_key();
       rows.push(match a.input_method {
         None => {
           let (why, ask) = match (a.needs_admin, prompts) {
@@ -205,7 +205,7 @@ impl Wavo {
   /// download. Its tab shows it. Not what only an administrator can allow, nor, with auto-paste
   /// off, what only puts the text into other apps.
   pub(super) fn permissions_wait(&self) -> bool {
-    let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+    let lone = self.settings.single_key();
     let unused = |id| match id {
       "enable-typing" => !self.settings.auto_paste,
       "allow-paste" => !self.settings.auto_paste && !lone,

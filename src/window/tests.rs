@@ -899,6 +899,22 @@ fn the_two_shortcuts_are_never_the_same() {
   assert_eq!(keys(&fake), both);
 }
 
+/// Whoever dictates with the insert shortcut's default can turn the insert on too: with the other's
+/// default.
+#[test]
+fn the_insert_turns_on_beside_its_default_taken() {
+  let home = Home::new("window-insert-taken", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let default = Settings::default();
+  let hotkey = default.insert_hotkey.clone().unwrap();
+  let mut h = home.harness(&fake, Settings { hotkey, insert_hotkey: None, ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::General));
+  h.frame();
+  click(&mut h, Id::of("insert-on"));
+  assert_eq!(fake.log().settings.insert_hotkey.as_ref(), Some(&default.hotkey));
+  assert!(h.rect(Id::of("insert-note")).is_none());
+}
+
 /// General has the eight settings, by name, in their order.
 #[test]
 fn general_has_eight_settings() {
@@ -2775,6 +2791,12 @@ fn permissions_offer_typing_before_accessibility() {
   h.frame();
   assert!(h.rect(Id::of("enable-typing")).is_none(), "{}", h.a11y());
   assert!(below(&h));
+
+  // The insert shortcut's too.
+  let insert_hotkey = Some("right_option".into());
+  h.app_mut().update(&Settings { insert_hotkey, ..Settings::default() }, &Status::default(), 0);
+  h.frame();
+  assert!(h.a11y().contains("Needed for your shortcut, a single key."), "{}", h.a11y());
 
   // A single key needs Accessibility: the row and the shortcut's note say so.
   h.app_mut().update(

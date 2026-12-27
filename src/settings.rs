@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use isolang::Language;
-use nimbo::{Locale, Localized, t};
+use nimbo::{Hotkey, Locale, Localized, t};
 use serde::{Deserialize, Serialize};
 
 use crate::audio::Microphone;
@@ -247,6 +247,14 @@ impl Settings {
           settings.star = Some(Star::Later(1));
         }
 
+        // From before the insert shortcut, whose default the person dictates with: off.
+        let had = serde_json::from_slice::<serde_json::Value>(&bytes);
+        let new = had.is_ok_and(|v| v.get("insert_hotkey").is_none());
+        let insert = settings.insert_hotkey.as_deref().and_then(|h| Hotkey::parse(h).ok());
+        if new && insert == Hotkey::parse(&settings.hotkey).ok() {
+          settings.insert_hotkey = None;
+        }
+
         (settings, None)
       }
       Err(e) => {
@@ -284,6 +292,19 @@ impl Settings {
       Some(Star::Later(round)) => round < STAR_ROUND,
       Some(Star::Starred) => false,
     }
+  }
+
+  /// A shortcut is a modifier key alone (`fn`, `right_option`), which only the event tap hears: it
+  /// needs Accessibility on macOS.
+  pub fn single_key(&self) -> bool {
+    let keys = [Some(&self.hotkey), self.insert_hotkey.as_ref()];
+    keys.into_iter().flatten().any(|h| matches!(Hotkey::parse(h), Ok(Hotkey::Modifier(_))))
+  }
+
+  /// The insert shortcut turned on: its default, or the dictation's when that one has it.
+  pub fn insert_default(&self) -> String {
+    let taken = Hotkey::parse(&self.hotkey) == Hotkey::parse(DEFAULT_INSERT_HOTKEY);
+    if taken { DEFAULT_HOTKEY } else { DEFAULT_INSERT_HOTKEY }.into()
   }
 
   /// The paste puts the clipboard back afterwards, which needs reading it.
@@ -604,6 +625,8 @@ mod tests {
     };
     assert_eq!(load(r#"{"hotkey": "fn"}"#).as_deref(), Some(DEFAULT_INSERT_HOTKEY));
     assert_eq!(load(r#"{"insert_hotkey": null}"#), None);
+    let taken = format!(r#"{{"hotkey": "{DEFAULT_INSERT_HOTKEY}"}}"#);
+    assert_eq!(load(&taken), None, "the person dictates with it");
     let off = Settings { insert_hotkey: None, ..Settings::default() };
     off.save(&path).unwrap();
     assert_eq!(Settings::load(&path).0, off);

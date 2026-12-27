@@ -88,6 +88,8 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 /// The hotkeys' places in [Hotkeys::set]: the dictation's, and the last dictation's insert.
 const DICTATE: usize = 0;
 const INSERT: usize = 1;
+/// From the insert shortcut's release on Wayland, which its first key up makes, to its last key up.
+const KEYS_UP: Duration = Duration::from_millis(300);
 
 struct App {
   tray: Tray<Action>,
@@ -253,7 +255,7 @@ fn start(
         _ => DICTATE,
       };
       match Input::from_edge(edge) {
-        Some(input) if which == INSERT => return handle.insert_key(input),
+        Some(input) if which == INSERT => return insert_key(&handle, input),
         Some(input) => handle.input(input),
         None => {}
       }
@@ -351,7 +353,7 @@ fn start(
   let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
   // Typing by the input method needs no Accessibility, but a modifier key alone as the hotkey does.
   let typing = input_method::bundled().is_some();
-  let modifier = !app.accessibility && !needs_admin() && modifier_alone(&saved.hotkey);
+  let modifier = !app.accessibility && !needs_admin() && saved.single_key();
   let mute = !app.delivers() && (typing || !needs_admin());
   let missing = mute || modifier || app.mic() != Access::Granted || no_model;
   let missing = missing || look_at_tray().is_some();
@@ -774,10 +776,20 @@ fn offers_typing(
   off && accessibility && settings.auto_paste && !settings.typing_offered
 }
 
-/// The hotkey is a modifier key alone (`fn`, `right_option`), which only the event tap hears: it
-/// needs Accessibility on macOS.
-fn modifier_alone(hotkey: &str) -> bool {
-  matches!(Hotkey::parse(hotkey), Ok(Hotkey::Modifier(_)))
+/// The insert shortcut's edge to the session. On Wayland its press goes once the keys had time to
+/// come up: the paste there, keys through the portal, would join the ones still held.
+fn insert_key(handle: &Handle, input: Input) {
+  if !nimbo::hotkey::start_asks() {
+    return handle.insert_key(input);
+  }
+
+  if let Input::KeyUp { .. } = input {
+    let handle = handle.clone();
+    proxy().after(KEYS_UP, move |_| {
+      handle.insert_key(Input::KeyDown { at: Instant::now(), repeat: false });
+      handle.insert_key(Input::KeyUp { at: Instant::now() });
+    });
+  }
 }
 
 /// Accessibility needs an administrator (the admin group, 80) to allow it: macOS. Asked once; a
@@ -1335,7 +1347,7 @@ impl App {
     let hotkey_error = self
       .hotkey_error(DICTATE, &update.settings.hotkey)
       .or_else(|| self.hotkey_error(INSERT, insert?));
-    let modifier = modifier_alone(&update.settings.hotkey);
+    let modifier = update.settings.single_key();
     let system = menu::System {
       // Nothing to ask for where only an administrator can allow it; with the input method only
       // for a modifier key alone as the hotkey.

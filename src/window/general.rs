@@ -453,7 +453,7 @@ impl Wavo {
   }
 
   /// The shortcut that inserts the last dictation, and its switch: off, the shortcut is gone; on
-  /// again, the default.
+  /// again, [Settings::insert_default].
   fn insert_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
     let mark = self.shortcut_mark(Key::Insert);
     let mut row =
@@ -470,8 +470,8 @@ impl Wavo {
 
       if ui.id("insert-on").toggle(&mut on, ()).changed {
         self.same_key = None;
-        let default = Settings::default().insert_hotkey.filter(|_| on);
-        self.set_shortcut(Key::Insert, default);
+        let hotkey = on.then(|| self.settings.insert_default());
+        self.set_shortcut(Key::Insert, hotkey);
       }
     });
   }
