@@ -2,7 +2,7 @@
 
 //! `settings.json` in the data home: a missing file or field is the default; a file that does not
 //! parse is copied to `settings.json.bad` and the defaults are used. The window shows General's
-//! seven and Advanced's nine, the code following each as stored, and only the defaults differ by
+//! eight and Advanced's nine, the code following each as stored, and only the defaults differ by
 //! mode ([Settings::without_paste]); the rest are fixed (`#[serde(skip)]`): one behaviour for
 //! everyone, whatever an older file says, and not written back.
 
@@ -28,6 +28,9 @@ pub const KEYBOARD: &str = "keyboard";
 // opens a window's menu.
 const DEFAULT_HOTKEY: &str =
   if cfg!(target_os = "macos") { "option+space" } else { "ctrl+alt+space" };
+// The same with Shift.
+const DEFAULT_INSERT_HOTKEY: &str =
+  if cfg!(target_os = "macos") { "option+shift+space" } else { "ctrl+alt+shift+space" };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +38,8 @@ pub struct Settings {
   pub schema_version: u32,
   /// A chord (`option+space`) or a modifier alone (`left_option`, `fn`), nimbo's hotkey grammar.
   pub hotkey: String,
+  /// Inserts the last dictation where the person types now, in the same grammar; `None` is off.
+  pub insert_hotkey: Option<String>,
   pub activation: Activation,
   pub microphone: Microphone,
   /// A language code, `auto` for the model to detect it, or [KEYBOARD].
@@ -177,6 +182,7 @@ impl Default for Settings {
     Self {
       schema_version: 1,
       hotkey: DEFAULT_HOTKEY.into(),
+      insert_hotkey: Some(DEFAULT_INSERT_HOTKEY.into()),
       activation: Activation::HoldOrToggle,
       microphone: Microphone::Automatic,
       language: "auto".into(),
@@ -585,6 +591,22 @@ mod tests {
     assert_eq!(fixed.route(Some("ru")), (some("parakeet-v3"), some("de")));
     let auto = Settings { language: "auto".into(), ..keyboard };
     assert_eq!(auto.route(Some("ru")), (some("parakeet-v3"), None));
+  }
+
+  /// A file from before the insert shortcut gets the default; one turned off stays off.
+  #[test]
+  fn the_insert_shortcut_is_on_unless_turned_off() {
+    let dir = TempDir::new("settings-insert");
+    let path = dir.path().join(FILE);
+    let load = |text: &str| {
+      fs::write(&path, text).unwrap();
+      Settings::load(&path).0.insert_hotkey
+    };
+    assert_eq!(load(r#"{"hotkey": "fn"}"#).as_deref(), Some(DEFAULT_INSERT_HOTKEY));
+    assert_eq!(load(r#"{"insert_hotkey": null}"#), None);
+    let off = Settings { insert_hotkey: None, ..Settings::default() };
+    off.save(&path).unwrap();
+    assert_eq!(Settings::load(&path).0, off);
   }
 
   #[test]

@@ -51,7 +51,7 @@ Wavo is inspired by [Handy](https://github.com/cjpais/Handy) and runs the same G
 
    **Which model?** Parakeet Ultra is the default: one model for 25 languages with the lowest error rate of them. If you speak one or two languages, smaller single-language models can be faster and as accurate: I dictate with Parakeet v2 for English and GigaAM v3 for Russian, and the keyboard layout picks between them (Settings › General › Language › Keyboard layout).
 
-3. Hold **Option-Space** (Ctrl+Alt+Space on Windows and Linux), speak and let go. A short tap starts a longer dictation that the next press ends; Esc cancels.
+3. Hold **Option-Space** (Ctrl+Alt+Space on Windows and Linux), speak and let go. A short tap starts a longer dictation that the next press ends; Esc cancels. Switched windows before the text came? **Option-Shift-Space** (Ctrl+Alt+Shift+Space) inserts the last dictation where you are now.
 4. For a call, choose Record Meeting in the tray, or Record when Wavo asks as the call starts. The transcript is under Meetings once you stop.
 
 **Coming from Handy?** Quit Handy and run this, then bring in `~/Downloads/handy-export.zip` with Import Dictations… in the ⋯ menu under the dictations: your history comes over with its recordings, and Handy itself is only read.

@@ -159,8 +159,8 @@ pub struct System {
   /// The input method can type, but isn't enabled, and nothing pastes: the dictations reach no
   /// field (macOS).
   pub no_typing: bool,
-  /// The hotkey does not parse, or the OS refused it.
-  pub hotkey_error: Option<String>,
+  /// The first hotkey that does not parse or the OS refused, as the settings have it, and why.
+  pub hotkey_error: Option<(String, String)>,
   /// The hotkey waits for the person to let the desktop's portal ask them (Wayland).
   pub hotkey_portal: bool,
   /// The paste waits for the person to let the desktop's RemoteDesktop portal ask them (Wayland).
@@ -181,7 +181,7 @@ pub struct Warning {
   pub action: bool,
 }
 
-pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> {
+pub fn warnings(system: &System, status: &Status) -> Vec<Warning> {
   let mut list = Vec::new();
   let mut add = |id, text: String, action| list.push(Warning { id, text, action });
   if !system.accessibility {
@@ -192,10 +192,10 @@ pub fn warnings(system: &System, hotkey: &str, status: &Status) -> Vec<Warning> 
     add(Warn::Typing, t!("Allow Typing into Other Apps…").to_string(), true);
   }
 
-  if let Some(e) = &system.hotkey_error {
+  if let Some((hotkey, e)) = &system.hotkey_error {
     // As the platform names its keys (Ctrl+Alt+K, not the stored ctrl+option+k); a click opens
     // General, where it changes.
-    let label = Hotkey::parse(hotkey).map_or_else(|_| hotkey.to_owned(), |h| h.label());
+    let label = Hotkey::parse(hotkey).map_or_else(|_| hotkey.clone(), |h| h.label());
     add(Warn::Hotkey, t!("The hotkey “{label}” does not work: {e}", label, e), true);
   }
 
@@ -331,7 +331,7 @@ pub fn menu(
     items.push(Item::button(Action::MeetingNote, &note).enabled(false));
   }
 
-  let last = status.last.as_ref().is_some_and(|l| !l.text.is_empty());
+  let last = status.last_text.is_some();
   let (mic, mics, note) = microphones(mics);
   items.extend([
     Item::Divider,
@@ -478,7 +478,7 @@ mod tests {
   use super::*;
   use crate::audio::{Choice, Transport};
   use crate::meeting::Unfinished;
-  use crate::session::{Last, Meetings};
+  use crate::session::Meetings;
 
   const NO_MICS: (&[Device], &Microphone, bool) = (&[], &Microphone::System, false);
 
@@ -582,10 +582,7 @@ mod tests {
     let quit = items.last().unwrap().shortcut();
     assert_eq!(quit.is_some(), cfg!(target_os = "macos"), "⌘Q in macOS's menu only");
 
-    // One without text has nothing to copy.
-    s.last = Some(Last { text: String::new(), ..Last::default() });
-    assert!(!plain(&s, &[], None)[4].is_enabled());
-    s.last = Some(Last { text: "hello".into(), ..Last::default() });
+    s.last_text = Some("hello".into());
     assert!(plain(&s, &[], None)[4].is_enabled());
   }
 
@@ -593,10 +590,10 @@ mod tests {
   fn warnings_open_what_fixes_them_and_turn_the_icon() {
     let mut s = Status::default();
     let fine = System { accessibility: true, ..System::default() };
-    assert_eq!((warnings(&fine, "f5", &s), icon(&s, &[])), (vec![], Icon::Idle));
+    assert_eq!((warnings(&fine, &s), icon(&s, &[])), (vec![], Icon::Idle));
 
     let system = System {
-      hotkey_error: Some("taken".into()),
+      hotkey_error: Some(("f5".into(), "taken".into())),
       hotkey_portal: true,
       paste_portal: true,
       no_microphone: true,
@@ -607,7 +604,7 @@ mod tests {
     };
     s.no_model = Some(NoModel::NoneDownloaded);
     s.warnings = vec!["no sound from USB Mic".into()];
-    let list = warnings(&system, "f5", &s);
+    let list = warnings(&system, &s);
     let ids: Vec<_> = list.iter().map(|w| (w.id, w.action)).collect();
     let expected = [
       (Warn::Accessibility, true),
@@ -864,7 +861,7 @@ mod tests {
       live: None,
       hearing: false,
     });
-    let list = warnings(&fine, "f5", &s);
+    let list = warnings(&fine, &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.as_str(), w.action)).collect();
     assert_eq!(got, [(Warn::Status, "No sound from other apps for 2 minutes", false)]);
     let want = [(Action::StopMeeting, false), (Action::PauseMic(true), false)];
@@ -908,7 +905,7 @@ mod tests {
     let (now, day) = (now_ms(), 86_400_000);
     let unfinished = |started_at| Unfinished { dir: PathBuf::new(), started_at, duration_ms: 0 };
     s.meetings.unfinished = vec![unfinished(now), unfinished(now - day)];
-    let list = warnings(&fine, "f5", &s);
+    let list = warnings(&fine, &s);
     let (today, yesterday) = (local_time(now).unwrap(), local_time(now - day).unwrap());
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
     let yesterday = format!("{} {}", yesterday.short_day_month(), yesterday.hm());
@@ -935,7 +932,7 @@ mod tests {
       error: "no disk".into(),
     };
     s.meetings = Meetings { failed: vec![failed(Some(now)), failed(None)], ..Meetings::default() };
-    let list = warnings(&fine, "f5", &s);
+    let list = warnings(&fine, &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
     let want = [
       (Warn::FailedMeeting(0), format!("Transcript of {} failed…", today.hm()), true),
@@ -946,7 +943,7 @@ mod tests {
 
     // One waiting for a model of meetings: a click shows its download.
     s.meetings = Meetings { waits_for: Some(crate::engine::diarizer()), ..Meetings::default() };
-    let list = warnings(&fine, "f5", &s);
+    let list = warnings(&fine, &s);
     let got: Vec<_> = list.iter().map(|w| (w.id, w.text.clone(), w.action)).collect();
     assert_eq!(got, [(Warn::Waits, "Transcript waits for a download…".into(), true)]);
   }
@@ -1008,8 +1005,7 @@ mod tests {
       crate::testing::shots_locale(&mut h);
       h.event(Event::Appearance(appearance));
       // Made once the harness has set the language.
-      let last = Last { text: "hello".into(), outcome: Outcome::Done, ..Last::default() };
-      let mut s = Status { last: Some(last), ..Status::default() };
+      let mut s = Status { last_text: Some("hello".into()), ..Status::default() };
       let mics = (&devices[..], &Microphone::Automatic, false);
       let idle = menu(Some("⌥Space"), &s, &[], mics, (&two, &pick, false), None);
       s.meeting = Some(MeetingStatus {
@@ -1027,7 +1023,7 @@ mod tests {
       s.meeting = None;
       s.meetings.transcribing = Some((PathBuf::new(), 40));
       s.no_model = Some(NoModel::Gone { model: "Whisper Turbo".into() });
-      let list = warnings(&System::default(), "f5", &s);
+      let list = warnings(&System::default(), &s);
       let gone_pick = Pick { active: Some(0), other: Some(("Whisper Turbo".into(), false)) };
       let update = State::Available(Release::test("1.2.0"));
       s.state = Phase::Transcribing;

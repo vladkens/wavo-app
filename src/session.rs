@@ -38,7 +38,7 @@ use std::{fs, mem};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use crossbeam_channel::{Receiver, Sender, at, bounded, never, select, unbounded};
 use nimbo::hotkey::Edge;
-use nimbo::{Localized, t};
+use nimbo::{Hotkey, Localized, t};
 use tracing::{debug, info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
@@ -90,6 +90,9 @@ pub const HOLD_THRESHOLD: Duration = Duration::from_millis(300);
 /// the platform does not flag it (macOS repeats a key after at most ~1.8 s): a lost release costs
 /// at most this long.
 pub const REPEAT_WINDOW: Duration = Duration::from_secs(2);
+
+/// Why nothing was inserted: no dictation in this run had a text.
+pub const NOTHING: &str = "there is no dictation to insert";
 
 /// Number of a dictation, from 1.
 pub type Take = u64;
@@ -361,6 +364,11 @@ pub struct Status {
   pub recording: Option<RecordingStatus>,
   pub engine: EngineStatus,
   pub last: Option<Last>,
+  /// The text of the last dictation that had one: the menu's Copy Last Dictation and the insert
+  /// shortcut take it.
+  pub last_text: Option<String>,
+  /// The insert shortcut's last press.
+  pub inserted: Option<Inserted>,
   /// The entry of the dictation in progress, recording or transcribing.
   pub current: Option<i64>,
   /// With [settings::KEYBOARD], the language of the dictation in progress: the layout's while it
@@ -496,6 +504,14 @@ pub struct Last {
   pub took_ms: Option<u64>,
 }
 
+/// What came of a press of the insert shortcut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inserted {
+  /// Its number, from 1.
+  pub press: u64,
+  pub refused: Option<String>,
+}
+
 /// What a platform shell shows, sent to the [`Observer`] after every change.
 #[derive(Debug, Clone)]
 pub struct Update {
@@ -557,6 +573,8 @@ pub enum Request {
 
 enum Msg {
   Input(Input),
+  /// An edge of the insert shortcut ([Handle::insert_key]).
+  InsertKey(Input),
   Request(Request, Sender<Result<(), String>>),
   Edit(Box<dyn FnOnce(&mut Settings) + Send>),
   CheckModel,
@@ -625,6 +643,9 @@ impl Session {
       dictation: None,
       pasted: None,
       last: None,
+      last_text: None,
+      inserted: None,
+      insert_down: None,
       last_warnings: Vec::new(),
       retranscribing: Vec::new(),
       originals: BTreeMap::new(),
@@ -679,6 +700,11 @@ impl Drop for Session {
 impl Handle {
   pub fn input(&self, input: Input) {
     let _ = self.0.send(Msg::Input(input));
+  }
+
+  /// An edge of the shortcut that inserts the last dictation.
+  pub fn insert_key(&self, input: Input) {
+    let _ = self.0.send(Msg::InsertKey(input));
   }
 
   /// Edits apply in order to the latest settings, which are saved and used from then on.
@@ -874,6 +900,11 @@ struct Controller<O: TextOutput> {
   dictation: Option<Dictation<O::Target>>,
   pasted: Option<Pasted<O::Target>>,
   last: Option<Last>,
+  /// [Status::last_text]
+  last_text: Option<String>,
+  inserted: Option<Inserted>,
+  /// The insert shortcut's last press or repeat, if no release came after it.
+  insert_down: Option<Instant>,
   last_warnings: Vec<String>,
   retranscribing: Vec<Retranscription>,
   originals: BTreeMap<i64, Original>,
@@ -1038,6 +1069,11 @@ impl<O: TextOutput> Controller<O> {
         }
 
         self.feed(input);
+      }
+      Msg::InsertKey(input) => {
+        if self.insert_pressed(input) {
+          self.insert_last();
+        }
       }
       Msg::Request(request, reply) => {
         let _ = reply.send(self.on_request(request).map_err(|e| format!("{e:#}")));
@@ -1739,25 +1775,51 @@ impl<O: TextOutput> Controller<O> {
   fn deliver(&mut self) {
     let d = self.dictation.as_mut().unwrap();
     let auto_paste = self.settings.auto_paste;
+    let (text, target, began) = (d.last.text.clone(), d.target.take(), d.began);
+    let copy = self.settings.copy_unpasted || d.last.entry.is_none();
+    let refused = self.put(&text, target, began, auto_paste, copy);
+
+    let d = self.dictation.as_mut().unwrap();
+    if let Some(why) = &refused {
+      info!("dictation {}: not pasted: {why}", d.last.take);
+    }
+
+    (d.last.pasted, d.last.not_pasted) = (refused.is_none(), refused);
+    if let Some(id) = d.last.entry {
+      // Without auto-paste nothing was refused: the history keeps no reason.
+      let why = d.last.not_pasted.as_deref().filter(|_| auto_paste);
+      log_history(self.history.db.mark_pasted(id, d.last.pasted, why));
+    }
+  }
+
+  /// `said` as [Controller::deliver] says, into `target`, where the person was at `began`; why
+  /// not, when it was not pasted.
+  fn put(
+    &mut self,
+    said: &str,
+    target: Option<O::Target>,
+    began: Instant,
+    paste: bool,
+    copy: bool,
+  ) -> Option<String> {
     let keep = self.settings.keep_in_clipboard;
-    let mut text = d.last.text.clone();
+    let mut text = said.to_owned();
     if self.settings.clean_text {
       let open = |p: &Pasted<O::Target>| {
-        p.open && d.target.as_ref().is_some_and(|target| !O::moved(&p.target, target))
+        p.open && target.as_ref().is_some_and(|target| !O::moved(&p.target, target))
       };
-      if self.pasted.as_ref().is_some_and(|p| open(p) && d.began - p.at < GOING_ON) {
+      if self.pasted.as_ref().is_some_and(|p| open(p) && began - p.at < GOING_ON) {
         text = cleanup::going_on(&text);
       }
 
       text = format!("{} ", text.trim_end());
     }
 
-    let refused = match (&d.target, auto_paste) {
+    let refused = match (&target, paste) {
       (Some(target), true) => self.output.paste(&text, target, keep).err().map(|e| e.to_string()),
       (None, true) => Some("the app in focus when the dictation started is unknown".into()),
       (_, false) => Some("auto-paste is off".into()),
     };
-    let copy = self.settings.copy_unpasted || d.last.entry.is_none();
     let refused = refused.map(|why| match copy {
       false => why,
       true => match self.output.copy(&text) {
@@ -1766,24 +1828,61 @@ impl<O: TextOutput> Controller<O> {
       },
     });
 
-    if let Some(why) = &refused {
-      info!("dictation {}: not pasted: {why}", d.last.take);
-    }
-
     // A text not pasted, or pasted as written, is none a next paste goes on from.
-    let open = !cleanup::ends_sentence(&d.last.text);
+    let open = !cleanup::ends_sentence(said);
     let at = (self.config.clock)();
-    self.pasted = match (&refused, d.target.take()) {
+    self.pasted = match (&refused, target) {
       (None, Some(target)) if self.settings.clean_text => Some(Pasted { target, at, open }),
       _ => None,
     };
 
-    (d.last.pasted, d.last.not_pasted) = (refused.is_none(), refused);
-    if let Some(id) = d.last.entry {
-      // Without auto-paste nothing was refused: the history keeps no reason.
-      let why = d.last.not_pasted.as_deref().filter(|_| auto_paste);
-      log_history(self.history.db.mark_pasted(id, d.last.pasted, why));
+    refused
+  }
+
+  /// The insert shortcut's `input` is its press: a chord's at once, not its autorepeat; a modifier
+  /// key alone's as a tap, once it is up, as with another key it is the person's own chord (⌥E).
+  fn insert_pressed(&mut self, input: Input) -> bool {
+    let hotkey = self.settings.insert_hotkey.as_deref().map(Hotkey::parse);
+    let lone = matches!(hotkey, Some(Ok(Hotkey::Modifier(_))));
+    let since = |at: Instant, down: Option<Instant>| down.map(|t| at.saturating_duration_since(t));
+    match input {
+      Input::KeyDown { at, repeat } => {
+        let held = since(at, self.insert_down.replace(at)).is_some_and(|t| t < REPEAT_WINDOW);
+        !lone && !repeat && !held
+      }
+      Input::KeyUp { at } => {
+        let held = since(at, self.insert_down.take());
+        lone && held.is_some_and(|t| t < HOLD_THRESHOLD)
+      }
+      _ => {
+        self.insert_down = None;
+        false
+      }
     }
+  }
+
+  /// The last dictation's text again, where the person types now, whatever auto-paste says: they
+  /// asked. Not while a dictation runs: it goes on.
+  fn insert_last(&mut self) {
+    if self.dictation.is_some() {
+      info!("insert: a dictation runs");
+      return;
+    }
+
+    let refused = match self.last_text.clone() {
+      Some(text) => {
+        let (target, now) = (self.output.target(), (self.config.clock)());
+        self.put(&text, Some(target), now, true, self.settings.copy_unpasted)
+      }
+      None => Some(NOTHING.into()),
+    };
+    match &refused {
+      Some(why) => info!("insert: not inserted: {why}"),
+      None => info!("insert: the last dictation inserted"),
+    }
+
+    let press = self.inserted.as_ref().map_or(0, |i| i.press) + 1;
+    self.inserted = Some(Inserted { press, refused });
   }
 
   /// Ends the dictation before it reached the engine.
@@ -1849,6 +1948,10 @@ impl<O: TextOutput> Controller<O> {
     let seconds = d.duration_ms as f64 / 1000.0;
     let (take, outcome) = (d.last.take, d.last.outcome);
     info!("dictation {take}: {outcome:?} ({seconds:.1} s{})", after_stop.unwrap_or_default());
+    if !d.last.text.is_empty() {
+      self.last_text = Some(d.last.text.clone());
+    }
+
     (self.last, self.last_warnings) = (Some(d.last), d.warnings);
     self.cleanup();
   }
@@ -2545,6 +2648,8 @@ impl<O: TextOutput> Controller<O> {
       }),
       engine,
       last: self.last.clone(),
+      last_text: self.last_text.clone(),
+      inserted: self.inserted.clone(),
       current: d.and_then(|d| d.last.entry),
       language: d.filter(|_| self.settings.follows_keyboard()).and_then(|d| match &d.job {
         Some(job) => job.language.clone(),
@@ -3153,6 +3258,96 @@ mod tests {
     assert_eq!(last.not_pasted.as_deref(), Some("auto-paste is off; the text is on the clipboard"));
     assert_eq!(s.kept(&last).not_pasted, None, "nothing was refused");
     assert_eq!(s.output.went(), Clipboard);
+  }
+
+  /// The insert shortcut puts the last text where the person is at the press, as often as it is
+  /// pressed, whatever auto-paste says; its autorepeat and a press while a dictation runs do
+  /// nothing, and a dictation cancelled since keeps the text.
+  #[test]
+  fn the_last_dictation_is_inserted_where_the_person_is() {
+    let s = hello("session-insert");
+    let down = |repeat| s.handle.insert_key(Input::KeyDown { at: Instant::now(), repeat });
+    let up = || s.handle.insert_key(Input::KeyUp { at: Instant::now() });
+    let press = |n| {
+      down(false);
+      up();
+      let told = |u: &Update| u.status.inserted.as_ref().is_some_and(|i| i.press == n);
+      s.update_where("the insert", told).status
+    };
+
+    let status = press(1);
+    assert_eq!((status.last_text, s.pasted().len()), (None, 0));
+    assert_eq!(status.inserted.unwrap().refused.as_deref(), Some(NOTHING));
+
+    s.output.log().refuse = Some(NotPasted::FocusChanged);
+    let last = s.dictate(1);
+    assert!(!last.pasted);
+    s.output.log().refuse = None;
+    s.switch(false, false);
+    let status = press(2);
+    assert_eq!((status.last_text.as_deref(), status.state), (Some("hello there"), Phase::Idle));
+    assert_eq!(status.inserted.unwrap().refused, None);
+    // Into the target taken at the press, the clipboard given back.
+    assert_eq!(s.output.went(), Pasted);
+
+    // Held: once. Then again.
+    down(false);
+    (0..3).for_each(|_| down(true));
+    down(false);
+    up();
+    press(4);
+    assert_eq!(s.pasted().len(), 2);
+    assert!(s.output.log().copied.is_empty());
+
+    // While recording: not inserted, and the dictation ends as ever.
+    s.output.log().pasted.clear();
+    s.record(0.3);
+    down(false);
+    up();
+    thread::sleep(Duration::from_millis(300));
+    s.press();
+    let status = s.finished(2);
+    assert_eq!((status.last.unwrap().outcome, s.pasted().len()), (Outcome::Done, 0));
+    assert_eq!(status.inserted.unwrap().press, 4);
+
+    s.record(0.3);
+    s.handle.input(Input::Escape);
+    let status = s.finished(3);
+    assert_eq!(status.last.unwrap().text, "");
+    assert_eq!(status.last_text.as_deref(), Some("hello there"));
+
+    // Refused: why, and the text on the clipboard as the switch says.
+    s.output.log().refuse = Some(NotPasted::SecureField);
+    let secure = Some("the focused field is a password field".to_string());
+    assert_eq!(press(5).inserted.unwrap().refused, secure);
+    assert!(s.output.log().copied.is_empty());
+  }
+
+  /// A modifier key alone inserts once it is up again after a tap: with another key it is the
+  /// person's own chord, and a hold is none.
+  #[test]
+  fn a_modifier_alone_inserts_on_its_tap() {
+    let settings = Settings { insert_hotkey: Some("right_option".into()), ..Settings::default() };
+    let s = InProcess::start("session-insert-tap", &settings, None, "", &["parakeet-v3"]);
+    let at = Instant::now();
+    let after = |ms| at + Duration::from_millis(ms);
+    let keys = [
+      Input::KeyDown { at, repeat: false },
+      Input::KeyAborted,
+      Input::KeyDown { at: after(1_000), repeat: false },
+      Input::KeyUp { at: after(1_500) },
+      Input::KeyDown { at: after(2_000), repeat: false },
+      Input::KeyUp { at: after(2_100) },
+      Input::KeyDown { at: after(3_000), repeat: false },
+      Input::KeyUp { at: after(3_100) },
+    ];
+    keys.into_iter().for_each(|k| s.handle.insert_key(k));
+    let first = s.update_where("a tap", |u| u.status.inserted.is_some()).status.inserted.unwrap();
+    assert_eq!(first.press, 1);
+    s.update_where("the next", |u| u.status.inserted.as_ref().is_some_and(|i| i.press == 2));
+    s.handle.edit_settings(|s| s.autostart = true);
+    let last = s.update_where("the edit", |u| u.settings.autostart);
+    assert_eq!(last.status.inserted.unwrap().press, 2, "two taps");
   }
 
   /// A first launch where pasting can't work saves its own defaults; settings already there stay.
@@ -3843,7 +4038,7 @@ mod tests {
 
     let status = s.finished(1);
     let system = menu::System { accessibility: true, ..menu::System::default() };
-    let shown = menu::warnings(&system, "f5", &status);
+    let shown = menu::warnings(&system, &status);
     let text = menu::SOFTWARE_GPU.to_string();
     assert_eq!(shown, [menu::Warning { id: menu::Warn::Status, text, action: false }]);
     let mics = (&[][..], &audio::Microphone::Automatic, false);

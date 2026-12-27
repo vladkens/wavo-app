@@ -1,7 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! Settings › General: the seven settings, by what they are for (what records and in which
-//! language, the key, calls, the system), and the version and the links under them; the rest are
+//! Settings › General: the eight settings, by what they are for (what records and in which
+//! language, the keys, calls, the system), and the version and the links under them; the rest are
 //! under Advanced.
 
 use std::collections::BTreeMap;
@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use nimbo::autostart::State as Autostart;
 use nimbo::{
   Align, BorderedProminentButtonStyle, Button, ButtonConfiguration, ButtonStyle, ControlSize, Dim,
-  Float, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Section, Style, Tag, TextStyle, Tone, Ui,
-  Weight, grow, px, t,
+  Float, FormRow, FormStyle, Hotkey, Icon, Id, Localized, Style, Tag, TextStyle, Tone, Ui, Weight,
+  grow, px, t,
 };
 use tracing::info;
 use wavo::hub::ModelInfo;
@@ -23,6 +23,22 @@ use crate::mic_start;
 use crate::session::label;
 use crate::settings::{Activation, KEYBOARD, OnCall, Settings, language_name};
 use crate::updater::{self, Act, State as Update};
+
+/// A shortcut of the settings: the one that dictates, or the one that inserts the last dictation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Key {
+  Dictate,
+  Insert,
+}
+
+impl Key {
+  fn of(self, settings: &Settings) -> Option<&str> {
+    match self {
+      Self::Dictate => Some(&settings.hotkey),
+      Self::Insert => settings.insert_hotkey.as_deref(),
+    }
+  }
+}
 
 pub(super) const SOURCE: &str = "https://github.com/vladkens/wavo-app";
 const COFFEE: &str = "https://buymeacoffee.com/vladkens";
@@ -92,6 +108,10 @@ const LONE_KEY_NOTE: Localized = t!(
 /// With the input method, which needs no Accessibility, a single key is the one thing that does.
 const LONE_KEY_ALLOW: Localized =
   t!("A single key needs Accessibility, under Permissions, or use a combination like ⌥Space.");
+const SAME_AS_DICTATE: Localized =
+  t!("That’s the dictation shortcut already. Choose another combination.");
+const SAME_AS_INSERT: Localized =
+  t!("That already inserts the last dictation. Choose another combination.");
 // The call rule ([crate::call_detect]): what starts a recording, and what stops it.
 const RECORD_CALLS_HELP: Localized = t!(
   "A call is an app other than Wavo that uses the microphone and plays sound for 5 s.\n\nWavo \
@@ -141,7 +161,7 @@ fn legacy(r: Retention) -> Option<Tag<'static, Retention>> {
 
 /// What keeps the shortcut from working ([Wavo::shortcut_mark]) in `s`, after its icon: an ⓘ, or a
 /// warning's triangle in its colour.
-pub(super) fn shortcut_note(ui: &mut Ui, mark: Mark, s: TextStyle) {
+pub(super) fn shortcut_note(ui: &mut Ui, id: &str, mark: Mark, s: TextStyle) {
   let t = ui.theme();
   let (icon, ink, note) = match mark {
     Mark::None => return,
@@ -150,7 +170,7 @@ pub(super) fn shortcut_note(ui: &mut Ui, mark: Mark, s: TextStyle) {
   };
   ui.row(Style::new().w(grow()).gap(6.0).align(Align::Start, Align::Start), |ui| {
     ui.icon(icon, 14.0, ink);
-    ui.id("shortcut-note").text(note, s);
+    ui.id(id).text(note, s);
   });
 }
 
@@ -181,13 +201,10 @@ impl Wavo {
           self.model_row(ui, &fs);
         });
 
-        // How the key records, as Advanced › Activation has it.
-        let how = match self.settings.activation {
-          Activation::HoldOrToggle => t!("Hold to talk, or tap once to start and again to stop."),
-          Activation::PushToTalk => t!("Hold to talk."),
-          Activation::Toggle => t!("Tap once to start and again to stop."),
-        };
-        ui.form_section(&fs, Section::new("").footer(how), |ui| self.shortcut_row(ui, &fs));
+        ui.form_section(&fs, "", |ui| {
+          self.shortcut_row(ui, &fs);
+          self.insert_row(ui, &fs);
+        });
         ui.form_section(&fs, "", |ui| self.record_calls_row(ui, &fs));
 
         ui.form_section(&fs, "", |ui| {
@@ -417,27 +434,70 @@ impl Wavo {
     self.edit(move |s| s.model = Some(name.to_owned()));
   }
 
-  /// The shortcut, and under it what keeps it from working.
+  /// The dictation's shortcut, how the key records, as Advanced › Activation has it, and what keeps
+  /// it from working.
   fn shortcut_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
-    let mark = self.shortcut_mark();
-    let mut row = FormRow::new(t!("Dictation shortcut"));
+    let how = match self.settings.activation {
+      Activation::HoldOrToggle => t!("Hold to talk, or tap once to start and again to stop."),
+      Activation::PushToTalk => t!("Hold to talk."),
+      Activation::Toggle => t!("Tap once to start and again to stop."),
+    };
+    let mark = self.shortcut_mark(Key::Dictate);
+    let mut row = FormRow::new(t!("Dictation shortcut")).caption(how);
     if !matches!(mark, Mark::None) {
-      row = row.footer(move |ui: &mut Ui, s: TextStyle| shortcut_note(ui, mark, s));
+      row =
+        row.footer(move |ui: &mut Ui, s: TextStyle| shortcut_note(ui, "shortcut-note", mark, s));
     }
 
-    ui.form_row(fs, row, |ui| self.shortcut(ui));
+    ui.form_row(fs, row, |ui| self.shortcut(ui, Key::Dictate));
   }
 
-  /// What keeps the shortcut from working, or works against it: a single key no administrator
-  /// can allow, Secure Input, macOS's own use of 🌐. Here and in Permissions' Try it.
-  pub(super) fn shortcut_mark(&self) -> Mark<'static> {
-    let note = match (self.access.secure_input, self.settings.hotkey == "fn") {
+  /// The shortcut that inserts the last dictation, and its switch: off, the shortcut is gone; on
+  /// again, the default.
+  fn insert_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let mark = self.shortcut_mark(Key::Insert);
+    let mut row =
+      FormRow::new(t!("Insert last dictation")).caption(t!("Puts it where you’re typing now."));
+    if !matches!(mark, Mark::None) {
+      row = row.footer(move |ui: &mut Ui, s: TextStyle| shortcut_note(ui, "insert-note", mark, s));
+    }
+
+    ui.form_row(fs, row, |ui| {
+      let mut on = self.settings.insert_hotkey.is_some();
+      if on {
+        self.shortcut(ui, Key::Insert);
+      }
+
+      if ui.id("insert-on").toggle(&mut on, ()).changed {
+        self.same_key = None;
+        let default = Settings::default().insert_hotkey.filter(|_| on);
+        self.set_shortcut(Key::Insert, default);
+      }
+    });
+  }
+
+  /// What keeps the shortcut from working, or works against it: the other one's keys, a single key
+  /// no administrator can allow, Secure Input, macOS's own use of 🌐. Here and in Permissions' Try
+  /// it.
+  pub(super) fn shortcut_mark(&self, key: Key) -> Mark<'static> {
+    let hotkey = key.of(&self.settings).and_then(|h| Hotkey::parse(h).ok());
+    let both = key == Key::Insert && hotkey.is_some() && hotkey == self.other(key);
+    if self.same_key == Some(key) || both {
+      return Mark::Warning(match key {
+        Key::Dictate => SAME_AS_INSERT.as_str(),
+        Key::Insert => SAME_AS_DICTATE.as_str(),
+      });
+    }
+
+    let globe = hotkey == Hotkey::parse("fn").ok();
+    // Secure Input is said once.
+    let note = match (self.access.secure_input && key == Key::Dictate, globe) {
       (true, _) => Some(SECURE_INPUT_NOTE.as_str()),
       (false, true) => Some(FN_NOTE.as_str()),
       (false, false) => None,
     };
     // A modifier alone needs the event tap, and so Accessibility.
-    let lone = matches!(Hotkey::parse(&self.settings.hotkey), Ok(Hotkey::Modifier(_)));
+    let lone = matches!(hotkey, Some(Hotkey::Modifier(_)));
     match note {
       _ if lone && self.access.needs_admin => Mark::Warning(LONE_KEY_NOTE.as_str()),
       _ if lone && !self.access.accessibility && self.access.input_method.is_some() => {
@@ -448,26 +508,54 @@ impl Wavo {
     }
   }
 
-  pub(super) fn shortcut(&mut self, ui: &mut Ui) {
-    let mut hotkey = Hotkey::parse(&self.settings.hotkey).ok();
-    // Where hotkeys are chords only (Linux), a modifier key alone would leave no hotkey at all.
-    let alone = |h: &Hotkey| !nimbo::hotkey::modifier_alone() && matches!(h, Hotkey::Modifier(_));
-    let changed = ui.id("hotkey").hotkey_recorder(&mut hotkey).changed;
-    if changed && let Some(hotkey) = hotkey.filter(|h| !alone(h)) {
-      let hotkey = hotkey.to_string();
-      info!("settings: hotkey {hotkey}");
-      self.edit(move |s| s.hotkey = hotkey.clone());
+  /// The other shortcut's keys.
+  fn other(&self, key: Key) -> Option<Hotkey> {
+    let other = if key == Key::Dictate { Key::Insert } else { Key::Dictate };
+    other.of(&self.settings).and_then(|h| Hotkey::parse(h).ok())
+  }
+
+  /// Takes `hotkey` for `key`, unless the other shortcut has it: one of them would die silently.
+  fn set_shortcut(&mut self, key: Key, hotkey: Option<String>) {
+    let parsed = hotkey.as_deref().and_then(|h| Hotkey::parse(h).ok());
+    if parsed.is_some() && parsed == self.other(key) {
+      self.same_key = Some(key);
+      return;
     }
 
-    let default = Settings::default().hotkey;
-    let off = Hotkey::parse(&self.settings.hotkey).ok() == Hotkey::parse(&default).ok();
-    if off {
+    self.same_key = None;
+    info!("settings: {key:?} shortcut {hotkey:?}");
+    self.edit(move |s| match (key, hotkey.clone()) {
+      (Key::Dictate, Some(hotkey)) => s.hotkey = hotkey,
+      (Key::Dictate, None) => {}
+      (Key::Insert, hotkey) => s.insert_hotkey = hotkey,
+    });
+  }
+
+  /// `key`'s recorder, and the way back to its default.
+  pub(super) fn shortcut(&mut self, ui: &mut Ui, key: Key) {
+    let now = key.of(&self.settings).and_then(|h| Hotkey::parse(h).ok());
+    let mut hotkey = now;
+    let (id, reset) = match key {
+      Key::Dictate => ("hotkey", "reset"),
+      Key::Insert => ("insert-hotkey", "insert-reset"),
+    };
+    // Where hotkeys are chords only (Linux), a modifier key alone would leave no hotkey at all.
+    let alone = |h: &Hotkey| !nimbo::hotkey::modifier_alone() && matches!(h, Hotkey::Modifier(_));
+    let changed = ui.id(id).hotkey_recorder(&mut hotkey).changed;
+    // Cleared (Backspace): the dictation keeps its shortcut, the insert's goes off.
+    if changed && !hotkey.as_ref().is_some_and(alone) && (hotkey.is_some() || key == Key::Insert) {
+      self.set_shortcut(key, hotkey.map(|h| h.to_string()));
+    }
+
+    let defaults = Settings::default();
+    let default = key.of(&defaults);
+    if now == default.and_then(|h| Hotkey::parse(h).ok()) {
       return;
     }
 
     let ui = ui.help(t!("Back to the default shortcut").as_str());
-    if ui.id("reset").icon_button(Icon::RESET).clicked {
-      self.edit(move |s| s.hotkey = default.clone());
+    if ui.id(reset).icon_button(Icon::RESET).clicked {
+      self.set_shortcut(key, default.map(str::to_owned));
     }
   }
 

@@ -238,7 +238,7 @@ mod tests {
     // In the menu, whole.
     let status = Status { warnings: vec![warning.into()], ..Status::default() };
     let system = menu::System { accessibility: true, ..menu::System::default() };
-    let shown = menu::warnings(&system, "f5", &status);
+    let shown = menu::warnings(&system, &status);
     let mics = (&[][..], &audio::Microphone::Automatic, false);
     let items = menu::menu(None, &status, &shown, mics, (&[], &Pick::default(), false), None)
       .items()

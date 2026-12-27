@@ -38,6 +38,7 @@ use nimbo::{
 use tracing::{info, warn};
 use wavo::hub::{self, Hub, ModelInfo};
 
+use self::general::Key;
 pub use self::general::{bluetooth_only, mic_name, microphones, not_connected};
 pub use self::models::pretty;
 use crate::audio::{self, Playback};
@@ -279,6 +280,8 @@ pub struct Wavo {
   login: Login,
   /// The shortcut recorder records: the hotkey is paused.
   recording: bool,
+  /// The shortcut last recorded for this one is the other's: not taken, said until the next try.
+  same_key: Option<Key>,
   ask: Option<Ask>,
   /// The file panel open: its answer goes to it.
   panel: Option<Panel>,
@@ -335,6 +338,7 @@ impl Wavo {
       access,
       login: Login { state: Err(String::new()), busy: None, error: None },
       recording: false,
+      same_key: None,
       ask: None,
       panel: None,
       side: SIDE,
@@ -634,8 +638,13 @@ impl App for Wavo {
     self.confirm(ui);
 
     // Also when the recorder lost its focus with the page, or the window lost the keys.
-    let recording = ui.focused(Id::of("hotkey")) && ui.window_focused();
+    let recorder = ["hotkey", "insert-hotkey"].into_iter().any(|id| ui.focused(Id::of(id)));
+    let recording = recorder && ui.window_focused();
     if recording != self.recording {
+      if recording {
+        self.same_key = None;
+      }
+
       self.recording = recording;
       self.shell.pause_hotkey(recording);
     }

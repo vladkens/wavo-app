@@ -2923,6 +2923,22 @@ tr = "odak değişti"
 uk = "фокус змінився"
 zh-Hans = "焦点已移动"
 
+# Translators: the overlay's few words after a dictation's window changed before its text came;
+# {key} is a shortcut: "⌥⇧Space". As short as it can be.
+["focus moved · {key} to insert"]
+de = "Fokus gewechselt · {key} fügt ein"
+es = "el foco cambió · {key} para insertar"
+fr = "focus déplacé · {key} pour insérer"
+it = "focus spostato · {key} per inserire"
+ja = "フォーカスが移動 · {key}で挿入"
+ko = "포커스가 이동됨 · {key}로 삽입"
+pl = "zmienił się fokus · {key} wstawi"
+pt-BR = "o foco mudou · {key} para inserir"
+ru = "фокус сменился · {key} — вставить"
+tr = "odak değişti · eklemek için {key}"
+uk = "фокус змінився · {key} — вставити"
+zh-Hans = "焦点已移动 · 按 {key} 插入"
+
 ["For meetings. Without it, only your microphone is recorded."]
 de = "Für Meetings. Ohne das wird nur dein Mikrofon aufgenommen."
 es = "Para reuniones. Sin esto, solo se graba tu micrófono."
@@ -3471,6 +3487,20 @@ ru = "Индонезийский"
 tr = "Endonezce"
 uk = "Індонезійська"
 zh-Hans = "印度尼西亚语"
+
+["Insert last dictation"]
+de = "Letztes Diktat einfügen"
+es = "Insertar el último dictado"
+fr = "Insérer la dernière dictée"
+it = "Inserisci l’ultima dettatura"
+ja = "最後の音声入力を挿入"
+ko = "마지막 받아쓰기 삽입"
+pl = "Wstaw ostatnie dyktowanie"
+pt-BR = "Inserir o último ditado"
+ru = "Вставить последнюю диктовку"
+tr = "Son dikteyi ekle"
+uk = "Вставити останнє диктування"
+zh-Hans = "插入上次听写"
 
 # Translators: in the About window; keep the name Handy as it is, it links to its page.
 ["Inspired by Handy."]
@@ -4472,6 +4502,20 @@ ru = "Диктовка не выбрана"
 tr = "Dikte seçilmedi"
 uk = "Диктування не вибрано"
 zh-Hans = "未选择听写"
+
+["no dictation yet"]
+de = "noch kein Diktat"
+es = "aún no hay dictados"
+fr = "pas encore de dictée"
+it = "ancora nessuna dettatura"
+ja = "音声入力はまだありません"
+ko = "아직 받아쓰기 없음"
+pl = "brak dyktowania"
+pt-BR = "nenhum ditado ainda"
+ru = "диктовок пока нет"
+tr = "henüz dikte yok"
+uk = "диктувань ще немає"
+zh-Hans = "尚无听写"
 
 ["No dictations"]
 de = "Keine Diktate"
@@ -5638,6 +5682,20 @@ tr = "Pencapça"
 uk = "Панджабі"
 zh-Hans = "旁遮普语"
 
+["Puts it where you’re typing now."]
+de = "Setzt es dort ein, wo du gerade schreibst."
+es = "Lo pone donde estás escribiendo ahora."
+fr = "La place là où vous écrivez maintenant."
+it = "La mette dove stai scrivendo ora."
+ja = "いま入力している場所に挿入します。"
+ko = "지금 입력 중인 곳에 넣습니다."
+pl = "Wstawia je tam, gdzie teraz piszesz."
+pt-BR = "Coloca onde você está digitando agora."
+ru = "Туда, где вы сейчас печатаете."
+tr = "Şu anda yazdığınız yere ekler."
+uk = "Туди, де ви зараз друкуєте."
+zh-Hans = "插入到你当前输入的位置。"
+
 ["Quit {name}"]
 de = "{name} beenden"
 es = "Salir de {name}"
@@ -6707,6 +6765,34 @@ ru = "Тайский"
 tr = "Tayca"
 uk = "Тайська"
 zh-Hans = "泰语"
+
+["That already inserts the last dictation. Choose another combination."]
+de = "Das fügt bereits das letzte Diktat ein. Wähle eine andere Kombination."
+es = "Ya sirve para insertar el último dictado. Elige otra combinación."
+fr = "Il sert déjà à insérer la dernière dictée. Choisissez une autre combinaison."
+it = "Inserisce già l’ultima dettatura. Scegli un’altra combinazione."
+ja = "すでに最後の音声入力の挿入に使われています。別の組み合わせを選んでください。"
+ko = "이미 마지막 받아쓰기 삽입에 쓰입니다. 다른 조합을 선택하세요."
+pl = "Ten skrót już wstawia ostatnie dyktowanie. Wybierz inną kombinację."
+pt-BR = "Já insere o último ditado. Escolha outra combinação."
+ru = "Это сочетание уже вставляет последнюю диктовку. Выберите другое."
+tr = "Bu zaten son dikteyi ekliyor. Başka bir kombinasyon seçin."
+uk = "Це сполучення вже вставляє останнє диктування. Виберіть інше."
+zh-Hans = "该组合已用于插入上次听写。请选择其他组合。"
+
+["That’s the dictation shortcut already. Choose another combination."]
+de = "Das ist bereits das Diktat-Tastenkürzel. Wähle eine andere Kombination."
+es = "Ya es el atajo de dictado. Elige otra combinación."
+fr = "C’est déjà le raccourci de dictée. Choisissez une autre combinaison."
+it = "È già la scorciatoia di dettatura. Scegli un’altra combinazione."
+ja = "すでに音声入力のショートカットです。別の組み合わせを選んでください。"
+ko = "이미 받아쓰기 단축키입니다. 다른 조합을 선택하세요."
+pl = "To już skrót dyktowania. Wybierz inną kombinację."
+pt-BR = "Já é o atalho de ditado. Escolha outra combinação."
+ru = "Это уже сочетание для диктовки. Выберите другое."
+tr = "Bu zaten dikte kısayolu. Başka bir kombinasyon seçin."
+uk = "Це вже сполучення для диктування. Виберіть інше."
+zh-Hans = "该组合已是听写快捷键。请选择其他组合。"
 
 ["the app was too busy"]
 de = "App war ausgelastet"

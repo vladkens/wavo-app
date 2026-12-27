@@ -12,7 +12,7 @@ use nimbo::{
 use wavo::hub::{self, ModelInfo};
 
 use super::dictations::compact;
-use super::general::shortcut_note;
+use super::general::{Key, shortcut_note};
 use super::models::{Download, RECOMMENDED, model_languages, pretty, recommended, ring, size_text};
 use super::{InputMethod, PAGE_X, Tab, Wavo};
 
@@ -397,16 +397,16 @@ impl Wavo {
     let s = TextStyle::new(t.font(), t.secondary());
     let hotkey = &self.settings.hotkey;
     let key = Hotkey::parse(hotkey).map_or_else(|_| hotkey.clone(), |h| h.label());
-    let mark = self.shortcut_mark();
+    let mark = self.shortcut_mark(Key::Dictate);
     ui.col(Style::new().w(grow()).pads([14.0, 2.0, 0.0, 2.0]).gap(8.0), |ui| {
       ui.text(t!("Try it"), TextStyle::new(t.bold(), t.text()));
       ui.row(Style::new().w(grow()).gap(8.0).align(Align::Start, Align::Center), |ui| {
         // Translators: Permissions' Try it; the key as the platform writes it: "⌥Space".
         let say = t!("Click the field, hold {key} and speak.", key);
         ui.col(Style::new().w(grow()), |ui| ui.id("try-say").text(say, s));
-        self.shortcut(ui);
+        self.shortcut(ui, Key::Dictate);
       });
-      shortcut_note(ui, mark, TextStyle::new(t.font().size(12.0), t.secondary()));
+      shortcut_note(ui, "shortcut-note", mark, TextStyle::new(t.font().size(12.0), t.secondary()));
       let ready = self.transcribes();
       let prompt = match ready {
         true => t!("Dictate here"),

@@ -27,13 +27,13 @@ use nimbo::{
 
 use crate::audio::{self, Meter};
 use crate::live;
-use crate::session::{NoModel, Outcome, Status};
+use crate::session::{self, NoModel, Outcome, Status};
 use crate::settings::{HudPosition, HudStyle};
 
 // Points.
 const WIDTH: f32 = 176.0;
 const HEIGHT: f32 = 36.0;
-const MAX_WIDTH: f32 = 320.0;
+const MAX_WIDTH: f32 = 400.0;
 // Room for the shadow around the pill.
 const MARGIN: f32 = 12.0;
 const PAD: f32 = 14.0;
@@ -169,13 +169,24 @@ pub fn config(position: HudPosition, live: bool) -> Config {
 
 /// What came of a dictation that ended since `before`, or a new error of a recording that did not
 /// start; `None` is no news. With `auto_paste` a refused paste is an error; with `took` a dictation
-/// without one says how long its text took.
+/// without one says how long its text took. `insert`: the shortcut that inserts the last dictation,
+/// by its label, while it works; what came of its press is news too.
 pub fn after(
   status: &Status,
   before: Option<&Status>,
   auto_paste: bool,
   took: bool,
+  insert: Option<&str>,
 ) -> Option<Show> {
+  let inserted = status.inserted.as_ref();
+  if let Some(i) = inserted.filter(|i| before.and_then(|s| s.inserted.as_ref()) != Some(*i)) {
+    return Some(match i.refused.as_deref() {
+      None => Show::Collapse,
+      Some(session::NOTHING) => Show::Error(t!("no dictation yet").to_string()),
+      Some(why) => Show::Error(refused(why, insert)),
+    });
+  }
+
   let take = |s: &Status| s.last.as_ref().map(|l| l.take);
   let Some(last) = status.last.as_ref().filter(|l| Some(l.take) != before.and_then(take)) else {
     let shown = before.and_then(|s| s.error.as_deref());
@@ -186,8 +197,7 @@ pub fn after(
   let error = match last.outcome {
     Outcome::Done if last.pasted => None,
     Outcome::Done => match last.not_pasted.as_deref() {
-      // The reason in English, as the history keeps it.
-      Some(why) if auto_paste => Some(t!("not pasted: {why}", why = short(why))),
+      Some(why) if auto_paste => Some(refused(why, insert)),
       // Without auto-paste only a failed copy is news.
       Some(why) if why.contains("copying failed") => Some(t!("copy failed").to_string()),
       _ => None,
@@ -207,6 +217,17 @@ pub fn after(
     (None, Some(done)) => Show::Done(done),
     (None, None) => Show::Collapse,
   })
+}
+
+/// Why a text was not pasted, in English as the history keeps it; for a moved focus the shortcut
+/// that inserts it, `insert`, when there is one.
+fn refused(why: &str, insert: Option<&str>) -> String {
+  match insert.filter(|_| why.contains("focus moved")) {
+    // Translators: the overlay's few words after a dictation's window changed before its text came;
+    // {key} is a shortcut: "⌥⇧Space". As short as it can be.
+    Some(key) => t!("focus moved · {key} to insert", key),
+    None => t!("not pasted: {why}", why = short(why)),
+  }
 }
 
 /// `420 ms`: whole milliseconds.
@@ -1191,12 +1212,31 @@ mod tests {
   use nimbo::{Appearance, Event, Harness, Locale};
 
   use super::*;
-  use crate::session::{Last, NotPasted};
+  use crate::session::{Inserted, Last, NotPasted};
+
+  /// The insert shortcut, by its label.
+  const KEY: Option<&str> = Some("⌥⇧Space");
 
   fn said(status: &Status, before: Option<&Status>, auto_paste: bool) -> Option<String> {
-    match after(status, before, auto_paste, false)? {
+    match after(status, before, auto_paste, false, KEY)? {
       Show::Error(reason) => Some(reason),
       _ => Some("collapse".into()),
+    }
+  }
+
+  /// The way out after the focus moved is never cut, in any language, with the default shortcut of
+  /// each system.
+  #[test]
+  fn the_insert_hint_fits_in_every_language() {
+    for (tag, _) in crate::LANGUAGES {
+      for key in ["⌥⇧Space", "Ctrl+Alt+Shift+Space"] {
+        let (mut h, _) = hud();
+        h.set_locale(Locale::Tag(tag), crate::LOCALES);
+        let text = super::refused(&NotPasted::FocusChanged.to_string(), Some(key));
+        h.app_mut().show(Show::Error(text.clone()));
+        h.wait(ms(500));
+        assert_eq!(h.app().text.as_deref(), Some(text.as_str()), "{tag}");
+      }
     }
   }
 
@@ -1247,7 +1287,7 @@ mod tests {
     ];
     let mut texts = vec![took_text(420), no_model(true), no_model(false)];
     for status in &statuses {
-      match after(status, None, true, false) {
+      match after(status, None, true, false, KEY) {
         Some(Show::Error(text)) => texts.push(text),
         _ => panic!("{status:?}: no error"),
       }
@@ -1260,7 +1300,9 @@ mod tests {
       ..Last::default()
     };
     let copy = Status { last: Some(copy), ..Status::default() };
-    let Some(Show::Error(text)) = after(&copy, None, false, false) else { panic!("no copy error") };
+    let Some(Show::Error(text)) = after(&copy, None, false, false, None) else {
+      panic!("no copy error")
+    };
     texts.push(text);
     let found: Vec<String> = texts
       .iter()
@@ -1286,7 +1328,7 @@ mod tests {
     let cases = [
       (ended(Outcome::Done, None, None), true, "collapse"),
       (ended(Outcome::NoSpeech, None, None), true, "collapse"),
-      (refused(NotPasted::FocusChanged), true, "not pasted: focus moved"),
+      (refused(NotPasted::FocusChanged), true, "focus moved · ⌥⇧Space to insert"),
       (refused(NotPasted::SecureField), true, "not pasted: password field"),
       (refused(NotPasted::Failed("x".into())), false, "collapse"),
       (ended(Outcome::NoText, None, None), false, "nothing recognized"),
@@ -1297,8 +1339,25 @@ mod tests {
       assert_eq!(said(&status, None, auto_paste).as_deref(), Some(expected));
     }
 
+    // Without the insert shortcut only why.
+    let moved = after(&refused(NotPasted::FocusChanged), None, true, false, None);
+    assert!(matches!(moved, Some(Show::Error(why)) if why == "not pasted: focus moved"));
+
     let done = ended(Outcome::Done, None, None);
     assert_eq!(said(&done, Some(&done), true), None, "told already");
+    // What came of the insert shortcut's press, each once, whatever auto-paste says.
+    let press = |press, refused: Option<&str>| Status {
+      inserted: Some(Inserted { press, refused: refused.map(str::to_owned) }),
+      ..done.clone()
+    };
+    let nothing = press(1, Some(session::NOTHING));
+    assert_eq!(said(&nothing, Some(&done), false).as_deref(), Some("no dictation yet"));
+    assert_eq!(said(&nothing, Some(&nothing), false), None);
+    let again = press(2, Some(session::NOTHING));
+    assert_eq!(said(&again, Some(&nothing), false).as_deref(), Some("no dictation yet"));
+    let secure = press(3, Some(&NotPasted::SecureField.to_string()));
+    assert_eq!(said(&secure, Some(&again), false).as_deref(), Some("not pasted: password field"));
+    assert_eq!(said(&press(4, None), Some(&secure), false).as_deref(), Some("collapse"));
     // A recording that did not start: its error, once.
     let failed =
       Status { error: Some("could not start recording: no input".into()), ..done.clone() };
@@ -1504,7 +1563,7 @@ mod tests {
       last: Some(Last { take: 1, outcome: Outcome::Done, pasted, took_ms, ..Last::default() }),
       ..Status::default()
     };
-    let shown = |s: &Status, took| after(s, None, true, took);
+    let shown = |s: &Status, took| after(s, None, true, took, None);
     assert!(matches!(shown(&done(Some(420), true), false), Some(Show::Collapse)));
     assert!(matches!(shown(&done(Some(420), true), true), Some(Show::Done(t)) if t == "420 ms"));
     assert!(
@@ -1640,6 +1699,7 @@ mod tests {
         ("done", vec![Show::Done(took_text(420))]),
         ("error", vec![Show::Error(refused(NotPasted::SecureField))]),
         ("error-short", vec![Show::Error(crashed())]),
+        ("error-moved", vec![Show::Error(refused(NotPasted::FocusChanged))]),
         ("error-long", vec![Show::Error(too_busy())]),
         ("warning", vec![recording(Some(&no_model(false)))]),
       ]
