@@ -627,7 +627,9 @@ impl Hud {
   /// The pill's size at `now`: the row's width, or the live text's, its room for the lines on the
   /// pixel grid at `scale`, where the images, drawn 1:1, end too.
   fn shape(&self, now: Duration, scale: f32) -> Size {
-    let w = lerp(self.pill(now).0, WIDE, moving(self.open, now, OPEN));
+    // Never narrower than the row, whose warning may be wider than the live text.
+    let row = self.pill(now).0;
+    let w = lerp(row, WIDE.max(row), moving(self.open, now, OPEN));
     let room = (moving(self.room, now, OPEN) * scale).round() / scale;
     Size { w, h: HEIGHT + room }
   }
@@ -1239,6 +1241,29 @@ mod tests {
         assert_eq!(h.app().text.as_deref(), Some(text.as_str()), "{tag}");
       }
     }
+  }
+
+  /// A long warning over the live text fits in the open pill, and the pill in its window.
+  #[test]
+  fn a_wide_warning_fits_over_the_live_text() {
+    let (mut h, _) = placed(HudStyle::Gradient, HudPosition::Bottom, true);
+    let warning = Some("no sound from a microphone with a very long name ".repeat(3));
+    let text = Some(live::Text { fixed: "Hello there".into(), tail: String::new() });
+    let (device, language) = ("Mic".into(), None);
+    h.app_mut().show(Show::Recording {
+      meter: None,
+      device,
+      seconds: 7.0,
+      warning,
+      language,
+      text,
+    });
+    h.wait(ms(1000));
+    let now = Duration::MAX / 2;
+    let (row, pill) = (h.app().pill(now).0, h.app().shape(now, 2.0));
+    assert!(row > WIDE && pill.h > HEIGHT, "a wide row under an open pill: {row} {pill:?}");
+    assert_eq!(pill.w, row);
+    assert!(config(HudPosition::Bottom, true).size().w >= pill.w + 2.0 * MARGIN);
   }
 
   /// Every text the HUD shows, in the pseudo-locale: the outcomes, the session's errors (made in
