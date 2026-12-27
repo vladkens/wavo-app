@@ -221,9 +221,11 @@ impl Wavo {
       return false;
     }
 
-    let model = self.chosen_model().unwrap_or_else(|| self.first_model());
-    let state = self.shell.download_state(model.name);
-    !matches!(state, Some(Download::Running { .. } | Download::Preparing))
+    // Any of them: the first one here is used when none is chosen.
+    !crate::engine::models().chain(self.customs()).any(|m| {
+      let state = self.shell.download_state(m.name);
+      matches!(state, Some(Download::Running { .. } | Download::Preparing))
+    })
   }
 
   fn permission_rows(&mut self, ui: &mut Ui, fs: &FormStyle, rows: Vec<Row>) {

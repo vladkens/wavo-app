@@ -2607,15 +2607,14 @@ fn the_permissions_tab_says_something_waits() {
     ("typing off, auto-paste off", &home, off, false, None, false),
     ("optional", &home, Access { system_audio: Grant::Denied, ..all }, true, None, false),
     ("no model", &empty, all, true, None, true),
-    ("downloading", &empty, all, true, Some(running), false),
+    ("downloading", &empty, all, true, Some(("parakeet-v3", running.clone())), false),
+    ("downloading another", &empty, all, true, Some(("gigaam-v3", running)), false),
   ];
   for (name, home, access, auto_paste, state, marked) in cases {
     let fake = Fake::default();
     fake.log().access = Some(access);
-    fake.log().states.extend(state.map(|s| ("parakeet-v3", s)));
-    let settings =
-      Settings { model: Some("parakeet-v3".into()), auto_paste, ..Settings::default() };
-    let mut h = home.harness(&fake, settings);
+    fake.log().states.extend(state);
+    let mut h = home.harness(&fake, Settings { auto_paste, ..Settings::default() });
     h.app_mut().show(Page::Settings(Tab::General));
     h.frame();
     assert_eq!(h.a11y().contains("Needs your attention"), marked, "{name}: {}", h.a11y());
