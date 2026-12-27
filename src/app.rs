@@ -345,6 +345,12 @@ fn start(
   let missing = mute || modifier || app.mic() != Access::Granted || no_model;
   let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
+  // Once, at a launch at login too: an update restarts the app of whoever has that on.
+  let offer = offers_typing(&saved, input_method::status(), app.accessibility);
+  if offer {
+    app.handle.edit_settings(|s| s.typing_offered = true);
+  }
+
   let session = app.handle.clone();
   APP.with(|cell| *cell.borrow_mut() = Some(app));
   main.on_reopen(|main| open_window(main, None));
@@ -383,7 +389,7 @@ fn start(
   _ = with_app(App::tell_keyboard);
   watch_calls();
 
-  if missing {
+  if missing || offer {
     proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Permissions))));
   }
 
@@ -742,6 +748,17 @@ fn watch_typing(watch: u64, was: Option<nimbo::input_method::Status>, left: u32)
       watch_typing(watch, now, left - 1);
     }
   });
+}
+
+/// Whether Permissions opens for its new row: the dictations are pasted, through Accessibility, and
+/// could be typed instead, which only the person can allow; asked once.
+fn offers_typing(
+  settings: &Settings,
+  typing: Option<nimbo::input_method::Status>,
+  accessibility: bool,
+) -> bool {
+  let off = typing.is_some_and(|s| s != nimbo::input_method::Status::Ready);
+  off && accessibility && settings.auto_paste && !settings.typing_offered
 }
 
 /// The hotkey is a modifier key alone (`fn`, `right_option`), which only the event tap hears: it
@@ -2100,4 +2117,28 @@ fn needs_admin_is_not_in_the_admin_group() {
   let out = std::process::Command::new("/bin/sh").args(["-c", sh]).output().unwrap();
   let said = String::from_utf8(out.stdout).unwrap();
   assert_eq!(needs_admin(), said.contains("is not a member"), "{said}");
+}
+
+#[cfg(test)]
+mod tests {
+  use nimbo::input_method::Status;
+
+  use super::*;
+
+  /// Permissions opens once for whoever pastes and could type; not where typing is on, there is
+  /// no input method, nothing pastes or pasting is turned off.
+  #[test]
+  fn typing_is_offered_once_to_who_pastes() {
+    let s = Settings::default();
+    for off in [Status::NotInstalled, Status::Outdated, Status::Disabled, Status::Unselected] {
+      assert!(offers_typing(&s, Some(off), true), "{off:?}");
+    }
+
+    let off = Some(Status::NotInstalled);
+    assert!(!offers_typing(&s, Some(Status::Ready), true));
+    assert!(!offers_typing(&s, None, true));
+    assert!(!offers_typing(&s, off, false));
+    assert!(!offers_typing(&Settings { auto_paste: false, ..s.clone() }, off, true));
+    assert!(!offers_typing(&Settings { typing_offered: true, ..s }, off, true));
+  }
 }

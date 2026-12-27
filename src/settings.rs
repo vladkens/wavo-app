@@ -85,6 +85,9 @@ pub struct Settings {
   /// asks, so an update with many dictations behind it, or a round after the one put off, doesn't
   /// ask at once.
   pub star_since: Option<i64>,
+  /// Permissions opened once by itself for whoever pasted before Wavo could type
+  /// ([crate::input_method]).
+  pub typing_offered: bool,
   /// The language of Wavo's own texts, a tag of [crate::LANGUAGES] (`ru`); `None` is the
   /// system's.
   pub app_language: Option<String>,
@@ -196,6 +199,7 @@ impl Default for Settings {
       star: None,
       star_asked: false,
       star_since: None,
+      typing_offered: false,
       app_language: None,
       meetings_dictations: true,
       meetings_echo: true,

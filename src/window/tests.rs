@@ -2665,7 +2665,9 @@ fn permissions_offer_typing_before_accessibility() {
   };
   assert!(
     below(&h)
-      && a11y.contains("For a single-key shortcut like fn, and to paste where typing fails."),
+      && a11y.contains(
+        "Only for a single-key shortcut like fn, and as a fallback: ⌘V in apps where typing fails."
+      ),
     "optional: {a11y}"
   );
   click(&mut h, Id::of("enable-typing"));

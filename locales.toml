@@ -2923,20 +2923,6 @@ tr = "odak değişti"
 uk = "фокус змінився"
 zh-Hans = "焦点已移动"
 
-["For a single-key shortcut like fn, and to paste where typing fails."]
-de = "Für ein Kürzel aus einer einzelnen Taste wie fn und zum Einsetzen, wo das Tippen nicht klappt."
-es = "Para un atajo de una sola tecla como fn y para pegar donde no se puede escribir."
-fr = "Pour un raccourci d’une seule touche comme fn et pour coller là où la saisie échoue."
-it = "Per una scorciatoia di un solo tasto come fn e per incollare dove la scrittura non riesce."
-ja = "fn のような単独キーのショートカットと、入力できない場所へのペーストに使います。"
-ko = "fn 같은 단일 키 단축키와, 입력이 안 되는 곳에 붙여넣을 때 필요합니다."
-pl = "Do skrótu z jednego klawisza, np. fn, i do wklejania tam, gdzie pisanie zawodzi."
-pt-BR = "Para um atalho de uma só tecla, como fn, e para colar onde a digitação falha."
-ru = "Для одной клавиши, например fn, и чтобы вставлять туда, где ввод не сработал."
-tr = "fn gibi tek tuşlu bir kısayol ve yazmanın çalışmadığı yerlere yapıştırmak için."
-uk = "Для однієї клавіші, наприклад fn, і щоб вставляти туди, де введення не спрацювало."
-zh-Hans = "用于 fn 这类单键快捷键，以及在无法输入的地方粘贴。"
-
 ["For meetings. Without it, only your microphone is recorded."]
 de = "Für Meetings. Ohne das wird nur dein Mikrofon aufgenommen."
 es = "Para reuniones. Sin esto, solo se graba tu micrófono."
@@ -3965,20 +3951,6 @@ ru = "Македонский"
 tr = "Makedonca"
 uk = "Македонська"
 zh-Hans = "马其顿语"
-
-["macOS will warn that Wavo could read what you type. It doesn’t: it only adds your text."]
-de = "macOS warnt, dass Wavo mitlesen könnte, was du tippst. Das tut es nicht: Es fügt nur deinen Text ein."
-es = "macOS avisará de que Wavo podría leer lo que escribes. No lo hace: solo añade tu texto."
-fr = "macOS avertira que Wavo pourrait lire ce que vous tapez. Il ne le fait pas : il ajoute seulement votre texte."
-it = "macOS avviserà che Wavo potrebbe leggere ciò che scrivi. Non lo fa: aggiunge solo il tuo testo."
-ja = "macOSは、Wavoが入力内容を読み取る可能性があると警告します。Wavoは読み取らず、テキストを追加するだけです。"
-ko = "macOS는 Wavo가 입력 내용을 읽을 수 있다고 경고합니다. Wavo는 읽지 않고 텍스트만 추가합니다."
-pl = "macOS ostrzeże, że Wavo może czytać to, co piszesz. Nie robi tego: tylko dodaje twój tekst."
-pt-BR = "O macOS vai avisar que o Wavo poderia ler o que você digita. Ele não lê: só adiciona o seu texto."
-ru = "macOS предупредит, что Wavo может читать то, что вы печатаете. Он не читает, а только добавляет ваш текст."
-tr = "macOS, Wavo’nun yazdıklarınızı okuyabileceği konusunda uyaracak. Okumaz: yalnızca metninizi ekler."
-uk = "macOS попередить, що Wavo може читати те, що ви друкуєте. Він не читає, а лише додає ваш текст."
-zh-Hans = "macOS 会提示 Wavo 可能读取你输入的内容。它不会读取，只会添加你的文字。"
 
 ["Malagasy"]
 de = "Malagasy"
@@ -5313,6 +5285,20 @@ ru = "На этом Mac разрешить это может только адм
 tr = "Bu Mac’te buna yalnızca bir yönetici izin verebilir: metin yapıştırılmaz."
 uk = "На цьому Mac дозволити це може лише адміністратор: текст не вставляється."
 zh-Hans = "在这台 Mac 上只有管理员可以允许：文本不会粘贴。"
+
+["Only for a single-key shortcut like fn, and as a fallback: ⌘V in apps where typing fails."]
+de = "Nur für ein Kürzel aus einer einzelnen Taste wie fn und als Reserve: ⌘V in Apps, in denen das Tippen nicht klappt."
+es = "Solo para un atajo de una sola tecla como fn y como alternativa: ⌘V en las apps donde no se puede escribir."
+fr = "Seulement pour un raccourci d’une seule touche comme fn, et en secours : ⌘V dans les apps où la saisie échoue."
+it = "Solo per una scorciatoia di un solo tasto come fn e come riserva: ⌘V nelle app dove la scrittura non riesce."
+ja = "fn のような単独キーのショートカットと、入力できないアプリでの予備の⌘Vにだけ使います。"
+ko = "fn 같은 단일 키 단축키와, 입력이 안 되는 앱에서 대신 쓰는 ⌘V에만 필요합니다."
+pl = "Tylko do skrótu z jednego klawisza, np. fn, i awaryjnie: ⌘V w aplikacjach, w których pisanie zawodzi."
+pt-BR = "Só para um atalho de uma só tecla, como fn, e como reserva: ⌘V nos apps em que a digitação falha."
+ru = "Только для сочетания из одной клавиши, например fn, и про запас: ⌘V там, где ввод не сработал."
+tr = "Yalnızca fn gibi tek tuşlu bir kısayol için ve yedek olarak: yazmanın çalışmadığı uygulamalarda ⌘V."
+uk = "Лише для скорочення з однієї клавіші, наприклад fn, і про запас: ⌘V там, де введення не спрацювало."
+zh-Hans = "仅用于 fn 这类单键快捷键，以及备用：在无法输入的 App 中使用 ⌘V 粘贴。"
 
 ["Open at login"]
 de = "Bei Anmeldung öffnen"
@@ -7842,6 +7828,20 @@ ru = "Wavo слышит вас, только пока вы удерживает�
 tr = "Wavo sizi yalnızca kısayolu basılı tuttuğunuzda duyar."
 uk = "Wavo чує вас лише тоді, коли ви утримуєте сполучення клавіш."
 zh-Hans = "只有按住快捷键时，Wavo 才会听你说话。"
+
+["Wavo puts the text into the field itself, without the clipboard. macOS will warn that it could read what you type: it doesn’t."]
+de = "Wavo setzt den Text selbst ins Feld, ohne die Zwischenablage. macOS warnt, dass es mitlesen könnte, was du tippst: Das tut es nicht."
+es = "Wavo pone el texto directamente en el campo, sin el portapapeles. macOS avisará de que podría leer lo que escribes: no lo hace."
+fr = "Wavo place lui-même le texte dans le champ, sans le presse-papiers. macOS avertira qu’il pourrait lire ce que vous tapez : il ne le fait pas."
+it = "Wavo inserisce da sé il testo nel campo, senza gli appunti. macOS avviserà che potrebbe leggere ciò che scrivi: non lo fa."
+ja = "Wavoがクリップボードを使わず、テキストを直接入力欄に入れます。macOSは入力内容を読み取る可能性があると警告しますが、Wavoは読み取りません。"
+ko = "Wavo가 클립보드 없이 텍스트를 입력란에 직접 넣습니다. macOS는 입력 내용을 읽을 수 있다고 경고하지만 Wavo는 읽지 않습니다."
+pl = "Wavo sam wstawia tekst w pole, bez schowka. macOS ostrzeże, że może czytać to, co piszesz: nie robi tego."
+pt-BR = "O Wavo coloca o texto direto no campo, sem a área de transferência. O macOS vai avisar que ele poderia ler o que você digita: ele não lê."
+ru = "Wavo сам вводит текст в поле, без буфера обмена. macOS предупредит, что он может читать то, что вы печатаете: он этого не делает."
+tr = "Wavo metni panoyu kullanmadan alana kendisi yazar. macOS, yazdıklarınızı okuyabileceği konusunda uyaracak: okumaz."
+uk = "Wavo сам вводить текст у поле, без буфера обміну. macOS попередить, що він може читати те, що ви друкуєте: він цього не робить."
+zh-Hans = "Wavo 直接把文字输入到输入框，不经过剪贴板。macOS 会提示它可能读取你输入的内容：它不会读取。"
 
 ["Wavo quit while recording it. Finish transcribes what was recorded."]
 de = "Wavo wurde während der Aufnahme beendet. „Fertigstellen“ transkribiert das Aufgenommene."
