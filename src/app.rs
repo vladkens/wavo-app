@@ -237,7 +237,7 @@ fn start(
   let session = Session::start(config, GuiOutput, observer)?;
   let handle = session.handle();
   // The session has not told its settings yet: they are read from the file.
-  let saved = Settings::load(&home.join(settings::FILE)).0;
+  let (saved, unread) = Settings::load(&home.join(settings::FILE));
   // After the session's: it creates and migrates the history.
   let in_memory = saved.history_retention.in_memory();
   let history = open_history(&home, in_memory);
@@ -346,7 +346,9 @@ fn start(
   let missing = missing || look_at_tray().is_some();
   let missing = missing && !may_launch_at_login();
   // Once, at a launch at login too: an update restarts the app of whoever has that on.
-  let offer = offers_typing(&saved, input_method::status(), app.accessibility);
+  // Not over a settings file that didn't parse: saving would lose it.
+  let offer = unread.is_none();
+  let offer = offer && offers_typing(&saved, input_method::status(), app.accessibility);
   if offer {
     app.handle.edit_settings(|s| s.typing_offered = true);
   }
