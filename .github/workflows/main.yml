@@ -39,8 +39,8 @@ jobs:
       - run: make check CROSS="aarch64-apple-darwin x86_64-pc-windows-gnu"
       - run: make test
 
-  # A job per target, each on its runner's own OS and CPU (arm64 on GitHub's ARM runners): none
-  # cross-compiles, and each keeps its own cache. Linux on the oldest LTS for its glibc. Also on
+  # A job per target on its own OS and CPU (arm64 on GitHub's ARM runners), but for the Intel Mac's:
+  # on Apple silicon it takes a third of the time. Linux on the oldest LTS for its glibc. Also on
   # release PRs, which rust-build checks.
   build:
     name: build ${{ matrix.target }}
@@ -51,7 +51,7 @@ jobs:
         include:
           - runner: macos-latest
             target: aarch64-apple-darwin
-          - runner: macos-15-intel
+          - runner: macos-latest
             target: x86_64-apple-darwin
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
@@ -62,8 +62,12 @@ jobs:
           - runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
+    # In rust-cache's key: each target keeps its own cache, both Macs' on the same runner too.
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
+      - run: rustup target add ${{ matrix.target }}
       # ALSA for cpal.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev

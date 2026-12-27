@@ -8,7 +8,7 @@ The dictation app (`wavo-app`, `publish = false`) for macOS, Windows and Linux: 
 - To build against a local wavo checkout, add a `[patch.crates-io]` to `.cargo/config.toml` and never commit it.
 - The packer is the [shipo](https://github.com/vladkens/shipo) CLI, installed by `cargo install --locked shipo`; Cargo.toml's `[package.metadata.shipo]` is its config.
 - Build and test with the `release` profile (`--release --locked`, as the Makefile does) so everything builds once; the `dist` profile is only for `make dist` in CI.
-- cargo-solo is only for the lint: `cargo solo clippy` runs only in `make check CROSS=…` (CI's cross clippy of the macOS and Windows code from Linux); the release files are built by each target's own runner, never cross-compiled.
+- cargo-solo is only for the lint: `cargo solo clippy` runs only in `make check CROSS=…` (CI's cross clippy of the macOS and Windows code from Linux); the release files are built by each target's own runner, never cross-compiled, but for the Intel Mac's, built on Apple silicon (its script runs the Intel binary, so under Rosetta).
 - Release CI: the build jobs only compile and get no secrets (third-party build scripts run there); packing and signing happen only in the one publish job on Ubuntu (`make pack`, run by vladkens/actions rust-publish), never as an installer or signing step per build runner; the publish job compiles nothing: it downloads the packer, the person's own shipo, as the prebuilt Linux binary of its latest release; no Wine.
 
 ## Rules
