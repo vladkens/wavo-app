@@ -325,9 +325,15 @@ pub enum NotPasted {
   FocusChanged,
   #[error("the focused field is a password field")]
   SecureField,
+  /// The app, by its name, can't be typed into until the person opens it again.
+  #[error("{REOPEN}{0}")]
+  Reopen(String),
   #[error("{0}")]
   Failed(String),
 }
+
+/// How [NotPasted::Reopen] begins, its app after it: the HUD reads it back from the history's text.
+pub const REOPEN: &str = "to be opened again before it can be typed into: ";
 
 // MARK: Status
 

@@ -1416,6 +1416,20 @@ tr = "+ düğmesini tıklayın, Wavo’yu ekleyin ve “Sistem Korumalarını Ge
 uk = "Натисніть +, додайте Wavo й виберіть «Обхід системних захистів». Без цього текст не вставляється."
 zh-Hans = "点按“+”，添加 Wavo 并选择“覆盖系统保护”。未允许时，文本不会粘贴。"
 
+["Click Allow in System Settings. No such window? Click Enable… again."]
+de = "Klicke in den Systemeinstellungen auf „Erlauben“. Kein Fenster zu sehen? Klicke noch einmal auf „Aktivieren…“."
+es = "Haz clic en Permitir en Ajustes del Sistema. ¿No ves la ventana? Haz clic otra vez en Activar…"
+fr = "Cliquez sur Autoriser dans Réglages Système. Pas de fenêtre ? Cliquez de nouveau sur Activer…"
+it = "Fai clic su Consenti in Impostazioni di Sistema. Non vedi la finestra? Fai di nuovo clic su Attiva…"
+ja = "システム設定で「許可」をクリックしてください。ウインドウが出ないときは、もう一度「有効にする…」をクリックしてください。"
+ko = "시스템 설정에서 ‘허용’을 클릭하세요. 창이 보이지 않으면 ‘활성화…’를 다시 클릭하세요."
+pl = "Kliknij Zezwól w Ustawieniach systemowych. Nie widać okna? Kliknij ponownie Włącz…"
+pt-BR = "Clique em Permitir nos Ajustes do Sistema. A janela não apareceu? Clique de novo em Ativar…"
+ru = "Нажмите «Разрешить» в Системных настройках. Окно не появилось? Нажмите «Включить…» ещё раз."
+tr = "Sistem Ayarları’nda İzin Ver’i tıklayın. Pencere çıkmadı mı? Etkinleştir…’i yeniden tıklayın."
+uk = "Натисніть «Дозволити» в Системних параметрах. Вікно не з’явилося? Натисніть «Увімкнути…» ще раз."
+zh-Hans = "在“系统设置”中点按“允许”。没有出现窗口？请再次点按“启用…”。"
+
 ["Click Allow in System Settings. Wavo’s input source reads nothing you type."]
 de = "Klicke in den Systemeinstellungen auf „Erlauben“. Wavos Eingabequelle liest nichts von dem, was du tippst."
 es = "Haz clic en Permitir en Ajustes del Sistema. La fuente de entrada de Wavo no lee nada de lo que escribes."
@@ -5864,6 +5878,21 @@ ru = "Переименовать «{name}»…"
 tr = "{name} adını değiştir…"
 uk = "Перейменувати {name}…"
 zh-Hans = "重命名“{name}”…"
+
+# Translators: an app open since before Wavo could type into it; {app} is its name.
+["reopen {app} to dictate into it"]
+de = "{app} neu öffnen, um dort zu diktieren"
+es = "vuelve a abrir {app} para dictar ahí"
+fr = "rouvrez {app} pour y dicter"
+it = "riapri {app} per dettare lì"
+ja = "音声入力するには{app}を開き直してください"
+ko = "받아쓰려면 {app} 앱을 다시 여세요"
+pl = "otwórz ponownie {app}, aby tam dyktować"
+pt-BR = "reabra {app} para ditar nele"
+ru = "откройте {app} заново, чтобы диктовать туда"
+tr = "dikte etmek için {app} uygulamasını yeniden açın"
+uk = "відкрийте {app} знову, щоб диктувати туди"
+zh-Hans = "重新打开 {app} 后才能在其中听写"
 
 ["Restarting to Update"]
 de = "Neustart für Update"

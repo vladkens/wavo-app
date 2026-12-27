@@ -27,7 +27,7 @@ use nimbo::{
 
 use crate::audio::{self, Meter};
 use crate::live;
-use crate::session::{self, NoModel, Outcome, Status};
+use crate::session::{self, NoModel, Outcome, REOPEN, Status};
 use crate::settings::{HudPosition, HudStyle};
 
 // Points.
@@ -223,6 +223,11 @@ pub fn after(
 /// Why a text was not pasted, in English as the history keeps it; for a moved focus the shortcut
 /// that inserts it, `insert`, when there is one.
 fn refused(why: &str, insert: Option<&str>) -> String {
+  if let Some(app) = why.strip_prefix(REOPEN) {
+    // Translators: an app open since before Wavo could type into it; {app} is its name.
+    return t!("reopen {app} to dictate into it", app);
+  }
+
   match insert.filter(|_| why.contains("focus moved")) {
     // Translators: the overlay's few words after a dictation's window changed before its text came;
     // {key} is a shortcut: "⌥⇧Space". As short as it can be.
@@ -1291,6 +1296,7 @@ mod tests {
     let statuses = [
       refused(NotPasted::FocusChanged),
       refused(NotPasted::SecureField),
+      refused(NotPasted::Reopen("USB Mic".into())),
       refused(NotPasted::Failed("the app was too busy to paste".into())),
       refused(NotPasted::Failed("too late".into())),
       ended(Outcome::NoText, None, None),
@@ -1356,6 +1362,7 @@ mod tests {
       (ended(Outcome::NoSpeech, None, None), true, "collapse"),
       (refused(NotPasted::FocusChanged), true, "focus moved · ⌥⇧Space to insert"),
       (refused(NotPasted::SecureField), true, "not pasted: password field"),
+      (refused(NotPasted::Reopen("Notes".into())), true, "reopen Notes to dictate into it"),
       (refused(NotPasted::Failed("x".into())), false, "collapse"),
       (ended(Outcome::NoText, None, None), false, "nothing recognized"),
       (ended(Outcome::NoModel, Some("x is not on disk"), None), true, "download a model"),
@@ -1383,7 +1390,10 @@ mod tests {
     assert_eq!(said(&again, Some(&nothing), false).as_deref(), Some("no dictation yet"));
     let secure = press(3, Some(&NotPasted::SecureField.to_string()));
     assert_eq!(said(&secure, Some(&again), false).as_deref(), Some("not pasted: password field"));
-    assert_eq!(said(&press(4, None), Some(&secure), false).as_deref(), Some("collapse"));
+    let reopen = press(4, Some(&NotPasted::Reopen("Notes".into()).to_string()));
+    let hint = "reopen Notes to dictate into it";
+    assert_eq!(said(&reopen, Some(&secure), false).as_deref(), Some(hint));
+    assert_eq!(said(&press(5, None), Some(&reopen), false).as_deref(), Some("collapse"));
     // A recording that did not start: its error, once.
     let failed =
       Status { error: Some("could not start recording: no input".into()), ..done.clone() };
@@ -1727,6 +1737,7 @@ mod tests {
         ("error-short", vec![Show::Error(crashed())]),
         ("error-moved", vec![Show::Error(refused(NotPasted::FocusChanged))]),
         ("error-long", vec![Show::Error(too_busy())]),
+        ("error-reopen", vec![Show::Error(refused(NotPasted::Reopen("Microsoft Excel".into())))]),
         ("warning", vec![recording(Some(&no_model(false)))]),
       ]
     };

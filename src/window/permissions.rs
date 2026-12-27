@@ -4,6 +4,8 @@
 //! something stops: what the system allows Wavo, the tray icon where the desktop shows none, the
 //! model and its download, and a field to try the key in, with what keeps the key from working.
 
+use std::time::Duration;
+
 use nimbo::permissions::{self, Access as Grant, Pane};
 use nimbo::{
   Align, BorderedProminentButtonStyle, FormRow, FormStyle, Frame, Hotkey, Icon, Localized, Rect,
@@ -33,6 +35,11 @@ const TYPING_WHY: Localized = t!(
 /// After Enable…, while macOS's sheet waits.
 const TYPING_ALLOW: Localized =
   t!("Click Allow in System Settings. Wavo’s input source reads nothing you type.");
+/// Later: the sheet still waits, or macOS showed none.
+const TYPING_AGAIN: Localized =
+  t!("Click Allow in System Settings. No such window? Click Enable… again.");
+/// How long the row waits for the Allow before it says so.
+pub(super) const SHEET_WAIT: Duration = Duration::from_secs(10);
 /// Accessibility beside the input method: what it still does, and for a single key as the shortcut.
 const ACCESSIBILITY_LONE: Localized = t!("Needed for your shortcut, a single key.");
 const ACCESSIBILITY_WHY: Localized =
@@ -50,6 +57,17 @@ const NO_TRAY: Localized = t!(
 );
 /// An exclamation mark, in a [Step::Blocked] circle and on the page's tab.
 pub(super) const BANG: Icon = Icon::new("M12 6.5v7M12 17.2v.3");
+
+/// macOS's sheet, which Enable… asks for; macOS tells nothing of it but the Allow.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Sheet {
+  #[default]
+  NotAsked,
+  /// Asked for at this time ([Ui::now]).
+  Waits(Duration),
+  /// No Allow within [SHEET_WAIT].
+  Late,
+}
 
 /// A permission's row: what it is, why it is asked, and what its button does.
 struct Row {
@@ -100,6 +118,13 @@ impl Wavo {
     // The step's circle alone, no tile under it.
     let fs = fs.with_tile(Style::new().w(px(22.0)).h(px(22.0)).center());
     let t = ui.theme();
+    if let Sheet::Waits(since) = self.sheet {
+      match SHEET_WAIT.checked_sub(ui.now().saturating_sub(since)).filter(|left| !left.is_zero()) {
+        Some(left) => ui.request_frame_in(left),
+        None => self.sheet = Sheet::Late,
+      }
+    }
+
     let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(6.0);
     let fill = Style::new().w(grow()).h(grow());
     ui.id(("page", Tab::Permissions as u8)).form_scroll(&fs, fill, |ui| {
@@ -146,8 +171,9 @@ impl Wavo {
       needed: true,
     }];
     if mac && let Some(im) = a.input_method {
-      let why = match (self.asked_typing, im) {
-        (true, InputMethod::Disabled) => TYPING_ALLOW,
+      let why = match (self.sheet, im) {
+        (Sheet::Waits(_), InputMethod::Disabled) => TYPING_ALLOW,
+        (Sheet::Late, InputMethod::Disabled) => TYPING_AGAIN,
         _ => TYPING_WHY,
       };
       rows.push(Row {
@@ -232,7 +258,8 @@ impl Wavo {
     let a = self.access;
     let mut first = true;
     for Row { id, name, why, done, ask, needed } in rows {
-      let waits = self.asked_typing && matches!(a.input_method, Some(InputMethod::Disabled));
+      let asked = matches!(self.sheet, Sheet::Waits(_));
+      let waits = asked && matches!(a.input_method, Some(InputMethod::Disabled));
       let step = match (done, ask) {
         (true, _) => Step::Done,
         // macOS's sheet waits for the person.
@@ -269,7 +296,7 @@ impl Wavo {
           match ask {
             Ask::Pane(pane, _) => self.shell.allow(pane),
             Ask::Typing => {
-              self.asked_typing = true;
+              self.sheet = Sheet::Waits(ui.now());
               self.shell.enable_typing();
             }
           }

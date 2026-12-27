@@ -10,6 +10,7 @@ use nimbo::harness::mac_titlebar;
 use nimbo::{Appearance, CMD, Cursor, Event, Harness, Locale, Menu, Modifiers, NamedKey, Rect};
 use shipo::Release;
 
+use super::permissions::{SHEET_WAIT, Sheet};
 use super::*;
 use crate::audio::Transport;
 use crate::engine::{Turn, Word};
@@ -2784,6 +2785,14 @@ fn permissions_offer_typing_before_accessibility() {
   h.app_mut().refresh();
   h.frame();
   assert!(h.a11y().contains("Click Allow in System Settings"), "{}", h.a11y());
+  assert!(!h.a11y().contains("No such window?"), "{}", h.a11y());
+
+  // No Allow in a while: the wait ends by itself, saying what to do; the button asks again.
+  h.wait(SHEET_WAIT + Duration::from_millis(100));
+  assert!(h.a11y().contains("No such window? Click Enable… again."), "{}", h.a11y());
+  click(&mut h, Id::of("enable-typing"));
+  assert_eq!(fake.log().typing, 2);
+  assert!(!h.a11y().contains("No such window?"), "{}", h.a11y());
 
   // Allowed: done; Accessibility stays optional.
   fake.log().access = Some(Access { input_method: Some(InputMethod::Ready), ..none });
@@ -2847,6 +2856,7 @@ fn every_typing_state_renders() {
   let states = [
     ("first-run", base, "option+space", false),
     ("asked", Access { input_method: Some(InputMethod::Disabled), ..base }, "option+space", true),
+    ("late", Access { input_method: Some(InputMethod::Disabled), ..base }, "option+space", true),
     (
       "had-accessibility",
       Access { accessibility: true, microphone: Grant::Granted, ..base },
@@ -2876,7 +2886,9 @@ fn every_typing_state_renders() {
       h.resize(nimbo::Size::new(SIDE_MIN + DETAIL_MIN, HEIGHT), 2.0);
       h.event(Event::Appearance(appearance));
       h.app_mut().show(Page::Settings(Tab::Permissions));
-      h.app_mut().asked_typing = asked;
+      let now = Duration::ZERO;
+      let sheet = if name == "late" { Sheet::Late } else { Sheet::Waits(now) };
+      h.app_mut().sheet = if asked { sheet } else { Sheet::NotAsked };
       h.frame();
       h.leave();
       h.wait(Duration::from_millis(400));

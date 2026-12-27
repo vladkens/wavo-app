@@ -1979,7 +1979,7 @@ impl TextOutput for GuiOutput {
     // Without Accessibility no paste either: why typing failed, or where to turn it on.
     if input_method::bundled().is_some() && !permissions::accessibility() {
       let off = "typing into other apps is off: turn it on in Settings › Permissions";
-      return Err(NotPasted::Failed(why.unwrap_or_else(|| off.into())));
+      return Err(why.unwrap_or_else(|| NotPasted::Failed(off.into())));
     }
 
     if let Some(why) = why {
@@ -2049,7 +2049,7 @@ enum Typed {
   /// Not to be pasted either: the focus moved, a password field, or the text may be in already.
   Refused(NotPasted),
   /// Nothing typed: paste instead, with why when it was tried.
-  Paste(Option<String>),
+  Paste(Option<NotPasted>),
 }
 
 /// `text` typed into the focused field by the input method, unless the focus moved from `target`
@@ -2066,7 +2066,12 @@ fn type_in(text: &str, target: &Option<Focused>) -> Result<(), Typed> {
     return Err(Typed::Refused(NotPasted::FocusChanged));
   }
 
-  let paste = |e: NotInserted| Typed::Paste(Some(e.to_string()));
+  let paste = |e: NotInserted| {
+    Typed::Paste(Some(match e {
+      NotInserted::Reopen(app) => NotPasted::Reopen(app),
+      e => NotPasted::Failed(e.to_string()),
+    }))
+  };
   let client = im.client().map_err(paste)?;
   if client.secure {
     return Err(Typed::Refused(NotPasted::SecureField));

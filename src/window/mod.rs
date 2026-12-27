@@ -292,8 +292,8 @@ pub struct Wavo {
   models: Models,
   /// Permissions' field to try the shortcut in.
   tried: String,
-  /// Permissions' Enable… for typing was clicked: macOS's sheet waits.
-  asked_typing: bool,
+  /// macOS's sheet after Permissions' Enable… for typing.
+  sheet: permissions::Sheet,
   /// Cmd-F: the search shown takes the focus in the next frame.
   find: bool,
   /// Check for Updates' popover is open.
@@ -346,7 +346,7 @@ impl Wavo {
       meetings: Meetings::new(home),
       models: Models::default(),
       tried: String::new(),
-      asked_typing: false,
+      sheet: permissions::Sheet::default(),
       find: false,
     };
     w.refresh();
