@@ -255,6 +255,15 @@ impl Settings {
           settings.insert_hotkey = None;
         }
 
+        // A custom model wavo has built in since: by wavo's name.
+        let rows = settings.keyboard_models.values_mut().flatten();
+        for model in settings.model.iter_mut().chain(rows) {
+          let named = |m: &&wavo::hub::ModelInfo| *model == format!("{}/{}", m.repo(), m.file());
+          if let Some(m) = wavo::hub::MODELS.iter().find(named) {
+            *model = m.name.into();
+          }
+        }
+
         (settings, None)
       }
       Err(e) => {
@@ -660,6 +669,26 @@ mod tests {
     assert_eq!(Settings::locale_at(&path), Locale::System, "no file");
     fs::write(&path, r#"{"app_language": "ru"}"#).unwrap();
     assert_eq!(Settings::locale_at(&path), Locale::Tag("ru"));
+  }
+
+  #[test]
+  fn a_custom_model_built_in_since_goes_by_wavos_name() {
+    let dir = std::env::temp_dir().join(format!("wavo-settings-dev-{}", std::process::id()));
+    let path = dir.join("settings.json");
+    let (dev, other) = ("alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf", "org/repo/a.gguf");
+    let rows = [("ru", Some(dev)), ("en", Some(other)), ("de", None)];
+    let rows = rows.map(|(k, m)| (k.to_owned(), m.map(str::to_owned)));
+    let saved = Settings {
+      model: Some(dev.into()),
+      keyboard_models: rows.into_iter().collect(),
+      ..Settings::default()
+    };
+    saved.save(&path).unwrap();
+    let (s, warning) = Settings::load(&path);
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((s.model.as_deref(), warning), (Some("gigaam-v4-dev"), None));
+    let row = |k: &str| s.keyboard_models[k].as_deref();
+    assert_eq!([row("ru"), row("en"), row("de")], [Some("gigaam-v4-dev"), Some(other), None]);
   }
 
   #[test]

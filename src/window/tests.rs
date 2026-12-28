@@ -1642,11 +1642,11 @@ fn the_row_icons_download_stop_and_use() {
   assert!(h.rect(Id::of(("in-use", "gigaam-v3"))).is_some() && h.rect(use_v3).is_none());
 }
 
-/// The custom models of the tests: GigaAM-Dev's repository, [crate::testing::tiny_gguf] as its
+/// The custom models of the tests: GigaAM-Tuned's repository, [crate::testing::tiny_gguf] as its
 /// files.
-const DEV: &str = "alesha-pro/GigaAM-Dev-GGUF";
-const DEV_LINK: &str = "https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF";
-const DEV_FILES: [&str; 2] = ["GigaAM-Dev-10K-Q8_0.gguf", "GigaAM-Dev-Q8_0.gguf"];
+const DEV: &str = "someone/GigaAM-Tuned-GGUF";
+const DEV_LINK: &str = "https://huggingface.co/someone/GigaAM-Tuned-GGUF";
+const DEV_FILES: [&str; 2] = ["GigaAM-Tuned-10K-Q8_0.gguf", "GigaAM-Tuned-Q8_0.gguf"];
 
 /// The custom model `file` of [DEV] as Add Model's check finds it: made from a cache of its own,
 /// the Hub's stand-in, not the window's.
@@ -1753,7 +1753,7 @@ fn add_model_checks_a_link_and_lists_its_files() {
   assert_eq!(h.rect(card).unwrap().h, high, "a file it can't run");
 
   // The link could not be checked.
-  let why = "Could not check the link: alesha-pro/GigaAM-Dev-GGUF: no such model repository";
+  let why = "Could not check the link: someone/GigaAM-Tuned-GGUF: no such model repository";
   fake.log().check = Some(Check::Failed(DEV_LINK.into(), why.into()));
   h.frame();
   assert_eq!(h.text(Id::of("model-check-error")), Some(why));
@@ -1880,7 +1880,7 @@ fn add_model_downloads_a_file_a_layout_names() {
 fn a_custom_model_is_listed_used_and_deleted() {
   let home = Home::new("window-custom", &["gigaam-v3", "parakeet-v3"]);
   let m = home.custom(DEV_FILES[1]);
-  assert_eq!(m.name, "alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf");
+  assert_eq!(m.name, "someone/GigaAM-Tuned-GGUF/GigaAM-Tuned-Q8_0.gguf");
   let fake = Fake::default();
   let mut h =
     home.harness(&fake, Settings { model: Some("gigaam-v3".into()), ..Settings::default() });
@@ -1889,9 +1889,9 @@ fn a_custom_model_is_listed_used_and_deleted() {
   let row = model_row(m.name);
   assert_eq!(listed(&h)[0], m.name);
   assert!(h.rect(row.key("custom")).is_some(), "the badge");
-  let line = r#"row "GigaAM-Dev-Q8_0 Based on GigaAM v3 CTC · Russian · 175 KB · ANE""#;
+  let line = r#"row "GigaAM-Tuned-Q8_0 Based on GigaAM v3 CTC · Russian · 175 KB · ANE""#;
   assert!(h.a11y().lines().any(|l| l.trim() == line), "{}", h.a11y());
-  assert!(h.a11y().contains(r#"desc "From alesha-pro/GigaAM-Dev-GGUF on Hugging Face""#));
+  assert!(h.a11y().contains(r#"desc "From someone/GigaAM-Tuned-GGUF on Hugging Face""#));
   models_tab(&mut h, "en");
   assert!(h.rect(row).is_none(), "not under a language it doesn't know");
   models_tab(&mut h, "ru");
@@ -1937,14 +1937,14 @@ fn a_custom_model_is_listed_used_and_deleted() {
   h.context_menu(Some("Show on Hugging Face")).expect("the row's menu");
   h.frame();
   h.frame();
-  assert_eq!(fake.log().urls, ["https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF"]);
+  assert_eq!(fake.log().urls, ["https://huggingface.co/someone/GigaAM-Tuned-GGUF"]);
   h.right_click(r.x + 40.0, r.y + r.h / 2.0);
   h.frame();
   h.context_menu(Some("Delete…")).expect("the row's menu");
   h.frame();
   h.frame();
   let ask = h.app().ask.as_ref().expect("the dialog");
-  assert_eq!(ask.title, "Delete GigaAM-Dev-Q8_0?");
+  assert_eq!(ask.title, "Delete GigaAM-Tuned-Q8_0?");
   confirm(&mut h);
   assert_eq!(fake.log().deleted, [m.name]);
 }
@@ -1960,11 +1960,11 @@ fn a_custom_model_gone_is_as_a_built_in_one_gone() {
   let note = h.app().model_note();
   assert_eq!(
     note.as_deref(),
-    Some("GigaAM-Dev-Q8_0 is not on disk: Parakeet v3 transcribes instead.")
+    Some("GigaAM-Tuned-Q8_0 is not on disk: Parakeet v3 transcribes instead.")
   );
   h.app_mut().show(Page::Settings(Tab::General));
   h.frame();
-  assert!(h.a11y().contains("GigaAM-Dev-Q8_0 (not on disk)"), "{}", h.a11y());
+  assert!(h.a11y().contains("GigaAM-Tuned-Q8_0 (not on disk)"), "{}", h.a11y());
   models_tab(&mut h, "");
   assert!(h.rect(model_row(m.name)).is_none(), "neither on disk nor downloading");
 }
@@ -1995,7 +1995,7 @@ fn a_custom_model_gone_alone_asks_for_a_model() {
   let custom = note(dev_model(DEV_FILES[1]).name);
   assert_eq!(
     custom.as_deref(),
-    Some("GigaAM-Dev-Q8_0 is not on disk: download a model in Models.")
+    Some("GigaAM-Tuned-Q8_0 is not on disk: download a model in Models.")
   );
   let wavos = note("parakeet-v3");
   assert_eq!(wavos.as_deref(), Some("Parakeet v3 is not on disk: download it again in Models."));

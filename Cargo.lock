@@ -2087,9 +2087,9 @@ dependencies = [
 
 [[package]]
 name = "wavo"
-version = "0.10.0"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf78efdd7743bea40f271a04499fd3feb266565f180a7d7bd6e22ecec360e914"
+checksum = "5a12d3c7ff545b1d562a07203f7cac868c3cda96767c4c38851a3a245a77fab4"
 dependencies = [
  "bytemuck",
  "half",
@@ -2314,7 +2314,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
