@@ -1,6 +1,6 @@
 [package]
 name = "wavo-app"
-version = "0.5.4"
+version = "0.5.5"
 edition = "2024"
 authors = ["vladkens <v.pronsky@gmail.com>"]
 description = "Local dictation: hold a hotkey, speak, and the text lands where you were typing."
@@ -64,7 +64,7 @@ earshot = "1.2.2"
 hound = "3.5.1"
 isolang = "2.4.0"
 libc = "0.2.191"
-nimbo = "0.2.4"
+nimbo = "0.2.5"
 rtrb = "0.4.1"
 rubato = "5.1.0"
 rusqlite = { version = "0.43.0", features = ["bundled", "functions"] }

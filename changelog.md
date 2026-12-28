@@ -1,3 +1,24 @@
+## v0.5.5 – 2026-12-28
+
+### Features
+
+- Added a shortcut that inserts the last dictation where you type now, ⌥⇧Space (Ctrl+Alt+Shift+Space on Windows and Linux): when the focus moved and the text wasn't pasted, the overlay names it; change it or turn it off in General → Insert last dictation (#134)
+
+### Fixes
+
+- Fixed typing into other apps on a Mac with a keyboard layout of its own: System Settings showed no "Allow" window, and Safari, Notes, Mail, TextEdit and similar apps got no text (#135)
+- Fixed typing staying off after Wavo Input was deleted by hand and installed again (#135)
+- Fixed macOS saying that Wavo Input "is not open anymore" after some updates, and typing not working then (#135)
+- Fixed Permissions waiting for Allow forever: after 10 seconds it says what to do (#135)
+
+### Improvements
+
+- Made the overlay say when an app has to be reopened once before Wavo can type into it (#135)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.4...v0.5.5
+
+---
+
 ## v0.5.4 – 2026-12-27
 
 ### Features
