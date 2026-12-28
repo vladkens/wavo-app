@@ -19,6 +19,8 @@
 
 Speech is recognized **on your computer**, on the GPU or a Mac's Neural Engine: no account, no subscription, and your voice never leaves the machine. Wavo lives in the menu bar or the tray.
 
+**On your phone too:** [Wavo for Android](https://github.com/vladkens/wavo-apk) is voice typing in Gboard, with the same models on the phone.
+
 https://github.com/user-attachments/assets/cd5c9111-fc14-4749-bbb2-220a00ac6892
 
 ## 💡 Why
