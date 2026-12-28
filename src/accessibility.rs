@@ -3,15 +3,23 @@
 //! Whether Wavo has Accessibility, and Wavo started again where that doesn't show. macOS keeps its
 //! public checks' answer for a running app, so one allowed in System Settings may read denied until
 //! it's restarted. Wavo asks tccd itself, by a private call of the TCC framework
-//! (`TCCAccessPreflightWithAuditToken`: the answer now, no prompt), then nimbo's check, which also
-//! puts Wavo in System Settings' list. Either way Permissions offers the restart to a person who
-//! comes back from System Settings with Accessibility still missing.
+//! (`TCCAccessPreflightWithAuditToken`: the answer now, no prompt); where macOS lacks it, nimbo's
+//! check answers. Either way Permissions offers the restart to a person who comes back from System
+//! Settings with Accessibility still missing.
 
 use nimbo::permissions;
 
 /// Asks nothing of the person.
 pub fn allowed() -> bool {
-  tcc::allowed() == Some(true) || permissions::accessibility()
+  match tcc::allowed() {
+    Some(true) => true,
+    // Not nimbo's check: refused, it brings up the system's dialog before macOS 27.3.
+    Some(false) => {
+      tcc::list();
+      false
+    }
+    None => permissions::accessibility(),
+  }
 }
 
 /// Set for a Wavo that [reopen] started: it opens on Permissions, where the person was.
@@ -37,11 +45,13 @@ pub fn reopen() -> std::io::Result<()> {
   let mut open = Command::new("/bin/sh");
   open.args(["-c", script, "sh", &std::process::id().to_string(), "-n"]);
   open.args(["--env", &format!("{RESTARTED}=1")]);
-  // `open` starts it without this process' environment.
-  if let Some(home) = std::env::var_os("WAVO_HOME") {
-    let mut var = std::ffi::OsString::from("WAVO_HOME=");
-    var.push(home);
-    open.arg("--env").arg(var);
+  // `open` starts it without this process' environment and folder.
+  for name in ["WAVO_HOME", "WAVO_FAKE_MIC", "WAVO_FAKE_SYSTEM", "HF_HOME"] {
+    if let Some(path) = std::env::var_os(name).filter(|p| !p.is_empty()) {
+      let mut var = std::ffi::OsString::from(format!("{name}="));
+      var.push(std::path::absolute(path)?);
+      open.arg("--env").arg(var);
+    }
   }
 
   open.arg(app).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
@@ -56,8 +66,9 @@ pub fn reopen() -> std::io::Result<()> {
 mod tcc {
   use std::ffi::{c_int, c_void};
   use std::ptr::null;
-  use std::sync::OnceLock;
+  use std::sync::{Once, OnceLock};
 
+  use nimbo::permissions;
   use objc2_core_foundation::CFString;
 
   /// `audit_token_t`, <mach/message.h>: a process as tccd knows it.
@@ -68,6 +79,11 @@ mod tcc {
   /// 0 is granted.
   type Preflight =
     unsafe extern "C" fn(service: &CFString, token: Token, options: *const c_void) -> c_int;
+
+  #[link(name = "ApplicationServices", kind = "framework")]
+  unsafe extern "C" {
+    fn AXIsProcessTrusted() -> u8;
+  }
 
   // libSystem, <mach/task_info.h>.
   unsafe extern "C" {
@@ -81,6 +97,16 @@ mod tcc {
     let service = CFString::from_static_str("kTCCServiceAccessibility");
     // SAFETY: a service's name, this process' token and no options.
     Some(unsafe { preflight(&service, token, null()) } == 0)
+  }
+
+  /// Before macOS 27.3 Apple's own check puts Wavo in System Settings' list, switched off; later
+  /// ones have it added there by hand.
+  pub(super) fn list() {
+    static LISTED: Once = Once::new();
+    if permissions::accessibility_prompts() {
+      // SAFETY: no arguments, no preconditions.
+      LISTED.call_once(|| _ = unsafe { AXIsProcessTrusted() });
+    }
   }
 
   fn preflight() -> Option<Preflight> {
@@ -129,4 +155,6 @@ mod tcc {
   pub(super) fn allowed() -> Option<bool> {
     None
   }
+
+  pub(super) fn list() {}
 }
