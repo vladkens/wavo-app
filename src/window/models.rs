@@ -65,7 +65,7 @@ pub type Found = (&'static ModelInfo, PathBuf);
 
 /// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`, `Qwen3-ASR 1.7B`: a
 /// model's name to read, its family's as the family spells it unless the name starts with
-/// another; a custom model's file, `GigaAM-Dev-Q8_0`.
+/// another; a custom model's file, `GigaAM-Tuned-Q8_0`.
 pub fn pretty(m: &ModelInfo) -> String {
   if m.custom() {
     return file_title(&m.file());
@@ -90,7 +90,7 @@ pub fn pretty(m: &ModelInfo) -> String {
   words.join(" ")
 }
 
-/// A file's name without its folder and `.gguf`: `GigaAM-Dev-Q8_0`.
+/// A file's name without its folder and `.gguf`: `GigaAM-Tuned-Q8_0`.
 fn file_title(file: &str) -> String {
   let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
   let gguf = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(".gguf");
@@ -1519,7 +1519,7 @@ impl Downloads {
 /// A file of a link Add Model checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
-  /// Its path in the repository: `GigaAM-Dev-Q8_0.gguf`.
+  /// Its path in the repository: `GigaAM-Tuned-Q8_0.gguf`.
   pub file: String,
   pub size: u64,
   /// The model wavo makes of it, or why wavo doesn't run it.

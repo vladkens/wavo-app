@@ -2712,7 +2712,7 @@ fn file_stem(path: &Path) -> String {
 /// What a model choice (wavo's name, a custom model's included, or a file's path) is called, also
 /// once its file is gone: wavo's short name (`parakeet-v3`), as Models shows it, also for its
 /// file's name as History keeps it (`gigaam-v3-e2e-rnnt-Q8_0`), else the file's name without
-/// `.gguf`, a custom model's too (`GigaAM-Dev-Q8_0`).
+/// `.gguf`, a custom model's too (`GigaAM-Tuned-Q8_0`).
 pub fn label(choice: &str) -> String {
   if let Ok(info) = hub::lookup(choice) {
     return info.name.into();
@@ -4291,7 +4291,7 @@ mod tests {
     // To read, as the menu's warnings say it (#100).
     assert_eq!(shown("gigaam-v3-e2e-rnnt-Q8_0"), "GigaAM v3");
     assert_eq!(shown("/models/broken.gguf"), "broken");
-    assert_eq!(label("alesha-pro/GigaAM-Dev-GGUF/GigaAM-Dev-Q8_0.gguf"), "GigaAM-Dev-Q8_0");
+    assert_eq!(label("someone/GigaAM-Tuned-GGUF/GigaAM-Tuned-Q8_0.gguf"), "GigaAM-Tuned-Q8_0");
     let note = |name| understands_only(hub::lookup(name).unwrap());
     let v2 = "Parakeet v2 understands English only";
     assert_eq!(note("parakeet-v2").as_deref(), Some(v2));
