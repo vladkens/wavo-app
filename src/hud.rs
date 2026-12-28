@@ -27,7 +27,7 @@ use nimbo::{
 
 use crate::audio::{self, Meter};
 use crate::live;
-use crate::session::{self, NoModel, Outcome, REOPEN, Status};
+use crate::session::{self, COPIED, NOT_COPIED, NoModel, Outcome, REOPEN, Status};
 use crate::settings::{HudPosition, HudStyle};
 
 // Points.
@@ -224,6 +224,8 @@ pub fn after(
 /// that inserts it, `insert`, when there is one.
 fn refused(why: &str, insert: Option<&str>) -> String {
   if let Some(app) = why.strip_prefix(REOPEN) {
+    let app = app.split_once(NOT_COPIED).map_or(app, |(app, _)| app);
+    let app = app.strip_suffix(COPIED).unwrap_or(app);
     // Translators: an app open since before Wavo could type into it; {app} is its name.
     return t!("reopen {app} to dictate into it", app);
   }
@@ -1393,6 +1395,10 @@ mod tests {
     let reopen = press(4, Some(&NotPasted::Reopen("Notes".into()).to_string()));
     let hint = "reopen Notes to dictate into it";
     assert_eq!(said(&reopen, Some(&secure), false).as_deref(), Some(hint));
+    for copy in [COPIED.to_owned(), format!("{NOT_COPIED}busy")] {
+      let copied = press(4, Some(&format!("{}{copy}", NotPasted::Reopen("Notes".into()))));
+      assert_eq!(said(&copied, Some(&secure), false).as_deref(), Some(hint), "{copy}");
+    }
     assert_eq!(said(&press(5, None), Some(&reopen), false).as_deref(), Some("collapse"));
     // A recording that did not start: its error, once.
     let failed =

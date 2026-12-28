@@ -335,6 +335,10 @@ pub enum NotPasted {
 /// How [NotPasted::Reopen] begins, its app after it: the HUD reads it back from the history's text.
 pub const REOPEN: &str = "to be opened again before it can be typed into: ";
 
+/// What follows a refusal's reason when its text was copied, or couldn't be, the error after it.
+pub const COPIED: &str = "; the text is on the clipboard";
+pub const NOT_COPIED: &str = ", and copying failed: ";
+
 // MARK: Status
 
 #[derive(Clone)]
@@ -1829,8 +1833,8 @@ impl<O: TextOutput> Controller<O> {
     let refused = refused.map(|why| match copy {
       false => why,
       true => match self.output.copy(&text) {
-        Ok(()) => format!("{why}; the text is on the clipboard"),
-        Err(e) => format!("{why}, and copying failed: {e:#}"),
+        Ok(()) => format!("{why}{COPIED}"),
+        Err(e) => format!("{why}{NOT_COPIED}{e:#}"),
       },
     });
 
