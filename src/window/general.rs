@@ -189,10 +189,10 @@ fn keyboard_languages(layouts: &[(String, String)]) -> Vec<(String, String)> {
 }
 
 impl Wavo {
-  /// The seven settings in four plates, the version and the links at the page's foot.
+  /// The seven settings in four plates.
   pub(super) fn general(&mut self, ui: &mut Ui) {
     let fs = FormStyle::plates(&ui.theme());
-    let page = Style::new().w(grow()).h(grow()).pads([6.0, PAGE_X, 14.0, PAGE_X]).gap(20.0);
+    let page = Style::new().w(grow()).pads([6.0, PAGE_X, 18.0, PAGE_X]).gap(20.0);
     ui.id(("page", Tab::General as u8)).form_scroll(&fs, Style::new().w(grow()).h(grow()), |ui| {
       ui.col(page, |ui| {
         ui.form_section(&fs, "", |ui| {
@@ -211,8 +211,6 @@ impl Wavo {
           self.login(ui, &fs);
           self.keep_row(ui, &fs);
         });
-        ui.spacer();
-        self.foot(ui);
       });
     });
   }
@@ -641,10 +639,10 @@ impl Wavo {
     });
   }
 
-  /// One line under the settings: `v0.5.0`, which opens the About window, beside it the link to
-  /// Check for Updates' popover, which says what the update waits for (Update Available,
+  /// One line under every settings page: `v0.5.0`, which opens the About window, beside it the link
+  /// to Check for Updates' popover, which says what the update waits for (Update Available,
   /// Downloading… 40%), and the links; a copy that doesn't update itself shows the version alone.
-  fn foot(&mut self, ui: &mut Ui) {
+  pub(super) fn foot(&mut self, ui: &mut Ui) {
     let small = foot_text(ui);
     let state = self.shell.update_state();
     let said = match state {
@@ -671,7 +669,8 @@ impl Wavo {
     // Only a dev build's long version gives way, cut short: the rest stay whole.
     let whole = Style::new().w(Dim::Rigid);
     // Level with the sidebar's foot.
-    let foot = Style::new().w(grow()).pads([0.0, 2.0, 0.0, 2.0]).gap(14.0);
+    let x = PAGE_X + 2.0;
+    let foot = Style::new().w(grow()).pads([8.0, x, 14.0, x]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
       // As the links beside it: no tip, no underline.
       if ui.button_style(&QuietLink).id("version").button(crate::VERSION).clicked {

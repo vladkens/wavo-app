@@ -950,7 +950,7 @@ impl Wavo {
       n => format!("{} · {}", tn!("{n} model on disk", "{n} models on disk", n), size_text(size)),
     };
     let dir = self.hub.root().to_owned();
-    let foot = Style::new().w(grow()).pads([6.0, PAGE_X + 2.0, 22.0, PAGE_X + 2.0]).gap(14.0);
+    let foot = Style::new().w(grow()).pads([6.0, PAGE_X + 2.0, 6.0, PAGE_X + 2.0]).gap(14.0);
     ui.row(foot.align(Align::Start, Align::Center), |ui| {
       // Cut short in a narrow window: whole on hover.
       let count = Style::new().w(grow()).min_w(0.0);

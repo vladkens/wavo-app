@@ -47,6 +47,7 @@ const ACCESSIBILITY_WHY: Localized =
 /// macOS 27.3+, which asks nothing: the steps in System Settings, by its own names.
 const ACCESSIBILITY_STEPS: Localized =
   t!("Click +, add Wavo and choose “Override System Protections”.");
+const RESTART_WHY: Localized = t!("macOS may tell Wavo only after a restart.");
 const NO_ADMIN_TYPING: Localized =
   t!("Only an administrator can allow it on this Mac. Wavo types without it.");
 const SYSTEM_AUDIO_WHY: Localized =
@@ -302,7 +303,21 @@ impl Wavo {
           }
         }
       });
+      if id == "allow-paste" && ask.is_some() && !done && self.unseen {
+        self.restart_row(ui, fs);
+      }
     }
+  }
+
+  /// Under Accessibility once the person is back from System Settings and it doesn't show: allowed
+  /// there, it may show only to a Wavo started since.
+  fn restart_row(&mut self, ui: &mut Ui, fs: &FormStyle) {
+    let row = FormRow::new(t!("Already allowed it?")).tile(|_: &mut Ui, _: TextStyle| {});
+    ui.form_row(fs, row.caption(RESTART_WHY.as_str()), |ui| {
+      if ui.id("restart").button(t!("Restart Wavo")).clicked {
+        self.shell.restart();
+      }
+    });
   }
 
   /// Where the desktop shows no tray icon (Linux without AppIndicator): the menu isn't there, so

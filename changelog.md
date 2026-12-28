@@ -1,3 +1,18 @@
+## v0.5.6 – 2026-12-28
+
+### Fixes
+
+- Fixed Accessibility allowed while Wavo runs not being seen until a restart, always on macOS 27.3+ and now and then before it; if it still isn't seen, Permissions now offers to restart Wavo (#136)
+
+### Improvements
+
+- Made the window open on Permissions while dictation can't work, also at launch (#136)
+- Made the version, Check for Updates and the links show under every page of the settings (#136)
+
+**Full Changelog**: https://github.com/vladkens/wavo-app/compare/v0.5.5...v0.5.6
+
+---
+
 ## v0.5.5 – 2026-12-28
 
 ### Features

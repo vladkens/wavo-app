@@ -685,6 +685,20 @@ tr = "İzin ver…"
 uk = "Дозволити…"
 zh-Hans = "允许…"
 
+["Already allowed it?"]
+de = "Schon erlaubt?"
+es = "¿Ya lo has permitido?"
+fr = "Déjà autorisé ?"
+it = "Già consentito?"
+ja = "すでに許可済みですか？"
+ko = "이미 허용했나요?"
+pl = "Już włączone?"
+pt-BR = "Já permitiu?"
+ru = "Уже разрешили?"
+tr = "Zaten izin verdiniz mi?"
+uk = "Уже дозволили?"
+zh-Hans = "已经允许了？"
+
 ["Already Starred"]
 de = "Schon erledigt"
 es = "Ya la di"
@@ -3996,6 +4010,20 @@ tr = "Makedonca"
 uk = "Македонська"
 zh-Hans = "马其顿语"
 
+["macOS may tell Wavo only after a restart."]
+de = "macOS teilt es Wavo eventuell erst nach einem Neustart der App mit."
+es = "Es posible que macOS se lo comunique a Wavo solo tras reiniciar la app."
+fr = "Il se peut que macOS n’en informe Wavo qu’après un redémarrage de l’app."
+it = "macOS potrebbe comunicarlo a Wavo solo dopo il riavvio dell’app."
+ja = "macOSは、Wavoを再起動するまで許可を伝えないことがあります。"
+ko = "macOS가 Wavo를 다시 시작한 후에야 알려 줄 수 있습니다."
+pl = "macOS może przekazać to Wavo dopiero po ponownym uruchomieniu aplikacji."
+pt-BR = "O macOS pode informar o Wavo só depois que o app for reiniciado."
+ru = "macOS может сообщить об этом Wavo только после перезапуска программы."
+tr = "macOS bunu Wavo’ya ancak uygulama yeniden başlatıldıktan sonra bildirebilir."
+uk = "macOS може повідомити Wavo лише після перезапуску програми."
+zh-Hans = "macOS 可能要在重新启动 Wavo 后才会通知它。"
+
 ["Malagasy"]
 de = "Malagasy"
 es = "Malgache"
@@ -5893,6 +5921,20 @@ ru = "откройте {app} заново, чтобы диктовать туд�
 tr = "dikte etmek için {app} uygulamasını yeniden açın"
 uk = "відкрийте {app} знову, щоб диктувати туди"
 zh-Hans = "重新打开 {app} 后才能在其中听写"
+
+["Restart Wavo"]
+de = "Wavo neu starten"
+es = "Reiniciar Wavo"
+fr = "Redémarrer Wavo"
+it = "Riavvia Wavo"
+ja = "Wavoを再起動"
+ko = "Wavo 다시 시작"
+pl = "Uruchom Wavo ponownie"
+pt-BR = "Reiniciar o Wavo"
+ru = "Перезапустить Wavo"
+tr = "Wavo’yu Yeniden Başlat"
+uk = "Перезапустити Wavo"
+zh-Hans = "重新启动 Wavo"
 
 ["Restarting to Update"]
 de = "Neustart für Update"

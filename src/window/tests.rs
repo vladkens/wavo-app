@@ -27,6 +27,7 @@ struct Log {
   /// All allowed unless set.
   access: Option<Access>,
   allowed: Vec<Pane>,
+  restarts: usize,
   /// Permissions' Enable… for typing, clicked.
   typing: usize,
   states: HashMap<&'static str, Download>,
@@ -84,6 +85,7 @@ impl Shell for Fake {
   fn access(&self) -> Access {
     let all = Access {
       accessibility: true,
+      asked: false,
       input_method: None,
       needs_admin: false,
       microphone: Grant::Granted,
@@ -96,6 +98,10 @@ impl Shell for Fake {
 
   fn allow(&self, pane: Pane) {
     self.log().allowed.push(pane);
+  }
+
+  fn restart(&self) {
+    self.log().restarts += 1;
   }
 
   fn enable_typing(&self) {
@@ -1144,6 +1150,27 @@ fn the_footer_fits_the_narrowest_window() {
       let level =
         (pair[0].h - pair[1].h).abs() < 0.5 && (mid(&pair[0]) - mid(&pair[1])).abs() < 0.5;
       assert!(level, "{tag}: {rects:?}");
+    }
+  }
+}
+
+/// The version and the links stand under every settings page, at the same place and in the window
+/// at its lowest, where the pages scroll.
+#[test]
+fn the_foot_is_under_every_page() {
+  let home = Home::new("window-foot-pages", &["parakeet-v3"]);
+  let mut h = home.harness(&Fake::default(), Settings::default());
+  for height in [600.0, 440.0] {
+    h.resize(nimbo::Size::new(880.0, height), 2.0);
+    let mut first = None;
+    for (tab, _) in TAB_NAMES {
+      h.app_mut().show(Page::Settings(tab));
+      h.frame();
+      h.frame();
+      let ids = [Id::of("version"), Id::of(("link", "source")), Id::of(("link", "coffee"))];
+      let rects = ids.map(|id| h.rect(id).unwrap_or_else(|| panic!("{tab:?}: {id:?}")));
+      assert!(rects.iter().all(|r| r.y > 0.0 && r.y + r.h <= height), "{tab:?}: {rects:?}");
+      assert_eq!(*first.get_or_insert(rects), rects, "{tab:?}");
     }
   }
 }
@@ -2608,6 +2635,7 @@ fn permissions_ask_for_what_is_missing() {
   let fake = Fake::default();
   let none = Access {
     accessibility: false,
+    asked: false,
     input_method: None,
     needs_admin: false,
     microphone: Grant::NotDetermined,
@@ -2656,6 +2684,7 @@ fn the_permissions_tab_says_something_waits() {
   let mac = cfg!(target_os = "macos");
   let all = Access {
     accessibility: true,
+    asked: false,
     input_method: Some(InputMethod::Ready),
     needs_admin: false,
     microphone: Grant::Granted,
@@ -2755,6 +2784,7 @@ fn permissions_offer_typing_before_accessibility() {
   let fake = Fake::default();
   let none = Access {
     accessibility: false,
+    asked: false,
     input_method: Some(InputMethod::NotInstalled),
     needs_admin: false,
     microphone: Grant::Granted,
@@ -2835,6 +2865,51 @@ fn permissions_offer_typing_before_accessibility() {
   assert!(h.a11y().contains("Accessibility"), "{}", h.a11y());
 }
 
+/// Allowed in System Settings, and a running Wavo may not see it: back in the window, its row
+/// offers a restart beside its button; not before the person was sent there, nor once it shows.
+#[test]
+fn accessibility_unseen_offers_a_restart() {
+  if !cfg!(target_os = "macos") {
+    return;
+  }
+
+  let home = Home::new("window-permissions-restart", &["parakeet-v3"]);
+  let fake = Fake::default();
+  let mut access = Access {
+    accessibility: false,
+    asked: false,
+    input_method: Some(InputMethod::Ready),
+    needs_admin: false,
+    microphone: Grant::Granted,
+    system_audio: Grant::Granted,
+    secure_input: false,
+    clipboard_unread: false,
+  };
+  fake.log().access = Some(access);
+  let mut h = home.harness(&fake, Settings { hotkey: "fn".into(), ..Settings::default() });
+  h.app_mut().show(Page::Settings(Tab::Permissions));
+  let restart = Id::of("restart");
+  let back = |h: &mut Harness<Wavo>, access| {
+    fake.log().access = Some(access);
+    h.event(Event::Focus(false));
+    h.event(Event::Focus(true));
+    h.frame();
+  };
+  back(&mut h, access);
+  assert!(h.rect(restart).is_none(), "never sent there: {}", h.a11y());
+
+  access.asked = true;
+  back(&mut h, access);
+  assert!(h.a11y().contains("Already allowed it?"), "{}", h.a11y());
+  assert!(h.rect(Id::of("allow-paste")).is_some(), "the way back there stays");
+  click(&mut h, restart);
+  assert_eq!(fake.log().restarts, 1);
+
+  access.accessibility = true;
+  back(&mut h, access);
+  assert!(h.rect(restart).is_none(), "{}", h.a11y());
+}
+
 /// Permissions with the input method, at the window's narrowest: a first launch, Enable…
 /// clicked, a person who allowed Accessibility before, a single key as the shortcut and an
 /// account that isn't an administrator; with `WAVO_SHOTS` set (`make shots`), written there as
@@ -2845,6 +2920,7 @@ fn every_typing_state_renders() {
   let dir = std::env::var_os("WAVO_SHOTS").map(PathBuf::from);
   let base = Access {
     accessibility: false,
+    asked: false,
     input_method: Some(InputMethod::NotInstalled),
     needs_admin: false,
     microphone: Grant::NotDetermined,
@@ -2864,6 +2940,12 @@ fn every_typing_state_renders() {
       false,
     ),
     ("lone-key", Access { input_method: ready, microphone: Grant::Granted, ..base }, "fn", false),
+    (
+      "unseen",
+      Access { asked: true, input_method: ready, microphone: Grant::Granted, ..base },
+      "fn",
+      false,
+    ),
     (
       "no-admin",
       Access { input_method: ready, needs_admin: true, microphone: Grant::Granted, ..base },
@@ -2970,6 +3052,7 @@ fn every_page_renders() {
     let fake = Fake::default();
     fake.log().access = Some(Access {
       accessibility: false,
+      asked: false,
       input_method: None,
       needs_admin: false,
       microphone: Grant::Granted,
@@ -2993,6 +3076,7 @@ fn every_page_renders() {
     let fake = Fake::default();
     fake.log().access = Some(Access {
       accessibility: false,
+      asked: false,
       input_method: None,
       needs_admin: true,
       microphone: Grant::Denied,

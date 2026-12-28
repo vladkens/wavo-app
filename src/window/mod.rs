@@ -137,6 +137,8 @@ pub fn config() -> Config {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Access {
   pub accessibility: bool,
+  /// This Wavo asked for Accessibility: the person was sent to System Settings.
+  pub asked: bool,
   /// Wavo's input method, which types with no Accessibility: `None` without one (off macOS, a
   /// binary outside the app's bundle).
   pub input_method: Option<InputMethod>,
@@ -172,6 +174,8 @@ pub trait Shell {
   fn access(&self) -> Access;
   /// The system's prompt while it can still ask ([Wavo::access_changed]), else its pane.
   fn allow(&self, _pane: Pane) {}
+  /// Quits Wavo and opens it again.
+  fn restart(&self) {}
   /// Installs the input method and asks macOS to allow it, its sheet in System Settings
   /// ([Wavo::access_changed] once answered).
   fn enable_typing(&self) {}
@@ -294,6 +298,8 @@ pub struct Wavo {
   tried: String,
   /// macOS's sheet after Permissions' Enable… for typing.
   sheet: permissions::Sheet,
+  /// Back from System Settings, and Accessibility doesn't show: Permissions offers a restart.
+  unseen: bool,
   /// Cmd-F: the search shown takes the focus in the next frame.
   find: bool,
   /// Check for Updates' popover is open.
@@ -347,6 +353,7 @@ impl Wavo {
       models: Models::default(),
       tried: String::new(),
       sheet: permissions::Sheet::default(),
+      unseen: false,
       find: false,
     };
     w.refresh();
@@ -396,6 +403,7 @@ impl Wavo {
     self.lid_closed = self.shell.lid_closed();
     self.layouts = self.shell.keyboard_layouts();
     self.access = self.shell.access();
+    self.unseen = self.access.asked && !self.access.accessibility;
     self.login.state = self.shell.autostart();
     self.meetings.changed();
     self.models_changed();
@@ -892,12 +900,14 @@ impl Wavo {
       });
     });
     self.tab = Some(cur);
-    match cur {
+    // The foot stays under every page, which scrolls over it.
+    ui.col(Style::new().w(grow()).h(grow()).min_h(0.0), |ui| match cur {
       Tab::General => self.general(ui),
       Tab::Models => self.models(ui),
       Tab::Permissions => self.permissions(ui),
       Tab::Advanced => self.advanced(ui),
-    }
+    });
+    self.foot(ui);
   }
 }
 

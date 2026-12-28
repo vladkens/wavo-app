@@ -46,10 +46,13 @@ use crate::updater::{Act, State, Updater};
 use crate::window::{
   self, Check, Download, Downloads, Export, Found, Import, Page, Pick, Tab, Transfer, Wavo,
 };
-use crate::{INFO, audio, engine, input_method, transfer, updater};
+use crate::{INFO, accessibility, audio, engine, input_method, transfer, updater};
 
 // How often Accessibility is checked while it is missing or the event tap is not running.
 const ACCESS_POLL: Duration = Duration::from_secs(2);
+/// How long after the login the system may still start its login items.
+#[cfg(target_os = "macos")]
+const LOGIN: Duration = Duration::from_secs(120);
 // How long the session waits for the main thread to paste or copy; on Wayland nimbo's PORTAL_WAIT,
 // as the first paste waits for the desktop's dialog there.
 const MAIN_WAIT: Duration = Duration::from_secs(3);
@@ -349,15 +352,9 @@ fn start(
 
   // Nothing is asked at launch: Permissions' buttons ask. Never at a launch at login. Where the
   // desktop shows no tray icon, the window is the only way in.
-  let pick = Pick::new(&app.hub, saved.model.as_deref(), &app.found);
-  let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
-  // Typing by the input method needs no Accessibility, but a modifier key alone as the hotkey does.
-  let typing = input_method::bundled().is_some();
-  let modifier = !app.accessibility && !needs_admin() && saved.single_key();
-  let mute = !app.delivers() && (typing || !needs_admin());
-  let missing = mute || modifier || app.mic() != Access::Granted || no_model;
-  let missing = missing || look_at_tray().is_some();
-  let missing = missing && !may_launch_at_login();
+  let missing = app.stuck(&saved) || look_at_tray().is_some();
+  let missing = missing && !(may_launch_at_login() && just_logged_in());
+  let restarted = accessibility::restarted();
   // Once, at a launch at login too: an update restarts the app of whoever has that on.
   // Not over a settings file that didn't parse: saving would lose it.
   let offer = unread.is_none();
@@ -404,7 +401,7 @@ fn start(
   _ = with_app(App::tell_keyboard);
   watch_calls();
 
-  if missing || offer {
+  if missing || offer || restarted {
     proxy().post(|main| open_window(main, Some(Page::Settings(Tab::Permissions))));
   }
 
@@ -520,6 +517,35 @@ fn may_launch_at_login() -> bool {
   matches!(autostart::state(&INFO), Ok(autostart::State::Enabled))
 }
 
+/// The person logged in less than [LOGIN] ago, so a login item's launch may be the system's; also
+/// where it isn't known.
+#[cfg(target_os = "macos")]
+fn just_logged_in() -> bool {
+  // SAFETY: the main thread alone reads the entries, each before the next call; `ut_line` is
+  // compared within its own length.
+  let at = unsafe {
+    libc::setutxent();
+    let mut at = None;
+    while let Some(e) = libc::getutxent().as_ref() {
+      let console =
+        e.ut_line.iter().zip(c"console".to_bytes_with_nul()).all(|(a, b)| *a as u8 == *b);
+      if e.ut_type == libc::USER_PROCESS && console {
+        at = at.max(u64::try_from(e.ut_tv.tv_sec).ok());
+      }
+    }
+
+    libc::endutxent();
+    at
+  };
+  let since = at.and_then(|s| (SystemTime::UNIX_EPOCH + Duration::from_secs(s)).elapsed().ok());
+  since.is_none_or(|t| t < LOGIN)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn just_logged_in() -> bool {
+  true
+}
+
 fn open_hud(main: &mut Main, position: HudPosition, live: bool) -> HudWindow {
   let hidden = || proxy().post(|_| _ = with_app(App::hud_hidden));
   let window = main.open(&hud::config(position, live), Hud::new(position, hidden));
@@ -533,6 +559,20 @@ fn shutdown() {
   let Some(app) = APP.with(|cell| cell.borrow_mut().take()) else { return };
   info!("wavo-app: quit");
   drop(app.session);
+  if RESTART.load(Ordering::Relaxed)
+    && let Err(e) = accessibility::reopen()
+  {
+    warn!("restart: {e}");
+  }
+}
+
+/// This quit is Permissions' Restart: Wavo opens again.
+static RESTART: AtomicBool = AtomicBool::new(false);
+
+fn restart(main: &mut Main) {
+  info!("restarting: Accessibility doesn't show");
+  RESTART.store(true, Ordering::Relaxed);
+  chosen(main, Action::Quit);
 }
 
 fn chosen(main: &mut Main, action: Action) {
@@ -592,7 +632,10 @@ fn ask_quit(main: &mut Main) {
     .button(&t!("Cancel"), ButtonRole::Cancel, false);
   main.alert(alert, |main, answer| match answer.action {
     Some(true) => main.quit(),
-    _ => main.cancel_quit(),
+    _ => {
+      RESTART.store(false, Ordering::Relaxed);
+      main.cancel_quit()
+    }
   });
 }
 
@@ -683,11 +726,14 @@ fn open_window(main: &mut Main, page: Option<Page>) {
     Some(u) => u.settings.clone(),
     None => Settings::load(&home.join(settings::FILE)).0,
   };
-  let mut wavo = Wavo::new(Box::new(shell), settings, hub, &home, history);
+  let mut wavo = Wavo::new(Box::new(shell), settings.clone(), hub, &home, history);
   if let Some(u) = &update {
     wavo.update(&u.settings, &u.status, u.history);
   }
 
+  // Nothing asked for while no dictation works: Permissions, where that is put right.
+  let stuck = || with_app(|app| app.stuck(&settings)).unwrap_or(false);
+  let page = page.or_else(|| stuck().then_some(Page::Settings(Tab::Permissions)));
   if let Some(page) = page {
     wavo.show(page);
   }
@@ -710,7 +756,7 @@ fn open_window(main: &mut Main, page: Option<Page>) {
 fn allow(pane: Pane) {
   match pane {
     Pane::Accessibility
-      if !permissions::accessibility() && !ASKED_ACCESSIBILITY.swap(true, Ordering::Relaxed) =>
+      if !accessibility::allowed() && !ASKED_ACCESSIBILITY.swap(true, Ordering::Relaxed) =>
     {
       info!("no Accessibility access: asking for it");
       permissions::request_accessibility();
@@ -1173,7 +1219,7 @@ impl App {
   /// does. Elsewhere the listener starts once: on Linux it may be the GlobalShortcuts portal, whose
   /// dialog a retry would bring back after the person cancelled it.
   fn check_access(&mut self) {
-    self.accessibility = permissions::accessibility();
+    self.accessibility = accessibility::allowed();
     // The tap starts in the background: how it went shows at the next poll.
     if self.accessibility
       && self.may_listen
@@ -1230,6 +1276,18 @@ impl App {
 
   fn mic(&self) -> Access {
     if self.fake_mic { Access::Granted } else { self.microphone }
+  }
+
+  /// No dictation works until the person allows something in Permissions or downloads a model.
+  fn stuck(&self, settings: &Settings) -> bool {
+    let pick = Pick::new(&self.hub, settings.model.as_deref(), &self.found);
+    let no_model = pick.active.is_none() && pick.other.as_ref().is_none_or(|(_, on)| !on);
+    // Typing by the input method needs no Accessibility, but a modifier key alone as the hotkey
+    // does.
+    let typing = input_method::bundled().is_some();
+    let modifier = !self.accessibility && !needs_admin() && settings.single_key();
+    let mute = settings.auto_paste && !self.delivers() && (typing || !needs_admin());
+    mute || modifier || self.mic() != Access::Granted || no_model
   }
 
   /// A dictation reaches the field: typed by the input method, or pasted.
@@ -1729,9 +1787,10 @@ impl window::Shell for AppShell {
       });
     }
 
-    let accessibility = permissions::accessibility();
+    let accessibility = accessibility::allowed();
     window::Access {
       accessibility,
+      asked: ASKED_ACCESSIBILITY.load(Ordering::Relaxed),
       input_method: input_method::status(),
       needs_admin: !accessibility && needs_admin(),
       microphone: permissions::microphone(),
@@ -1743,6 +1802,10 @@ impl window::Shell for AppShell {
 
   fn allow(&self, pane: Pane) {
     allow(pane);
+  }
+
+  fn restart(&self) {
+    proxy().post(restart);
   }
 
   fn enable_typing(&self) {
@@ -1977,7 +2040,7 @@ impl TextOutput for GuiOutput {
       Err(Typed::Paste(why)) => why,
     };
     // Without Accessibility no paste either: why typing failed, or where to turn it on.
-    if input_method::bundled().is_some() && !permissions::accessibility() {
+    if input_method::bundled().is_some() && !accessibility::allowed() {
       let off = "typing into other apps is off: turn it on in Settings › Permissions";
       return Err(why.unwrap_or_else(|| NotPasted::Failed(off.into())));
     }
@@ -2036,11 +2099,11 @@ impl TextOutput for GuiOutput {
 
   /// Also once the input method is enabled, which any account can.
   fn can_paste(&self) -> bool {
-    permissions::accessibility() || !needs_admin() || input_method::bundled().is_some()
+    accessibility::allowed() || !needs_admin() || input_method::bundled().is_some()
   }
 
   fn pastes(&self) -> bool {
-    permissions::accessibility() || input_method::ready()
+    accessibility::allowed() || input_method::ready()
   }
 }
 

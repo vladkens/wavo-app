@@ -6,6 +6,7 @@
 // No console window next to the app on Windows; a command attaches to the one it runs in.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod accessibility;
 mod app;
 mod audio;
 mod call_detect;
