@@ -1260,6 +1260,8 @@ impl App {
     self.check_access();
     if self.accessibility != had || self.hotkeys.status().listener != tap {
       self.refresh();
+      // Permissions may be in sight beside System Settings.
+      with_window(Wavo::access_changed);
     }
   }
 
