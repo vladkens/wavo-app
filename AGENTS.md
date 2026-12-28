@@ -4,7 +4,7 @@ The dictation app (`wavo-app`, `publish = false`) for macOS, Windows and Linux: 
 
 ## Dependencies
 
-- wavo and nimbo come from crates.io; a missing toolkit piece goes into nimbo, not around it; change dependencies only with `cargo add` / `cargo remove` / `cargo upgrade`, never by hand.
+- wavo and nimbo come from crates.io; a missing toolkit piece goes into nimbo, not around it, but for a private system API, which nimbo never has: the one here is the Accessibility check in `src/accessibility.rs`; change dependencies only with `cargo add` / `cargo remove` / `cargo upgrade`, never by hand.
 - To build against a local wavo checkout, add a `[patch.crates-io]` to `.cargo/config.toml` and never commit it.
 - The packer is the [shipo](https://github.com/vladkens/shipo) CLI, installed by `cargo install --locked shipo`; Cargo.toml's `[package.metadata.shipo]` is its config.
 - Build and test with the `release` profile (`--release --locked`, as the Makefile does) so everything builds once; the `dist` profile is only for `make dist` in CI.

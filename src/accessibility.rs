@@ -3,23 +3,15 @@
 //! Whether Wavo has Accessibility, and Wavo started again where that doesn't show. macOS keeps its
 //! public checks' answer for a running app, so one allowed in System Settings may read denied until
 //! it's restarted. Wavo asks tccd itself, by a private call of the TCC framework
-//! (`TCCAccessPreflightWithAuditToken`: the answer now, no prompt); where macOS lacks it, the
-//! public check answers. Either way Permissions offers the restart to a person who comes back from
-//! System Settings with Accessibility still missing.
+//! (`TCCAccessPreflightWithAuditToken`: the answer now, no prompt), then nimbo's check, which also
+//! puts Wavo in System Settings' list. Either way Permissions offers the restart to a person who
+//! comes back from System Settings with Accessibility still missing.
 
 use nimbo::permissions;
 
 /// Asks nothing of the person.
 pub fn allowed() -> bool {
-  match tcc::allowed() {
-    Some(true) => true,
-    // Before macOS 27.3 the public check puts Wavo in System Settings' list, switched off.
-    Some(false) => {
-      permissions::accessibility();
-      false
-    }
-    None => permissions::accessibility(),
-  }
+  tcc::allowed() == Some(true) || permissions::accessibility()
 }
 
 /// Set for a Wavo that [reopen] started: it opens on Permissions, where the person was.
@@ -39,18 +31,20 @@ pub fn reopen() -> std::io::Result<()> {
   let exe = std::env::current_exe()?;
   let app = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
   let app = app.ok_or_else(|| Error::new(ErrorKind::NotFound, "not in an app's bundle"))?;
-  // The shell outlives Wavo; its arguments are the process to wait for and the bundle.
-  let script = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.1; done
-    exec /usr/bin/open -n --env \"$3=1\" \"$2\"";
-  Command::new("/bin/sh")
-    .args(["-c", script, "sh", &std::process::id().to_string()])
-    .arg(app)
-    .arg(RESTARTED)
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .spawn()
-    .map(drop)
+  // The shell outlives Wavo: it waits for this process to go, then runs `open` with the rest.
+  let script = "pid=$1; shift; while /bin/kill -0 \"$pid\" 2>/dev/null; do /bin/sleep 0.1; done
+    exec /usr/bin/open \"$@\"";
+  let mut open = Command::new("/bin/sh");
+  open.args(["-c", script, "sh", &std::process::id().to_string(), "-n"]);
+  open.args(["--env", &format!("{RESTARTED}=1")]);
+  // `open` starts it without this process' environment.
+  if let Some(home) = std::env::var_os("WAVO_HOME") {
+    let mut var = std::ffi::OsString::from("WAVO_HOME=");
+    var.push(home);
+    open.arg("--env").arg(var);
+  }
+
+  open.arg(app).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
 }
 
 #[cfg(not(target_os = "macos"))]
