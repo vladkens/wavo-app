@@ -1,11 +1,17 @@
-## v0.5.6 – 2026-12-28
+## v0.5.6 – 2026-12-29
+
+### Features
+
+- Added GigaAM v4 Dev, a model for developers' Russian with English terms, with [wavo 0.11](https://github.com/vladkens/wavo/releases/tag/v0.11.0); whoever added it by link keeps it and their choice (#138)
 
 ### Fixes
 
 - Fixed Accessibility allowed while Wavo runs not being seen until a restart, always on macOS 27.3+ and now and then on older ones; if it still isn't seen, Permissions offers to restart Wavo (#138)
+- Fixed a wrong word in Hebrew with Whisper on recent Intel and AMD processors (#138)
 
 ### Improvements
 
+- Improved speed with wavo 0.11: nearly 2× with GigaAM v3 and Parakeet v3 on Intel and AMD processors with VNNI, about 2× on AMD graphics under Linux, 1.2–1.4× on NVIDIA (#138)
 - Made the window open on Permissions while dictation can't work, also at launch (#138)
 - Made the version, Check for Updates and the links show under every page of the settings (#138)
 
