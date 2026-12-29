@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use std::{fmt, thread};
@@ -71,13 +72,13 @@ pub trait Loader: Send + Sync {
 
   /// The voice activity detector in `path`, on the GPU or the CPU as a model's.
   fn load_vad(&self, path: &Path) -> Result<Vad> {
-    Ok(Vad::Wavo(Arc::new(wavo::Vad::load(path)?)))
+    Ok(Vad::Wavo(Arc::new(or_cpu(Backend::Auto, |b| wavo::Vad::load_with(path, b))?)))
   }
 
   /// Who speaks when in 16 kHz mono `pcm`, by the diarization model in `path`, on the GPU or the
   /// CPU as a model's.
   fn diarize(&self, path: &Path, pcm: &[f32]) -> Result<Vec<Turn>> {
-    let turns = wavo::Diarizer::load(path)?.diarize(pcm)?;
+    let turns = or_cpu(Backend::Auto, |b| wavo::Diarizer::load_with(path, b))?.diarize(pcm)?;
     Ok(turns.into_iter().map(Turn::from).collect())
   }
 
@@ -154,7 +155,7 @@ pub struct Wavo;
 
 impl Loader for Wavo {
   fn load(&self, path: &Path, backend: Backend) -> Result<Model> {
-    Ok(Box::new(wavo::Model::load_with(path, backend)?))
+    Ok(Box::new(or_cpu(backend, |b| wavo::Model::load_with(path, b))?))
   }
 
   fn ane_ready(&self, path: &Path) -> bool {
@@ -165,6 +166,31 @@ impl Loader for Wavo {
     if has_neural_engine() {
       prepare(path, done);
     }
+  }
+}
+
+/// `load` on `backend`, or on the CPU when the GPU doesn't open: wavo takes a GPU whose driver is
+/// patched in (OpenCore Legacy Patcher on an old Mac) for a working one, but it opens no device. An
+/// Intel Mac then stays on the CPU: each try there may take half a minute.
+fn or_cpu<T>(
+  backend: Backend,
+  load: impl Fn(Backend) -> Result<T, wavo::Error>,
+) -> Result<T, wavo::Error> {
+  static NO_GPU: AtomicBool = AtomicBool::new(false);
+  if NO_GPU.load(Ordering::Relaxed) {
+    return load(Backend::Cpu);
+  }
+
+  match load(backend) {
+    Err(e @ (wavo::Error::Adapter(_) | wavo::Error::Device(_)))
+      if backend != Backend::NeuralEngine =>
+    {
+      warn!("the GPU does not open, the CPU instead: {e}");
+      // Not on Apple silicon, where it would keep the Neural Engine off too.
+      NO_GPU.store(cfg!(all(target_os = "macos", target_arch = "x86_64")), Ordering::Relaxed);
+      load(Backend::Cpu)
+    }
+    loaded => loaded,
   }
 }
 

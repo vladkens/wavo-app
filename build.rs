@@ -1,7 +1,7 @@
 // Copyright (c) vladkens | MIT License | https://github.com/vladkens/wavo-app
 
-//! The build script: the version the app shows, `WAVO_VERSION` ([version]), and the flavor,
-//! `cfg(wavo_dev)` ([dev]) with Wavo Dev's icon ([dev_icon]).
+//! The build script: the version the app shows, `WAVO_VERSION` ([version]), the flavor,
+//! `cfg(wavo_dev)` ([dev]) with Wavo Dev's icon ([dev_icon]), and CoreAudio linked weakly.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -12,6 +12,11 @@ fn main() {
   if dev() {
     println!("cargo:rustc-cfg=wavo_dev");
     dev_icon();
+  }
+
+  // Before macOS 14.2 CoreAudio has no process tap: linked strongly, the app wouldn't start there.
+  if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,CoreAudio");
   }
 }
 
