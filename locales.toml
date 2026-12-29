@@ -3827,6 +3827,20 @@ tr = "Korece"
 uk = "Корейська"
 zh-Hans = "韩语"
 
+["Kurdish"]
+de = "Kurdisch"
+es = "Kurdo"
+fr = "Kurde"
+it = "Curdo"
+ja = "クルド語"
+ko = "쿠르드어"
+pl = "Kurdyjski"
+pt-BR = "Curdo"
+ru = "Курдский"
+tr = "Kürtçe"
+uk = "Курдська"
+zh-Hans = "库尔德语"
+
 ["Kyrgyz"]
 de = "Kirgisisch"
 es = "Kirguís"
@@ -5273,6 +5287,20 @@ ru = "октября"
 tr = "Ekim"
 uk = "жовтня"
 zh-Hans = "10月"
+
+["Odia"]
+de = "Odia"
+es = "Odia"
+fr = "Odia"
+it = "Odia"
+ja = "オディア語"
+ko = "오디아어"
+pl = "Orija"
+pt-BR = "Odia"
+ru = "Ория"
+tr = "Odiya"
+uk = "Орія"
+zh-Hans = "奥里亚语"
 
 ["On: a text that isn't pasted goes on the clipboard; paste it with Ctrl+V.\n\nOff: the clipboard keeps what you copied; the text is in Dictations."]
 de = "Ein: Ein Text, der nicht eingesetzt wird, kommt in die Zwischenablage; setze ihn mit Strg+V ein.\n\nAus: Die Zwischenablage behält, was du kopiert hast; der Text steht unter Diktate."

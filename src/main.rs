@@ -28,6 +28,7 @@ mod settings;
 mod system_audio;
 #[cfg(test)]
 mod testing;
+mod tiny;
 mod track;
 mod transfer;
 mod updater;

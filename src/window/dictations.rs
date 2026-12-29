@@ -20,12 +20,13 @@ use nimbo::{
   Weight, alpha, grow, open, px, t, tn,
 };
 use tracing::warn;
-use wavo::hub::{self, ModelInfo};
+use wavo::hub::ModelInfo;
 
 use super::icons::{icon_button, more_button};
 use super::models::{self, Export, Import, Transfer, size_text};
 use super::{Ask, Delete, INSET, PAGE_X, ROW_X, Wavo};
 use crate::audio::Playback;
+use crate::engine;
 use crate::history::{DB_FILE, Entry, History, Local, RECORDINGS_DIR, fold, local_time, now_ms};
 use crate::session::{DELETE_WAITS, Request, label};
 use crate::transfer::Imported;
@@ -300,7 +301,7 @@ pub(super) fn thousands(n: usize) -> String {
 /// A model as Models names it: `Parakeet V3`; a file not wavo's, by its name.
 pub(super) fn model_name(model: &str) -> String {
   let name = label(model);
-  hub::lookup(&name).map_or(name, models::pretty)
+  engine::lookup(&name).map_or(name, models::pretty)
 }
 
 /// What an entry without text shows: `no text · Whisper Tiny`, the model that tried it last.

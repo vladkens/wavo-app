@@ -27,11 +27,11 @@ use wavo::hub::{self, Hub, ModelInfo};
 
 use super::dictations::{GREY_ROWS, ROWS, inks, lit, search_box};
 use super::{Ask, Delete, PAGE_X, Tab, Wavo, icons};
-use crate::engine;
 use crate::history::fold;
 use crate::session::label;
 use crate::settings::{english_name, language_name};
 use crate::transfer::Imported;
+use crate::{engine, tiny};
 
 /// The model recommended with all languages.
 pub(super) const RECOMMENDED: &str = "parakeet-ultra";
@@ -65,10 +65,15 @@ pub type Found = (&'static ModelInfo, PathBuf);
 
 /// `Parakeet v3`, `Whisper Large v3`, `GigaAM v3 CTC`, `Breeze ASR 25`, `Qwen3-ASR 1.7B`: a
 /// model's name to read, its family's as the family spells it unless the name starts with
-/// another; a custom model's file, `GigaAM-Tuned-Q8_0`.
+/// another; a custom model's file, `GigaAM-Tuned-Q8_0`; TinyASR's by its languages,
+/// `TinyASR EN-RU-UK`.
 pub fn pretty(m: &ModelInfo) -> String {
   if m.custom() {
     return file_title(&m.file());
+  }
+
+  if tiny::is(m) {
+    return format!("{} {}", m.family, tiny::code(m).to_uppercase());
   }
 
   let words: Vec<&str> = m.name.split('-').collect();
@@ -159,7 +164,7 @@ impl Pick {
   pub fn new(hub: &Hub, query: Option<&str>, found: &[Found]) -> Self {
     let first = (!found.is_empty()).then_some(0);
     let Some(query) = query else { return Self { active: first, other: None } };
-    match hub.resolve(query) {
+    match engine::resolve(hub, query) {
       Ok(path) => match found.iter().position(|f| f.1 == path) {
         Some(i) => Self { active: Some(i), other: None },
         None => Self { active: None, other: Some((label(query), true)) },
@@ -363,14 +368,14 @@ const MODEL_LANGUAGES: [Localized; 13] = [
 ];
 
 /// The languages `m` knows as wavo says them, in the app's language; a custom model's that are
-/// none of those, by their names up to three, else how many.
+/// none of those and TinyASR's, by their names up to three, else how many.
 pub(super) fn model_languages(m: &ModelInfo) -> String {
   if let Some(l) = MODEL_LANGUAGES.iter().find(|l| l.key() == m.languages) {
     return l.as_str().to_owned();
   }
 
   match m.langs.len() {
-    _ if !m.custom() => m.languages.to_owned(),
+    _ if !m.custom() && !tiny::is(m) => m.languages.to_owned(),
     // Translators: a custom model's file names no language.
     0 => t!("Languages not listed").to_string(),
     1..=3 => m.langs.iter().map(|c| language_name(c)).collect::<Vec<_>>().join(", "),
@@ -381,7 +386,7 @@ pub(super) fn model_languages(m: &ModelInfo) -> String {
 /// A custom model's key in the list: past every model's of wavo and every fold's.
 const CUSTOM: u64 = 1 << 33;
 
-/// A model's key in the list: its place in wavo's; a custom model's from its name.
+/// A model's key in the list: its place in wavo's, then TinyASR's; a custom model's from its name.
 pub(super) fn model_key(m: &ModelInfo) -> u64 {
   if m.custom() {
     // FNV-1a: the same key for the same name in every run.
@@ -392,7 +397,7 @@ pub(super) fn model_key(m: &ModelInfo) -> u64 {
     return CUSTOM | hash & 0xffff_ffff;
   }
 
-  hub::MODELS.iter().position(|x| x.name == m.name).unwrap_or_default() as u64
+  hub::MODELS.iter().chain(tiny::models()).position(|x| x.name == m.name).unwrap_or_default() as u64
 }
 
 /// What a custom model is: the model of wavo's it is a version of, else its family.
@@ -446,6 +451,8 @@ enum Fold {
   Other,
   /// Too many errors in it ([USABLE]).
   Poor,
+  /// TinyASR's with all languages: a model for each few of them.
+  Tiny,
 }
 
 /// A row of the list.
@@ -614,8 +621,8 @@ impl Wavo {
   /// The models of `lang` that the search finds: the custom ones first, by name, those that list
   /// no language with every language; then wavo's by [rank] with `best` first and those without
   /// punctuation after the rest; while it finds all, the ones of a [Fold] under its row. Where a
-  /// model goes doesn't hang on whether it is on disk, downloading or used: the list never moves
-  /// under the person.
+  /// model goes doesn't hang on whether it is on disk, downloading or used, but in TinyASR's closed
+  /// fold: the list never moves under the person.
   fn lines(&mut self, lang: &'static str, best: Option<&str>) -> Vec<Line> {
     let search = self.models.search.trim().to_owned();
     let of = |m: &&'static ModelInfo| lang.is_empty() || m.langs.contains(&lang);
@@ -630,13 +637,14 @@ impl Wavo {
 
     let measured = shown.iter().any(|m| measure(lang, m).is_some());
     let fold = |m: &ModelInfo| match () {
+      _ if tiny::is(m) => lang.is_empty().then_some(Fold::Tiny),
       _ if unusable(lang, m) => Some(Fold::Poor),
       _ if measured && measure(lang, m).is_none() => Some(Fold::Other),
       _ => None,
     };
     let mut lines = customs;
     lines.extend(shown.iter().filter(|m| fold(m).is_none()).map(|&m| Line::Model(m)));
-    for f in [Fold::Other, Fold::Poor] {
+    for f in [Fold::Tiny, Fold::Other, Fold::Poor] {
       let them: Vec<&'static ModelInfo> =
         shown.iter().copied().filter(|m| fold(m) == Some(f)).collect();
       if them.is_empty() {
@@ -648,11 +656,13 @@ impl Wavo {
           || self.chosen() == Some(m.name)
           || self.shell.download_state(m.name).is_some()
       };
-      let held = them.iter().any(held);
-      let open = *self.models.open.entry((f, lang)).or_insert(held);
+      // TinyASR's are many: closed at first, with the held ones under it all the same.
+      let tiny = f == Fold::Tiny;
+      let kept: Vec<&'static ModelInfo> = them.iter().copied().filter(held).collect();
+      let open = *self.models.open.entry((f, lang)).or_insert(!tiny && !kept.is_empty());
       lines.push(Line::Fold(f, them.clone(), open));
-      if open {
-        lines.extend(them.into_iter().map(Line::Model));
+      if open || tiny {
+        lines.extend(if open { them } else { kept }.into_iter().map(Line::Model));
       }
     }
 
@@ -908,6 +918,9 @@ impl Wavo {
   ) -> Option<Act> {
     let (n, name) = (them.len(), language_name(lang));
     let (title, mut caption) = match fold {
+      Fold::Tiny => {
+        ("TinyASR".to_owned(), tn!("{n} more, not measured yet", "{n} more, not measured yet", n))
+      }
       Fold::Other if lang.is_empty() => (
         t!("Other models").to_string(),
         tn!("{n} more, not measured yet", "{n} more, not measured yet", n),
@@ -1411,8 +1424,8 @@ struct Job {
 }
 
 /// The app's downloads by model name, each on a thread of its own through [Hub::pull_model],
-/// which resumes a broken download; they outlive the window. A custom model's download stopped
-/// keeps it listed, as a built-in model's row stays, for its part to resume.
+/// which resumes a broken download, or [tiny::pull]; they outlive the window. A custom model's
+/// download stopped keeps it listed, as a built-in model's row stays, for its part to resume.
 #[derive(Clone, Default)]
 pub struct Downloads(Arc<Mutex<HashMap<&'static str, Job>>>, Arc<Mutex<Vec<&'static ModelInfo>>>);
 
@@ -1470,15 +1483,15 @@ impl Downloads {
     let downloads = self.clone();
     let work = move || {
       let (started, mut told, mut from) = (Instant::now(), None::<Instant>, None);
-      let progress = |p: wavo::hub::Progress| {
-        let state = match p.preparing {
-          Some(_) => Download::Preparing,
-          None => {
+      let mut progress = |done: u64, total: u64, preparing: bool| {
+        let state = match preparing {
+          true => Download::Preparing,
+          false => {
             // This run's speed, once it has run a second: a resumed part does not count.
-            let from = *from.get_or_insert(p.done);
+            let from = *from.get_or_insert(done);
             let secs = started.elapsed().as_secs_f64();
-            let rate = (secs >= 1.0 && p.done > from).then(|| (p.done - from) as f64 / secs);
-            Download::Running { done: p.done, total: p.total, rate }
+            let rate = (secs >= 1.0 && done > from).then(|| (done - from) as f64 / secs);
+            Download::Running { done, total, rate }
           }
         };
         let tell = state == Download::Preparing
@@ -1496,7 +1509,14 @@ impl Downloads {
       };
 
       // The model as it is, a custom one at the commit Add Model checked.
-      match hub.pull_model(model, progress) {
+      let pulled = match tiny::is(model) {
+        true => tiny::pull(&hub, model, |done, total| progress(done, total, false)),
+        false => {
+          let progress = |p: hub::Progress| progress(p.done, p.total, p.preparing.is_some());
+          hub.pull_model(model, progress).map_err(anyhow::Error::from)
+        }
+      };
+      match pulled {
         Ok(path) => {
           info!("model {} downloaded: {}", model.name, path.display());
           downloads.set(model.name, &cancel, None);

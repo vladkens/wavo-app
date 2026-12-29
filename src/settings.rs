@@ -400,7 +400,7 @@ fn language(code: &str) -> Option<Localized> {
 
 /// The names of the languages of wavo's models, in English as isolang names them, but the
 /// names in use where isolang's are formal (Modern Greek, Panjabi, Yue Chinese).
-const NAMES: [(&str, Localized); 102] = [
+const NAMES: [(&str, Localized); 104] = [
   // Translators: a language, as a list of languages names it.
   ("af", t!("Afrikaans")),
   ("am", t!("Amharic")),
@@ -449,6 +449,7 @@ const NAMES: [(&str, Localized); 102] = [
   ("km", t!("Khmer")),
   ("kn", t!("Kannada")),
   ("ko", t!("Korean")),
+  ("ku", t!("Kurdish")),
   ("ky", t!("Kyrgyz")),
   ("la", t!("Latin")),
   ("lb", t!("Luxembourgish")),
@@ -470,6 +471,7 @@ const NAMES: [(&str, Localized); 102] = [
   ("nn", t!("Norwegian Nynorsk")),
   ("no", t!("Norwegian")),
   ("oc", t!("Occitan")),
+  ("or", t!("Odia")),
   ("pa", t!("Punjabi")),
   ("pl", t!("Polish")),
   ("ps", t!("Pashto")),
@@ -694,7 +696,7 @@ mod tests {
   #[test]
   fn every_language_of_wavos_models_has_a_name() {
     assert_eq!((language_name("EN"), language_name("jw")), ("English".into(), "Javanese".into()));
-    for code in wavo::hub::MODELS.iter().flat_map(|m| m.langs) {
+    for code in wavo::hub::MODELS.iter().chain(crate::tiny::models()).flat_map(|m| m.langs) {
       assert!(language(code).is_some(), "{code} has no name to translate");
     }
 
@@ -703,6 +705,7 @@ mod tests {
       ("el", "Greek"),
       ("ht", "Haitian Creole"),
       ("ky", "Kyrgyz"),
+      ("or", "Odia"),
       ("pa", "Punjabi"),
       ("ps", "Pashto"),
       ("yue", "Cantonese"),

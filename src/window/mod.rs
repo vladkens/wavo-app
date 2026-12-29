@@ -36,7 +36,7 @@ use nimbo::{
   ToolbarItemPlacement, Ui, alpha, grow, px, t,
 };
 use tracing::{info, warn};
-use wavo::hub::{self, Hub, ModelInfo};
+use wavo::hub::{Hub, ModelInfo};
 
 use self::general::Key;
 pub use self::general::{bluetooth_only, mic_name, microphones, not_connected};
@@ -45,7 +45,7 @@ use crate::audio::{self, Playback};
 use crate::history::History;
 use crate::session::{self, NoModel, Request, Status};
 use crate::settings::{STAR_ROUND, Settings, Star};
-use crate::{engine, updater};
+use crate::{engine, tiny, updater};
 
 // MARK: Window
 
@@ -438,7 +438,7 @@ impl Wavo {
   fn chosen_model(&self) -> Option<&'static ModelInfo> {
     let chosen = self.settings.model.as_deref()?;
     let custom = || self.customs().into_iter().find(|m| m.name == chosen);
-    hub::lookup(chosen).ok().or_else(custom)
+    engine::lookup(chosen).ok().or_else(custom)
   }
 
   fn chosen(&self) -> Option<&'static str> {
@@ -453,7 +453,7 @@ impl Wavo {
       || !s.retranscribing.is_empty()
       || matches!(s.engine.phase, engine::Phase::Loading | engine::Phase::Running);
     // The engine names it by its file's name: a custom model's may be in a folder.
-    let file = m.file();
+    let file = if tiny::is(m) { format!("{}.gz", tiny::stem(m)) } else { m.file() };
     let stem = Path::new(&file).file_stem().and_then(|f| f.to_str());
     working && s.engine.model.as_deref().is_some_and(|l| stem == Some(l))
   }
@@ -495,7 +495,7 @@ impl Wavo {
           t!("{chosen} is downloading: {model} transcribes until then.", chosen, model)
         }
         Some(model) => t!("{chosen} is not on disk: {model} transcribes instead.", chosen, model),
-        None if hub::lookup(gone).is_ok() => {
+        None if engine::lookup(gone).is_ok() => {
           t!("{chosen} is not on disk: download it again in Models.", chosen)
         }
         // A custom model or a file of its own: Models has no row for it.

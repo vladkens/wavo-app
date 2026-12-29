@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use nimbo::harness::mac_titlebar;
 use nimbo::{Appearance, CMD, Cursor, Event, Harness, Locale, Menu, Modifiers, NamedKey, Rect};
 use shipo::Release;
+use wavo::hub;
 
 use super::permissions::{SHEET_WAIT, Sheet};
 use super::*;
@@ -988,7 +989,7 @@ fn listed(h: &Harness<Wavo>) -> Vec<&'static str> {
   let all = engine::models().chain(h.app().customs());
   let mut rows: Vec<(f32, &str)> =
     all.filter_map(|m| Some((h.rect(model_row(m.name))?.y, m.name))).collect();
-  for f in 0..2u8 {
+  for f in 0..3u8 {
     rows.extend(h.rect(Id::of(("fold", f))).map(|r| (r.y, "›")));
   }
 
@@ -1447,6 +1448,40 @@ fn a_click_selects_a_model_and_use_uses_it() {
   let (gigaam, parakeet) = (Id::of(("use", "gigaam-v3")), Id::of(("use", "parakeet-v3")));
   assert!(h.rect(gigaam).is_none() && h.rect(parakeet).is_some());
   assert_eq!(listed(&h), order, "nothing moved");
+}
+
+/// TinyASR's models: a fold of their own with all languages, a row among a language's, found by
+/// name; downloaded from the row as wavo's are.
+#[test]
+fn tinyasrs_models_are_listed_and_download() {
+  // A model not measured in use, at the list's end, which opens there.
+  let home = Home::new("window-tinyasr", &["gigaam-v4-dev"]);
+  let fake = Fake::default();
+  let used = Settings { model: Some("gigaam-v4-dev".into()), ..Settings::default() };
+  let mut h = home.harness(&fake, used.clone());
+  let (name, fold) = ("tinyasr-en-ru-uk", Id::of(("fold", 2u8)));
+  let end = |h: &Harness<Wavo>, n: usize| listed(h).split_off(listed(h).len() - n);
+  models_tab(&mut h, "");
+  assert_eq!(end(&h, 3), ["›", "›", "gigaam-v4-dev"]);
+  assert!(h.rect(fold).is_some() && h.a11y().contains("TinyASR"), "{}", h.a11y());
+  click(&mut h, fold);
+  h.frame();
+  assert!(listed(&h).contains(&"tinyasr-am"), "open: {:?}", listed(&h));
+  click(&mut h, fold);
+  h.frame();
+  assert_eq!(end(&h, 3), ["›", "›", "gigaam-v4-dev"], "closed");
+
+  h.app_mut().models.search = "tinyasr".into();
+  models_tab(&mut h, "uk");
+  assert_eq!(listed(&h), [name]);
+  let row = "TinyASR EN-RU-UK English, Russian, Ukrainian · 33 MB";
+  assert!(h.a11y().contains(row), "{}", h.a11y());
+  click(&mut h, Id::of(("download", name)));
+  assert_eq!(fake.log().downloads, [name]);
+
+  let mut h = home.harness(&fake, used);
+  models_tab(&mut h, "");
+  assert_eq!(end(&h, 4), ["›", name, "›", "gigaam-v4-dev"], "downloading, under the closed fold");
 }
 
 /// ⋯ and a right-click open the same menu, what the row's icon doesn't do: Show in Finder, Model
@@ -2017,7 +2052,7 @@ fn models_without_punctuation_come_last_with_a_triangle() {
   let mut want = plain.to_vec();
   want.sort();
   assert_eq!(last, want, "{rows:?}");
-  assert!(rows[..at].iter().all(|m| hub::lookup(m).unwrap().punctuated), "{rows:?}");
+  assert!(rows[..at].iter().all(|m| engine::lookup(m).unwrap().punctuated), "{rows:?}");
   for m in plain {
     assert!(h.rect(model_row(m).key("plain")).is_some(), "{m}");
   }

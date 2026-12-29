@@ -1317,10 +1317,10 @@ impl<O: TextOutput> Controller<O> {
   fn check_model(&mut self) -> Result<(PathBuf, Option<&'static ModelInfo>), NoModel> {
     let chosen = self.route().0;
     if let Some(chosen) = &chosen
-      && let Ok(path) = self.config.hub.resolve(chosen)
+      && let Ok(path) = engine::resolve(&self.config.hub, chosen)
     {
       (self.model_error, self.model_fallback) = (None, None);
-      let info = self.config.hub.lookup(chosen).ok();
+      let info = engine::lookup_in(&self.config.hub, chosen).ok();
       return Ok((self.found_model(path), info));
     }
 
@@ -2109,8 +2109,8 @@ impl<O: TextOutput> Controller<O> {
   fn meeting_model(&self, own: Option<&str>) -> Option<(PathBuf, Option<&'static ModelInfo>)> {
     let hub = &self.config.hub;
     for chosen in [own, self.settings.model.as_deref()].into_iter().flatten() {
-      if let Ok(path) = hub.resolve(chosen) {
-        return Some((path, hub.lookup(chosen).ok()));
+      if let Ok(path) = engine::resolve(hub, chosen) {
+        return Some((path, engine::lookup_in(hub, chosen).ok()));
       }
     }
 
@@ -2415,7 +2415,7 @@ impl<O: TextOutput> Controller<O> {
   /// picked before it is.
   fn again_engine(&mut self, model: Option<&str>) -> Result<&Loaded> {
     let Some(choice) = model else { return Ok(self.engine()?) };
-    let Ok(path) = self.config.hub.resolve(choice) else {
+    let Ok(path) = engine::resolve(&self.config.hub, choice) else {
       bail!("{} is not on disk", shown(choice));
     };
 
@@ -2424,7 +2424,8 @@ impl<O: TextOutput> Controller<O> {
     }
 
     if self.again_engine.as_ref().is_none_or(|l| l.path != path) {
-      self.again_engine = Some(self.start_engine(path, self.config.hub.lookup(choice).ok()));
+      let info = engine::lookup_in(&self.config.hub, choice).ok();
+      self.again_engine = Some(self.start_engine(path, info));
     }
 
     Ok(self.again_engine.as_ref().unwrap())
@@ -2714,7 +2715,7 @@ fn file_stem(path: &Path) -> String {
 /// file's name as History keeps it (`gigaam-v3-e2e-rnnt-Q8_0`), else the file's name without
 /// `.gguf`, a custom model's too (`GigaAM-Tuned-Q8_0`).
 pub fn label(choice: &str) -> String {
-  if let Ok(info) = hub::lookup(choice) {
+  if let Ok(info) = engine::lookup(choice) {
     return info.name.into();
   }
 
@@ -2727,7 +2728,7 @@ pub fn label(choice: &str) -> String {
 /// A model choice's name to read, as the window and the menu say it: [pretty] where wavo knows
 /// it (`Parakeet v3`), else its [label].
 pub fn shown(choice: &str) -> String {
-  hub::lookup(&label(choice)).map_or_else(|_| label(choice), pretty)
+  engine::lookup(&label(choice)).map_or_else(|_| label(choice), pretty)
 }
 
 /// The model an engine loaded, to read: by wavo's `info`, else its file's `name`.
@@ -4291,6 +4292,9 @@ mod tests {
     // To read, as the menu's warnings say it (#100).
     assert_eq!(shown("gigaam-v3-e2e-rnnt-Q8_0"), "GigaAM v3");
     assert_eq!(shown("/models/broken.gguf"), "broken");
+    // TinyASR's, by its name and its file's.
+    assert_eq!(label("en-ru-uk.tzf"), "tinyasr-en-ru-uk");
+    assert_eq!(shown("en-ru-uk.tzf"), "TinyASR EN-RU-UK");
     assert_eq!(label("someone/GigaAM-Tuned-GGUF/GigaAM-Tuned-Q8_0.gguf"), "GigaAM-Tuned-Q8_0");
     let note = |name| understands_only(hub::lookup(name).unwrap());
     let v2 = "Parakeet v2 understands English only";

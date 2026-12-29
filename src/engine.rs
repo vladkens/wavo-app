@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use std::{fmt, thread};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use crossbeam_channel::{
   Receiver, RecvTimeoutError, Sender, after, bounded, never, select, unbounded,
 };
@@ -27,18 +27,44 @@ use tracing::{debug, info, warn};
 use wavo::Backend;
 use wavo::hub::{self, Hub, ModelInfo};
 
+use crate::tiny;
+
 // MARK: Models
 
-/// wavo's speech-to-text models: [hub::MODELS] without its speaker diarization model and its
-/// voice activity detector, which write no text.
+/// The speech-to-text models: wavo's, [hub::MODELS] without its speaker diarization model and its
+/// voice activity detector, which write no text, then TinyASR's.
 pub fn models() -> impl Iterator<Item = &'static ModelInfo> {
-  hub::MODELS.iter().filter(|m| !m.diarization() && !m.vad())
+  hub::MODELS.iter().filter(|m| !m.diarization() && !m.vad()).chain(tiny::models())
 }
 
-/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order then the custom ones by
-/// name, with their files.
+/// The built-in model of a name, as [hub::lookup], TinyASR's too.
+pub fn lookup(name: &str) -> wavo::Result<&'static ModelInfo> {
+  tiny::lookup(name).map_or_else(|| hub::lookup(name), Ok)
+}
+
+/// The model of a name, as [Hub::lookup], TinyASR's too.
+pub fn lookup_in(hub: &Hub, name: &str) -> wavo::Result<&'static ModelInfo> {
+  tiny::lookup(name).map_or_else(|| hub.lookup(name), Ok)
+}
+
+/// The file of a model's name or path when it is on disk, as [Hub::resolve], TinyASR's too.
+pub fn resolve(hub: &Hub, name: &str) -> Result<PathBuf> {
+  match tiny::lookup(name) {
+    Some(m) => tiny::find(hub, m).with_context(|| format!("{name} is not in {hub}")),
+    None => Ok(hub.resolve(name)?),
+  }
+}
+
+/// Deletes the model from `hub`, as [Hub::remove], TinyASR's too.
+pub fn remove(hub: &Hub, m: &ModelInfo) -> Result<Option<u64>> {
+  if tiny::is(m) { tiny::remove(hub, m) } else { Ok(hub.remove(m.name)?) }
+}
+
+/// The speech-to-text models downloaded to `hub`, in [hub::MODELS]' order, the custom ones by
+/// name, then TinyASR's, with their files.
 pub fn downloaded(hub: &Hub) -> Vec<(&'static ModelInfo, PathBuf)> {
-  hub.downloaded().into_iter().filter(|(m, _)| !m.diarization() && !m.vad()).collect()
+  let wavo = hub.downloaded().into_iter().filter(|(m, _)| !m.diarization() && !m.vad());
+  wavo.chain(tiny::downloaded(hub)).collect()
 }
 
 /// wavo's voice activity detector, `gigaam-vad`, which meetings' tracks are cut by: it downloads
@@ -154,6 +180,10 @@ pub struct Wavo;
 
 impl Loader for Wavo {
   fn load(&self, path: &Path, backend: Backend) -> Result<Model> {
+    if tiny::owns(path) {
+      return Ok(Box::new(tiny::Tiny::load(path)?));
+    }
+
     Ok(Box::new(wavo::Model::load_with(path, backend)?))
   }
 

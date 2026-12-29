@@ -11,7 +11,7 @@ use nimbo::instance::{self, Claim};
 use nimbo::{AppInfo, uninstall};
 use wavo::hub::Hub;
 
-use crate::INFO;
+use crate::{INFO, engine, tiny};
 
 /// `cmd` to the running app.
 pub fn send(cmd: &str) -> Result<()> {
@@ -87,7 +87,8 @@ pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
   let home = crate::home();
   let hub = Hub::new();
   // With the voice activity detector and the diarizer meetings downloaded.
-  let models = if shares(&INFO) { hub.downloaded() } else { Vec::new() };
+  let mut models = if shares(&INFO) { hub.downloaded() } else { Vec::new() };
+  models.extend(tiny::downloaded(&hub).filter(|_| shares(&INFO)));
   let im = crate::input_method::installed();
   let mut paths: Vec<PathBuf> =
     folders(&INFO, home.clone()).into_iter().filter(|p| p.exists()).collect();
@@ -135,7 +136,7 @@ pub fn uninstall(dry_run: bool, yes: bool) -> Result<()> {
   }
 
   for (m, _) in &models {
-    match hub.remove(m.name) {
+    match engine::remove(&hub, m) {
       Ok(_) => println!("removed the model {}", m.name),
       Err(e) => println!("the model {}: {e}", m.name),
     }

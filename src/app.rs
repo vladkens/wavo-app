@@ -33,7 +33,7 @@ use nimbo::{
 };
 use shipo::{Release, Staged};
 use tracing::{error, info, warn};
-use wavo::hub::{self, Hub, ModelInfo};
+use wavo::hub::{Hub, ModelInfo};
 
 use crate::call_detect::{Call, Calls, Sample};
 use crate::call_prompt::{self, Answer, Ask, Notice, OFFER_FOR, STOP_IN};
@@ -1733,11 +1733,11 @@ impl window::Shell for AppShell {
   fn delete_model(&self, model: &'static ModelInfo) {
     let (handle, hub) = (self.handle.clone(), self.hub.clone());
     spawn("model-delete", move || {
-      match hub.remove(model.name) {
+      match engine::remove(&hub, model) {
         Ok(freed) => {
           info!("deleted {} ({freed:?} bytes)", model.name);
           let chosen =
-            |q: &str| q == model.name || hub::lookup(q).is_ok_and(|m| m.name == model.name);
+            |q: &str| q == model.name || engine::lookup(q).is_ok_and(|m| m.name == model.name);
           handle.edit_settings(move |s| s.model = s.model.take().filter(|q| !chosen(q)));
           handle.check_model();
         }
